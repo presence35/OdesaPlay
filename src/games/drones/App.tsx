@@ -1450,7 +1450,10 @@ export default function App() {
             e.warp = Math.max(0, e.warp - Math.min(dt, 50));
             if (e.warp === 0) {
               const spec = DRONES[e.kind];
-              e.sprite.scale.set(spec.scale);
+              // Must use the same normalised scale as spawn. The raw spec
+              // scale is for the old 48 px sprite; oko art is ~400 px, so a
+              // warped-in aviation/KAB came back enormous.
+              e.sprite.scale.set(artScale(e.kind, spec.scale));
               e.sprite.tint = spec.tint;
               e.sprite.alpha = 0.5 + 0.5 * (e.hp / e.maxHp);
             }
@@ -1678,14 +1681,15 @@ export default function App() {
         g.missiles.forEach(m => {
           m.gfx.clear();
           if (m.state === 'flying') {
-            m.gfx.circle(m.x, m.y, 3).fill({ color: 0xfef08a });
+            m.gfx.circle(m.x, m.y, 5).fill({ color: 0xfef08a });
+            m.gfx.circle(m.x, m.y, 2).fill({ color: 0xffffff, alpha: 0.9 });
             // Trail is a fixed length along the direction of travel. Scaling it by the
-// velocity magnitude would tie streak length to speed — a 900px/sec missile
-// produced a 1350px streak, across the whole screen.
+            // velocity magnitude would tie streak length to speed — a 900px/sec missile
+            // produced a 1350px streak, across the whole screen.
             const sp = Math.hypot(m.vx, m.vy);
             if (sp > 0) {
               const tx = m.x - (m.vx / sp) * 24, ty = m.y - (m.vy / sp) * 24;
-              m.gfx.moveTo(m.x, m.y).lineTo(tx, ty).stroke({ color: 0xf97316, width: 2 });
+              m.gfx.moveTo(m.x, m.y).lineTo(tx, ty).stroke({ color: 0xf97316, width: 3 });
             }
           } else if (m.state === 'exploding') {
             // A connecting shot fades into the threat blast; a miss gets a
