@@ -2765,8 +2765,10 @@ export default function App() {
               score={finalScore}
               scoreLabel={t.score}
               shareText={lang === 'uk'
-                ? `OdesaPlay RETRO РУС — ${finalScore} очок, хвиля ${endStats?.wave ?? game.current.wave}. Захищай Україну! https://odesaplay.com.ua/`
-                : `OdesaPlay RETRO РУС — ${finalScore} points, wave ${endStats?.wave ?? game.current.wave}. Defend Ukraine! https://odesaplay.com.ua/`}
+                ? `OdesaPlay RETRO РУС — ${finalScore} очок, хвиля ${endStats?.wave ?? game.current.wave}. Захищай Україну! https://odesaplay.com.ua/games/drones/`
+                : `OdesaPlay RETRO РУС — ${finalScore} points, wave ${endStats?.wave ?? game.current.wave}. Defend Ukraine! https://odesaplay.com.ua/games/drones/`}
+              shareUrl="https://odesaplay.com.ua/games/drones/"
+              shareImageSrc="/games/drones/poster.png"
               scoreSuffix={<span>{t.wave} {endStats?.wave ?? game.current.wave}</span>}
               title={{ win: '', lose: '' }}
               onPlayAgain={startGame}

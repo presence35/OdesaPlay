@@ -19,9 +19,11 @@ interface GameEndScreenProps {
   scoreSuffix?: ReactNode;
   scoreLabel?: string;
   shareText?: string;
+  shareUrl?: string;
+  shareImageSrc?: string;
 }
 
-export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix, scoreLabel, shareText }: GameEndScreenProps) {
+export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix, scoreLabel, shareText, shareUrl, shareImageSrc }: GameEndScreenProps) {
   const isWin = won;
   const [ready, setReady] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -83,18 +85,19 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
           </div>
         </div>
         {shareText && (
-          <div className="mt-4 flex flex-col items-center"
-            onMouseEnter={() => { if (window.matchMedia('(hover: hover)').matches) setShareOpen(true); }}
-            onMouseLeave={() => { if (window.matchMedia('(hover: hover)').matches) setShareOpen(false); }}>
+          <div className="relative mt-4 flex flex-col items-center">
             <button onClick={() => setShareOpen(v => !v)}
               aria-label="Share score" className="p-2 rounded-full border border-[var(--border-accent)] text-[var(--text-accent)] hover:bg-[var(--accent-subtle-bg)]">
               <Share2 className="w-5 h-5" />
             </button>
             {shareOpen && (
-              <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
-                className="mt-2 flex flex-col items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3">
-                <div className="rounded-md bg-white p-1"><QRCodeSVG value={shareText} size={104} /></div>
-                <span className="max-w-[150px] text-center font-mono text-[9px] text-[var(--text-muted)]">{shareText}</span>
+              <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+                className="absolute bottom-full left-1/2 z-[120] mb-2 flex w-[230px] -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3 shadow-2xl">
+                {shareImageSrc && (
+                  <img src={shareImageSrc} alt="" className="h-32 w-auto rounded-lg object-contain drop-shadow-lg" />
+                )}
+                <span className="text-center font-mono text-[9px] leading-tight text-[var(--text-muted)]">{shareText}</span>
+                <div className="rounded-md bg-white p-1"><QRCodeSVG value={shareUrl || shareText} size={96} /></div>
                 <button onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(shareText);
