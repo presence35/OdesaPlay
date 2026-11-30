@@ -48,7 +48,7 @@ export const TRANSLATIONS = {
     score: "SCORE",
     statKills: "kills",
     statCombo: "combo",
-    statHits: "hits taken",
+    statHits: "hits",
     statTime: "time",
     statAcc: "acc",
     adminMode: "Admin",

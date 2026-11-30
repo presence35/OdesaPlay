@@ -2866,13 +2866,13 @@ export default function App() {
                           const key = `drone${k[0].toUpperCase()}${k.slice(1)}`;
                           const label = (t as unknown as Record<string, string>)[key] || k;
                           return (
-                            <div key={k} className="flex items-center gap-1.5" title={`${label} · ${st.kills}/${st.seen}`}>
-                              <img src={threatArtUrl(k, iconPack)} alt={label} className="h-8 w-8 shrink-0 object-contain" style={k === 'aviation' ? { transform: 'rotate(-90deg)' } : undefined} />
-                              <div className="w-14">
-                                <div className="font-mono text-[9px] font-black leading-none text-slate-200">{pct}%</div>
-                                <div className="mt-0.5 h-1 overflow-hidden rounded bg-slate-700">
-                                  <div className="h-full rounded bg-cyan-300" style={{ width: `${pct}%` }} />
-                                </div>
+                            <div key={k} className="flex w-16 flex-col gap-1" title={`${label} · ${st.kills}/${st.seen}`}>
+                              <div className="flex items-center justify-between gap-1">
+                                <img src={threatArtUrl(k, iconPack)} alt={label} className="h-7 w-7 shrink-0 object-contain" style={k === 'aviation' ? { transform: 'rotate(-90deg)' } : undefined} />
+                                <span className="font-mono text-sm font-black leading-none text-slate-100">{pct}%</span>
+                              </div>
+                              <div className="h-1 overflow-hidden rounded bg-slate-700">
+                                <div className="h-full rounded bg-cyan-300" style={{ width: `${pct}%` }} />
                               </div>
                             </div>
                           );
