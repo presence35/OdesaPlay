@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Volume2, VolumeX, Music, Siren, Zap } from 'lucide-react';
+import { Play, Volume2, VolumeX, Music, Zap } from 'lucide-react';
 import GameEndScreen from '../GameEndScreen';
 import { TRANSLATIONS, Lang } from './translations';
 import { motion, AnimatePresence } from 'motion/react';
@@ -9,6 +9,24 @@ import { ObjectPool } from '../../utils/objectPool';
 
 // Shown unobtrusively on the intro so a shared build is identifiable.
 const APP_VERSION = 'v1.0.3';
+
+// The real truck art (truck-bare.png is truck.png with its painted gun removed)
+// plus the separate gun.png, which pivots toward the last shot. Numbers are in
+// source-image pixels; GUN_BASE_ANGLE is where the artwork's barrel points.
+const TRUCK_SCALE = 0.21;
+const TRUCK_BOTTOM_GAP = 4;
+const TRUCK_IMG_H = 265;
+const WHEEL_RADIUS = 44;
+const DRIVE_IN_X = -600;
+const GUN_SCALE = 0.16;
+const GUN_PIVOT = { x: 55, y: 265 };
+const GUN_BASE_ANGLE = Math.atan2(20 - GUN_PIVOT.y, 238 - GUN_PIVOT.x);
+const MUZZLE_DIST = 48;
+const gunPivotAt = (w: number, h: number, offsetX = 0) => ({
+  x: w / 2 - 24 + offsetX,
+  y: h - TRUCK_BOTTOM_GAP - TRUCK_IMG_H * TRUCK_SCALE + 100 * TRUCK_SCALE,
+});
+const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 // A fine pointer means a real keyboard is likely. Touch devices get tap-only
 // instructions; desktop gets space with a note that tapping works too.
@@ -38,7 +56,9 @@ const ICON_PACKS: IconPack[] = ['russian', 'army', 'comic', 'photo'];
 
 const THREAT_ART: Record<DroneKind, string> = {
   basic: 'shahed', swooper: 'shahed', armored: 'recon', weaver: 'fpv',
-  swarm: 'shahed', tank: 'recon', cruise: 'cruise', fpv: 'fpv',
+  // A recon plane is a light scout, not the three-hit heavy: give the heavy
+  // slot ordnance art instead of painting a 3-hit label on a recon silhouette.
+  swarm: 'shahed', tank: 'ballistic', cruise: 'cruise', fpv: 'fpv',
   ballistic: 'ballistic', kab: 'kab', aviation: 'aviation',
 };
 const threatArtUrl = (kind: DroneKind, pack: IconPack) =>
@@ -77,9 +97,9 @@ const DRONES: Record<DroneKind, DroneSpec> = {
   tank:    { kind: 'tank',    hp: 3, speed: 0.45, scale: 1.7,  tint: 0xc4b5fd, score: 4, minWave: 6, heavy: true },
   // oko's threat families. Palettes and blast personalities follow oko; the
   // shapes stay as they are until we draw the retro art pass.
-  cruise:   { kind: 'cruise',   hp: 2, speed: 1.6, scale: 0.95, tint: 0xffba63, score: 3, minWave: 3, heavy: false },
+  cruise:   { kind: 'cruise',   hp: 2, speed: 1.6, scale: 1.4,  tint: 0xffba63, score: 3, minWave: 3, heavy: false },
   fpv:      { kind: 'fpv',      hp: 1, speed: 2.5, scale: 0.7,  tint: 0xffe08a, score: 3, minWave: 4, heavy: false },
-  ballistic:{ kind: 'ballistic',hp: 1, speed: 3.2, scale: 0.6,  tint: 0xffffff, score: 4, minWave: 5, heavy: false },
+  ballistic:{ kind: 'ballistic',hp: 1, speed: 3.2, scale: 1.25, tint: 0xffffff, score: 4, minWave: 5, heavy: false },
   kab:      { kind: 'kab',      hp: 2, speed: 1.4, scale: 1.25, tint: 0xfdba74, score: 4, minWave: 7, heavy: true },
   aviation: { kind: 'aviation', hp: 4, speed: 0.5, scale: 1.9,  tint: 0xbfdbfe, score: 6, minWave: 8, heavy: true },
 };
@@ -183,7 +203,8 @@ const buildManifest = (wave: number, pressure: number, tier = 0): DroneSpec[] =>
   };
   const totalW = pool.reduce((s, k) => s + weight(k), 0);
 
-  const size = 10 + Math.floor(wave * 3) + tier * 3;
+  // Wave 1 is a fixed ten-target lesson, independent of tier.
+  const size = wave === 1 ? 10 : 10 + Math.floor(wave * 3) + tier * 3;
   const specs: DroneSpec[] = [];
 
   const addCluster = (kind: DroneKind) => {
@@ -221,6 +242,11 @@ const ammoForManifest = (specs: DroneSpec[], _tier = 0, wave = 1) => {
   return Math.max(1, Math.round(totalHp * buffer));
 };
 
+// Ammo follows the wave's real HP budget. Wave 1 gives ten targets, not ten
+// bullets — a missed shot must not end the lesson early.
+const ammoForWave = (specs: DroneSpec[], tier: number, wave: number, ammoMult: number, anthem: boolean) =>
+  Math.round(ammoForManifest(specs, tier, wave) * ammoMult * (anthem ? 1.21 : 1));
+
 // A leak costs more ammo the deeper into the campaign you are.
 const leakPenalty = (wave: number) => 8 + Math.round(Math.min(wave, 21) * 0.8);
 
@@ -235,6 +261,7 @@ interface Missile {
   state: 'flying' | 'exploding'; radius: number; maxRadius: number; explodeSpeed: number; hits?: number; credited?: boolean; precision?: boolean;
   damage: number;
   gfx: PIXI.Graphics;
+  sprite: PIXI.Sprite;
   prevX: number; prevY: number;
   // Enemy ids this blast has already damaged. A missile's explosion lives for
   // ~0.3s (radius grows 5 -> 50), during which the collision test runs every
@@ -274,7 +301,7 @@ const playSound = (type: 'shoot' | 'explosion' | 'hit', muted?: boolean, volMult
        const gainLow = audioCtx.createGain();
        oscLow.type = 'sine';
        oscLow.frequency.setValueAtTime(30, now);
-       gainLow.gain.setValueAtTime(vol * 2.0, now);
+       gainLow.gain.setValueAtTime(vol * 3.6, now);
        gainLow.gain.exponentialRampToValueAtTime(0.0003, now + 1.5);
        oscLow.connect(gainLow);
        gainLow.connect(audioCtx.destination);
@@ -284,7 +311,7 @@ const playSound = (type: 'shoot' | 'explosion' | 'hit', muted?: boolean, volMult
        osc.type = 'sawtooth';
        osc.frequency.setValueAtTime(250, now);
        osc.frequency.exponentialRampToValueAtTime(20, now + 0.5);
-       gainNode.gain.setValueAtTime(vol * 2.0, now);
+       gainNode.gain.setValueAtTime(vol * 3.0, now);
        gainNode.gain.exponentialRampToValueAtTime(0.002, now + 0.5);
        osc.start(now);
        osc.stop(now + 0.5);
@@ -334,10 +361,11 @@ export default function App() {
     try { return (localStorage.getItem('drones_initials') || 'AAA').toUpperCase().slice(0, 3); }
     catch { return 'AAA'; }
   });
-  const [signed, setSigned] = useState(false);
-  const initialDragRef = useRef<{ index: number; y: number } | null>(null);
+  const initialDragRef = useRef<{ index: number; lastY: number } | null>(null);
+  const initialsTouchedRef = useRef(false);
+  const signTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cycleInitial = (index: number, dir: number) => {
-    if (signed) return;
+    initialsTouchedRef.current = true;
     setInitials(prev => {
       const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
       const letters = prev.padEnd(3, 'A').slice(0, 3).split('');
@@ -370,7 +398,7 @@ export default function App() {
     setEndStats({
       wave: g.wave, kills: g.kills, shots: g.shots, hits: g.hits, leaks: g.leaks,
       combo: g.maxCombo, accuracy: g.shots ? g.hits / g.shots : 0,
-      damage: g.damageTaken, seconds: Math.round((performance.now() - g.startedAt) / 1000),
+      damage: g.damageTaken, seconds: Math.round((gameNow() - g.startedAt) / 1000),
       best, byKind: { ...g.byKind },
     });
   };
@@ -378,7 +406,6 @@ export default function App() {
   const signScore = () => {
     const name = (initials || 'AAA').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3).padEnd(3, 'A');
     const wave = game.current.wave;
-    setInitials(name);
     try {
       localStorage.setItem('drones_initials', name);
       const next = [...highscores, { i: name, s: finalScore, w: wave } as ArcadeScore].sort((a, b) => b.s - a.s).slice(0, 5);
@@ -388,8 +415,17 @@ export default function App() {
     try {
       window.parent.postMessage({ type: 'ODESAPLAY_INITIALS', initials: name, score: finalScore, wave }, window.location.origin);
     } catch {}
-    setSigned(true);
   };
+
+  // No OK button and no locked state: the score just saves itself once the
+  // letters settle, and the stepper stays editable.
+  useEffect(() => {
+    if (!initialsTouchedRef.current || gameState !== 'gameover') return;
+    if (signTimerRef.current) clearTimeout(signTimerRef.current);
+    signTimerRef.current = setTimeout(signScore, 400);
+    return () => { if (signTimerRef.current) clearTimeout(signTimerRef.current); };
+  }, [initials, gameState]);
+
   const [isMuted, setIsMuted] = useState(false);
   const [sfxOn, setSfxOn] = useState(true);
   const [musicOn, setMusicOn] = useState(true);
@@ -409,13 +445,17 @@ export default function App() {
       return saved && ICON_PACKS.includes(saved) ? saved : 'russian';
     } catch { return 'russian'; }
   });
-  const difficultyRef = useRef(difficulty);
   const [disruption, setDisruption] = useState<'starlink' | 'blackout' | null>(null);
   const disruptionRef = useRef<'starlink' | 'blackout' | null>(null);
+  const [disruptSeconds, setDisruptSeconds] = useState(0);
+  const disruptSecondsRef = useRef(0);
   const setDisruptionKind = (kind: 'starlink' | 'blackout' | null) => {
     if (disruptionRef.current === kind) return;
     disruptionRef.current = kind;
     setDisruption(kind);
+    const secs = kind ? 10 : 0;
+    disruptSecondsRef.current = secs;
+    setDisruptSeconds(secs);
   };
   const [paused, setPaused] = useState(false);
   const [pauseFading, setPauseFading] = useState(false);
@@ -424,6 +464,16 @@ export default function App() {
   const pausedRef = useRef(false);
   const pausedAtRef = useRef(0);
   const resumeAtRef = useRef(0);
+
+  // Game time advances only while the game is actually running. Every in-game
+  // deadline (spawns, disruptions, wave cards, assists, blasts) uses this clock,
+  // so a pause freezes the countdown instead of letting it expire off-screen.
+  const gameClockRef = useRef(0);
+  const clockAnchorRef = useRef(0);
+  const gameNow = () => gameClockRef.current;
+  // The player-controlled gun tracks the last aim point.
+  const gunSpriteRef = useRef<PIXI.Sprite | null>(null);
+  const aimPointRef = useRef<{ x: number; y: number } | null>(null);
 
   // Music lives in the host page, so pause/resume travel as messages.
   const notifyMusicPaused = (paused: boolean) => {
@@ -507,7 +557,6 @@ export default function App() {
 
   useEffect(() => { adminUnlockedRef.current = adminUnlocked; }, [adminUnlocked]);
   useEffect(() => { anthemRef.current = anthem; }, [anthem]);
-  useEffect(() => { difficultyRef.current = difficulty; }, [difficulty]);
 
   // One-time energy map produced offline from the actual music files.
   useEffect(() => {
@@ -662,7 +711,6 @@ export default function App() {
         notifyMusicPaused(false);
         setFinalScore(finalScore);
         captureEndStats();
-        setSigned(false);
         setGameState('gameover');
         if (window.Odesa?.gameOver) window.Odesa.gameOver(finalScore, game.current.wave);
         else if (window.Odesa?.saveScore) window.Odesa.saveScore(finalScore);
@@ -693,14 +741,18 @@ export default function App() {
     assistMissileId: null as number | null, assistPoint: null as { x: number; y: number } | null,
     assistUntil: 0,
     byKind: emptyKindStats(),
-    screenShake: 0, muted: false, currentLang: 'uk' as Lang,
+    screenShake: 0, muted: false, currentLang: 'uk' as Lang, mode: 'easy' as 'easy' | 'hard',
     flashRed: 0, waveFlashTimer: 2000, waveFlashStart: 0, threatKind: null as DroneKind | null, lowAmmoTimer: 0,
     disruptKind: null as 'starlink' | 'blackout' | null, disruptUntil: 0,
     nextDisruptAt: 0, disruptCount: 0, blackoutEase: 0,
+    disruptWave: 0, lastScheduledWave: 0,
+    seenDisrupt: { blackout: false, starlink: false },
+    pendingDisruptKind: null as 'starlink' | 'blackout' | null, pendingDisruptAt: 0,
     floatingTexts: [] as FloatingText[], blasts: [] as Blast[],
     stars: Array.from({ length: 60 }, () => ({
       x: Math.random(), y: Math.random(), size: Math.random() * 1.5 + 0.5, alpha: Math.random() * 0.8 + 0.2
     })),
+    truckX: 0, truckSpin: 0, waveKills: 0, waveTargets: 1,
     gameOverReported: false
   });
 
@@ -777,6 +829,9 @@ export default function App() {
   );
 
   const startGame = () => {
+    initialsTouchedRef.current = false;
+    if (signTimerRef.current) clearTimeout(signTimerRef.current);
+    signTimerRef.current = null;
     // A replay often happens after the browser dropped fullscreen. Ask the host
     // to re-enter it (user activation still belongs to this tap), and try here
     // as a fallback for standalone/iframe-first launches.
@@ -790,7 +845,9 @@ export default function App() {
     // Briefly show the sound icons in place at the top right, then fade them.
     setIconsFlying(true);
     setTimeout(() => setIconsFlying(false), 1700);
-    const now = performance.now();
+    gameClockRef.current = 0;
+    aimPointRef.current = null;
+    const now = gameNow();
     const startWave = clamp(selectedLevel, 1, 21);
     const startScore = 0;
 
@@ -799,8 +856,8 @@ export default function App() {
     const manifest = buildManifest(startWave, initialPressure, tierRef.current);
 
     game.current = {
-      ...game.current, score: startScore, health: 100,
-      ammo: Math.round(ammoForManifest(manifest, tierRef.current, startWave) * preset.ammo * (anthemRef.current ? 1.21 : 1)), wave: startWave,
+      ...game.current, mode: difficulty, score: startScore, health: 100,
+      ammo: ammoForWave(manifest, tierRef.current, startWave, preset.ammo, anthemRef.current), wave: startWave,
       manifest, manifestIndex: 0, enemies: [], missiles: [], particles: [],
       lastTime: now, nextSpawn: now + 2200, anthemFxAt: now,
       shots: 0, hits: 0, kills: 0, leaks: 0, maxCombo: 0, damageTaken: 0, startedAt: now,
@@ -812,6 +869,11 @@ export default function App() {
       byKind: emptyKindStats(),
       disruptKind: null, disruptUntil: 0, nextDisruptAt: now + 24000,
       disruptCount: 0, blackoutEase: 0,
+      disruptWave: 0, lastScheduledWave: 0,
+      seenDisrupt: { blackout: false, starlink: false },
+      pendingDisruptKind: null, pendingDisruptAt: 0,
+      truckX: DRIVE_IN_X, truckSpin: 0,
+      waveKills: 0, waveTargets: manifest.length,
       gameOverReported: false,
     };
     setDisruptionKind(null);
@@ -825,6 +887,8 @@ export default function App() {
   // Drone texture cache plus one silhouette per other threat family.
   const droneTextureRef = useRef<PIXI.Texture | null>(null);
   const threatTexturesRef = useRef<Partial<Record<DroneKind, PIXI.Texture>>>({});
+  const truckTextureRef = useRef<PIXI.Texture | null>(null);
+  const gunTextureRef = useRef<PIXI.Texture | null>(null);
 
   // Switching packs swaps the picture on every new threat; existing drones
   // finish their flight with the art they spawned with.
@@ -851,6 +915,7 @@ export default function App() {
   // Object pools
   const enemyPoolRef = useRef<ObjectPool<PIXI.Sprite> | null>(null);
   const missilePoolRef = useRef<ObjectPool<PIXI.Graphics> | null>(null);
+  const missileSpritePoolRef = useRef<ObjectPool<PIXI.Sprite> | null>(null);
   const textPoolRef = useRef<ObjectPool<PIXI.Text> | null>(null);
 
   useEffect(() => {
@@ -929,9 +994,8 @@ export default function App() {
 
       // Pre-render static background (stars + ground) to texture — eliminates 62 redraw calls/frame
       const bgGfx = new PIXI.Graphics();
-      bgGfx.rect(0, h - 60, w, 60).fill({ color: 0xeab308 });
       for (const star of game.current.stars) {
-        bgGfx.circle(star.x * w, star.y * (h - 60), star.size).fill({ color: 0xffffff, alpha: star.alpha });
+        bgGfx.circle(star.x * w, star.y * h, star.size).fill({ color: 0xffffff, alpha: star.alpha });
       }
       const bgContainer = new PIXI.Container();
       bgContainer.addChild(bgGfx);
@@ -939,11 +1003,41 @@ export default function App() {
       app.renderer.render({ container: bgContainer, target: bgTexture });
       layers.bg.addChild(new PIXI.Sprite(bgTexture));
 
-      // Truck (kept as Graphics — only ~20 draw calls per frame)
-      const truckContainer = new PIXI.Container();
-      const gunMount = new PIXI.Graphics();
-      truckContainer.addChild(gunMount);
-      layers.bg.addChild(truckContainer);
+      // The city ground must follow the *current* viewport height. Baking it
+      // into the star texture stranded a yellow band mid-screen when the
+      // browser entered fullscreen and the canvas grew taller.
+      const groundGfx = new PIXI.Graphics();
+      let groundW = 0, groundH = 0;
+      // Below the star sprite and the health strip; the strip must stay on top.
+      layers.bg.addChildAt(groundGfx, 0);
+
+      // Real truck art. truck-bare.png is the provided truck.png with its
+      // painted gun removed, so the separate gun.png can aim without leaving
+      // a duplicate barrel behind when it swings.
+      const wheelTextures: PIXI.Texture[] = [];
+      try {
+        truckTextureRef.current = await PIXI.Assets.load<PIXI.Texture>('/games/drones/truck-body.png');
+        wheelTextures[0] = await PIXI.Assets.load<PIXI.Texture>('/games/drones/truck-wheel-l.png');
+        wheelTextures[1] = await PIXI.Assets.load<PIXI.Texture>('/games/drones/truck-wheel-r.png');
+        gunTextureRef.current = await PIXI.Assets.load<PIXI.Texture>('/games/drones/gun.png');
+      } catch {}
+      const truckSprite = new PIXI.Sprite(truckTextureRef.current || PIXI.Texture.EMPTY);
+      truckSprite.scale.set(TRUCK_SCALE);
+      layers.bg.addChild(truckSprite);
+      // Each wheel is cut from its own spot in the source art, so it lands
+      // exactly back in its own wheel well before any rotation is applied.
+      const wheelCenters = [{ x: 129, y: 217 }, { x: 450, y: 214 }];
+      const wheelSprites = wheelCenters.map((_, i) => {
+        const s = new PIXI.Sprite(wheelTextures[i] || PIXI.Texture.EMPTY);
+        s.anchor.set(0.5); s.scale.set(TRUCK_SCALE);
+        layers.bg.addChild(s);
+        return s;
+      });
+      const gunSprite = new PIXI.Sprite(gunTextureRef.current || PIXI.Texture.EMPTY);
+      gunSprite.anchor.set(GUN_PIVOT.x / 254, GUN_PIVOT.y / 287);
+      gunSprite.scale.set(GUN_SCALE);
+      gunSpriteRef.current = gunSprite;
+      layers.bg.addChild(gunSprite);
 
       // Overlays
       // Fixed CRT scanlines — the one retro touch, drawn once, zero per-frame cost.
@@ -990,7 +1084,7 @@ export default function App() {
       const uiHealthBar = new PIXI.Graphics();
       // Health sits behind the truck in the background layer, so the gun and
       // wheels stay crisp instead of being washed out by the tinted strip.
-      layers.bg.addChildAt(uiHealthBar, 1);
+      layers.bg.addChildAt(uiHealthBar, 2);
       
       // Retro wave banner: each glyph fills bottom-up like a row of bullets
       // loading, staggered, with a bright edge riding the fill line.
@@ -1047,6 +1141,17 @@ export default function App() {
         (g) => g.clear(),
         20
       );
+      // Shots are the real bullet.png, aimed along their velocity. The trail
+      // stays a Graphics so firing remains cheap.
+      missileSpritePoolRef.current = new ObjectPool<PIXI.Sprite>(
+        () => {
+          const s = new PIXI.Sprite(bulletTex || PIXI.Texture.EMPTY);
+          s.anchor.set(0.5); s.scale.set(0.22); s.visible = false;
+          layers.entity.addChild(s); return s;
+        },
+        (s) => { s.visible = false; s.alpha = 1; s.scale.set(0.22); },
+        20
+      );
       textPoolRef.current = new ObjectPool<PIXI.Text>(
         () => {
           const t = new PIXI.Text({ text: '', style: { fill: 0xef4444, fontFamily: 'monospace', fontSize: 20, fontWeight: '700', dropShadow: { blur: 4 } }});
@@ -1070,8 +1175,6 @@ export default function App() {
         const g = game.current;
         const w = app.screen.width;
         const h = app.screen.height;
-        const startX = w / 2 + 25 * 0.7;
-        const startY = h - 30 - 38 * 0.7;
         // Tapping the helper ring snaps the shot to it and widens the blast —
         // the threat is gently steered there so the lesson lands. The guide is
         // available on every wave until three assisted kills in a row.
@@ -1079,13 +1182,21 @@ export default function App() {
         const assisted = !!helper && g.wave === 1 && g.tutorialStreak < 3
           && Math.hypot(tx - helper.x, ty - helper.y) <= 46;
         if (assisted && helper) { tx = helper.x; ty = helper.y; }
+        // The shot leaves the gun's muzzle, not a fixed point above the truck.
+        const pivot = gunPivotAt(w, h, g.truckX);
+        const angle = Math.atan2(ty - pivot.y, tx - pivot.x);
+        const startX = pivot.x + Math.cos(angle) * MUZZLE_DIST;
+        const startY = pivot.y + Math.sin(angle) * MUZZLE_DIST;
+        aimPointRef.current = { x: tx, y: ty };
+        const gun = gunSpriteRef.current;
+        if (gun) gun.rotation = angle - GUN_BASE_ANGLE;
         const dx = tx - startX, dy = ty - startY;
         const dist = Math.hypot(dx, dy);
         if (dist === 0 || g.health <= 0) return;
         if (g.ammo <= 0) return;
         g.ammo--;
         if (g.ammo <= 5) g.lowAmmoTimer = 1000;
-        g.perf.push({ t: performance.now(), kind: 'shot' });
+        g.perf.push({ t: gameNow(), kind: 'shot' });
         g.shots++;
         // Attribute the shot to the threat the player was aiming at, so the
         // end card can show accuracy for each type instead of one blend.
@@ -1118,11 +1229,16 @@ export default function App() {
           prevX: startX, prevY: startY,
           hitIds: new Set<number>(),
           gfx: missilePoolRef.current!.acquire(),
+          sprite: missileSpritePoolRef.current!.acquire(),
         });
+        const shotSprite = g.missiles[g.missiles.length - 1].sprite;
+        shotSprite.visible = true;
+        shotSprite.alpha = 1;
+        shotSprite.rotation = angle + Math.PI / 2;
         if (assisted && helper) {
           g.assistMissileId = missileId;
           g.assistPoint = { x: helper.x, y: helper.y };
-          g.assistUntil = performance.now() + (dist / speed) * 1000;
+          g.assistUntil = gameNow() + (dist / speed) * 1000;
           g.assistTargetId = g.enemies
             .filter(e => e.y > 30 && e.y < h - 90)
             .sort((a, b) => b.y - a.y)[0]?.id ?? null;
@@ -1171,6 +1287,7 @@ export default function App() {
           pointerRef.current.y = ((e.clientY - rect.top) / rect.height) * app.screen.height;
           pointerRef.current.active = true;
         }
+        aimPointRef.current = reticlePos();
         const now = performance.now();
         if (pollRef.current.last) {
           const dt = now - pollRef.current.last;
@@ -1236,10 +1353,11 @@ export default function App() {
         // Only when the anthem is genuinely playing — not a stale config flag.
         const spectacle = anthemRef.current && music?.track === 'anthem' && music?.isPlaying?.() === true;
 
-        // Hard mode alone gets ten-second disruptions, starting at wave 3:
-        // Starlink drops (new threats warp in much lower) and blackouts
-        // (only a small window around the gun stays lit). Easy stays clean.
-        const hard = difficultyRef.current === 'hard';
+        // Both modes get disruptions. Hard keeps the old timer from wave 3.
+        // Easy teaches them on wave beats: blackout at 2, Starlink at 3,
+        // wave 4 quiet, then every third wave from 5. Easy effects are softer.
+        const hard = g.mode === 'hard';
+        const duration = hard ? 10000 : 6000;
         if (hard && g.wave >= 3) {
           if (g.disruptKind && timeMs >= g.disruptUntil) {
             g.disruptKind = null;
@@ -1247,8 +1365,37 @@ export default function App() {
           }
           if (!g.disruptKind && timeMs >= g.nextDisruptAt) {
             g.disruptKind = g.disruptCount++ % 2 === 0 ? 'starlink' : 'blackout';
-            g.disruptUntil = timeMs + 10000;
+            g.disruptUntil = timeMs + duration;
             g.nextDisruptAt = g.disruptUntil + 22000 + Math.random() * 10000;
+            setDisruptionKind(g.disruptKind);
+            triggerHaptic('hit');
+          }
+        } else if (!hard) {
+          if (g.wave !== g.disruptWave) {
+            g.disruptWave = g.wave;
+            let kind: 'starlink' | 'blackout' | null = null;
+            if (g.wave === 2 && !g.seenDisrupt.blackout) kind = 'blackout';
+            else if (g.wave === 3 && !g.seenDisrupt.starlink) kind = 'starlink';
+            else if (g.wave >= 5 && g.wave - g.lastScheduledWave >= 3) {
+              kind = g.disruptCount % 2 === 0 ? 'blackout' : 'starlink';
+            }
+            if (kind) {
+              // Let the player actually play into the wave before the event.
+              g.pendingDisruptKind = kind;
+              g.pendingDisruptAt = timeMs + 12000;
+              g.lastScheduledWave = g.wave;
+              g.seenDisrupt[kind] = true;
+              g.disruptCount++;
+            }
+          }
+          if (g.disruptKind && timeMs >= g.disruptUntil) {
+            g.disruptKind = null;
+            setDisruptionKind(null);
+          }
+          if (!g.disruptKind && g.pendingDisruptKind && timeMs >= g.pendingDisruptAt) {
+            g.disruptKind = g.pendingDisruptKind;
+            g.pendingDisruptKind = null;
+            g.disruptUntil = timeMs + duration;
             setDisruptionKind(g.disruptKind);
             triggerHaptic('hit');
           }
@@ -1256,14 +1403,20 @@ export default function App() {
           g.disruptKind = null;
           setDisruptionKind(null);
         }
+        if (g.disruptKind) {
+          const secs = Math.max(0, Math.ceil((g.disruptUntil - timeMs) / 1000));
+          if (secs !== disruptSecondsRef.current) {
+            disruptSecondsRef.current = secs;
+            setDisruptSeconds(secs);
+          }
+        }
         if (g.health <= 0) {
           if (g.gameOverReported) return;
           g.gameOverReported = true;
           notifyMusicPaused(false);
           setFinalScore(g.score);
           captureEndStats();
-          setSigned(false);
-          setGameState('gameover');
+            setGameState('gameover');
           playSound('explosion', g.muted);
           triggerHaptic('leak');
           if (window.Odesa) (window.Odesa as any).gameOver(g.score, g.wave);
@@ -1279,6 +1432,14 @@ export default function App() {
         const dt = timeMs - g.lastTime;
         g.lastTime = timeMs;
         const s = Math.min(dt, 50) / 1000;
+
+        // Each wave the truck drives in; the cut-out wheels spin by the
+        // distance covered, so the roll matches the slide exactly.
+        if (g.truckX < 0) {
+          const step = Math.min(-g.truckX, 520 * s);
+          g.truckX += step;
+          g.truckSpin += step / (WHEEL_RADIUS * TRUCK_SCALE);
+        }
 
         const wantBlackout = g.disruptKind === 'blackout' ? 1 : 0;
         g.blackoutEase += (wantBlackout - g.blackoutEase) * (1 - Math.exp(-dt / 350));
@@ -1305,8 +1466,9 @@ export default function App() {
             .filter(e => e.y > 30 && e.y < h - 90)
             .sort((a, b) => b.y - a.y)[0];
           if (target) {
-            const gx = w / 2 + 25 * 0.7;
-            const gy = h - 30 - 38 * 0.7;
+            const pivot = gunPivotAt(w, h, g.truckX);
+            const gx = pivot.x;
+            const gy = pivot.y - MUZZLE_DIST;
             let lead = 0;
             for (let i = 0; i < 3; i++) {
               const px = clamp(target.x + target.vx * lead, 16, w - 16);
@@ -1340,7 +1502,7 @@ export default function App() {
             for (let k = 0; k < groupSize && g.manifestIndex < g.manifest.length; k++) {
               const spec = g.manifest[g.manifestIndex++];
               const width = 30 * spec.scale; const height = 30 * spec.scale;
-              const vy = (Math.random() * 0.5 + 1.0) * spec.speed * waveRamp * speedScale(g.pressure) * tierSpeed(tier) * 60
+              let vy = (Math.random() * 0.5 + 1.0) * spec.speed * waveRamp * speedScale(g.pressure) * tierSpeed(tier) * 60
                 * (1 - 0.21 * g.surgeEase) / (1 + Math.max(0, g.zoneEase - 2) * 0.1);
 
               // Straight flyers go straight down. The old random ±30 px/s made
@@ -1358,13 +1520,36 @@ export default function App() {
                 vx = 0; phase = Math.random() * Math.PI * 2;
               } else if (spec.kind === 'swarm') {
                 vx = (Math.random() - 0.5) * 220;
+              } else if (spec.kind === 'aviation') {
+                // A MiG is a warning pass, not a diving threat: it enters from
+                // a random side and crosses the upper sky.
+                const dir = Math.random() < 0.5 ? 1 : -1;
+                vx = dir * (160 + Math.random() * 70) * waveRamp / tierDelay(tier);
+                vy = Math.random() * 8;
+                x = dir > 0 ? -width : w + width;
               }
 
               const starlink = g.disruptKind === 'starlink';
               // A Starlink outage pulls the spawn point far down the screen:
               // less warning before a threat reaches the city line.
-              const warping = WARP_KINDS.has(spec.kind) || starlink;
-              const spawnY = warping ? h * (starlink ? 0.55 : 0.45) : -height;
+              const warping = (WARP_KINDS.has(spec.kind) || starlink) && spec.kind !== 'aviation';
+              let spawnY: number;
+              if (spec.kind === 'aviation') {
+                spawnY = h * (0.12 + Math.random() * 0.2);
+              } else if (warping) {
+                spawnY = h * (starlink ? (g.mode === 'easy' ? 0.4 : 0.55) : 0.45);
+              } else if (g.wave > 1) {
+                // Later waves and Hard send more threats in partway down the
+                // sky, and lower. Wave 1 stays a clean top-of-screen lesson;
+                // warp and Starlink keep their own depths above.
+                const ramp = clamp((g.wave - 1) / 20, 0, 1);
+                const diff = hard ? 1 : 0.6;
+                spawnY = Math.random() < ramp * diff * 0.7
+                  ? h * (0.02 + Math.random() * 0.18 * ramp * diff)
+                  : -height;
+              } else {
+                spawnY = -height;
+              }
               const sprite = enemyPoolRef.current!.acquire();
               sprite.texture = textureForKind(spec.kind);
               sprite.tint = warping ? 0xffffff : spec.tint;
@@ -1392,8 +1577,11 @@ export default function App() {
             } catch (e) {}
             g.manifest = buildManifest(g.wave, g.pressure, tier);
             g.manifestIndex = 0;
-            g.ammo = Math.round(ammoForManifest(g.manifest, tier, g.wave) * DIFFICULTY[difficulty].ammo * (anthemRef.current ? 1.21 : 1));
+            g.waveKills = 0;
+            g.waveTargets = g.manifest.length;
+            g.ammo = ammoForWave(g.manifest, tier, g.wave, DIFFICULTY[g.mode].ammo, anthemRef.current);
             g.health = Math.min(100, g.health + 10);
+            g.truckX = DRIVE_IN_X;
             g.nextSpawn = timeMs + 2200;
             // New types get a longer, graphic announcement — a name alone
             // vanishes before an expert has read it.
@@ -1424,7 +1612,9 @@ export default function App() {
                 g.assistMissileId = null;
                 g.assistTargetId = null;
               }
-              missilePoolRef.current!.release(m.gfx); g.missiles.splice(i, 1);
+              missilePoolRef.current!.release(m.gfx);
+              missileSpritePoolRef.current!.release(m.sprite);
+              g.missiles.splice(i, 1);
             }
           }
         }
@@ -1434,7 +1624,7 @@ export default function App() {
           e.x += e.vx * s; e.y += e.vy * s;
           // Hard only: a gentle horizontal weave on every threat. Per-id
           // phase keeps a formation from wobbling as one rigid block.
-          if (hard) e.x += Math.sin(timeMs / 210 + e.id * 1.3) * 24 * s;
+          if (hard) e.x += Math.sin(timeMs / 280 + e.id * 1.3) * 11 * s;
 
           // Guided first kills: ease the chosen drone onto the helper circle
           // so a well-tapped shot actually teaches the lead instead of missing.
@@ -1470,6 +1660,13 @@ export default function App() {
             // and sat there drifting down with no visible sideways motion.
             if (e.x < e.width / 2) { e.x = e.width / 2; e.phase = 0; }
             else if (e.x > w - e.width / 2) { e.x = w - e.width / 2; e.phase = Math.PI; }
+          } else if (e.kind === 'aviation') {
+            // The warning pass leaves the far edge without hitting the city.
+            if ((e.vx > 0 && e.x > w + e.width) || (e.vx < 0 && e.x < -e.width)) {
+              enemyPoolRef.current!.release(e.sprite);
+              g.enemies.splice(i, 1);
+              continue;
+            }
           } else if (e.x < 0 || e.x > w) {
             e.vx *= -1;
           }
@@ -1550,6 +1747,7 @@ export default function App() {
               g.score += spec.score + (struck.precision ? 1 : 0);
               g.perf.push({ t: timeMs, kind: 'kill' });
               g.kills++;
+              g.waveKills++;
               if (struck.id === g.assistMissileId) {
                 g.tutorialStreak++;
                 g.assistMissileId = null;
@@ -1557,7 +1755,7 @@ export default function App() {
                 if (g.tutorialStreak >= 3) g.helperCircle = null;
               }
               const accuracy = Math.max(0, 1 - (accuracyDist / (maxExplodeRadius || 40)));
-              playSound('explosion', g.muted, 0.2 + (accuracy * 1.8));
+              playSound('explosion', g.muted, 0.45 + (accuracy * 1.7));
               triggerHaptic('kill');
               g.blasts.push({
                 id: Math.random(), x: e.x, y: e.y, born: timeMs,
@@ -1618,6 +1816,13 @@ export default function App() {
           app.stage.x = 0; app.stage.y = 0;
         }
 
+        // Ground follows the live viewport; redraw only when the size changes.
+        if (groundW !== w || groundH !== h) {
+          groundW = w; groundH = h;
+          groundGfx.clear();
+          groundGfx.rect(0, h - 60, w, 60).fill({ color: 0xeab308 });
+        }
+
         // Red flash overlay
         flashRedGfx.clear();
         if (g.flashRed > 0) {
@@ -1627,9 +1832,13 @@ export default function App() {
         // Blackout window: four dark bands leave a lit box around the gun.
         blackoutGfx.clear();
         if (g.blackoutEase > 0.01) {
-          const a = 0.82 * g.blackoutEase;
-          const x0 = w * 0.29, x1 = w * 0.71;
-          const y0 = h * 0.62, y1 = h * 0.87;
+          const easy = g.mode === 'easy';
+          const a = (easy ? 0.82 : 0.96) * g.blackoutEase;
+          // A small lit window directly over the truck and its gun.
+          const cx = w / 2 + g.truckX;
+          const half = easy ? 86 : 72;
+          const x0 = clamp(cx - half, 0, w), x1 = clamp(cx + half, 0, w);
+          const y0 = Math.max(0, h - (easy ? 105 : 95)), y1 = h - 2;
           blackoutGfx
             .rect(0, 0, w, y0).fill({ color: 0x020617, alpha: a })
             .rect(0, y1, w, h - y1).fill({ color: 0x020617, alpha: a })
@@ -1637,22 +1846,24 @@ export default function App() {
             .rect(x1, y0, w - x1, y1 - y0).fill({ color: 0x020617, alpha: a });
         }
 
-        // Truck
-        truckContainer.x = w / 2;
-        truckContainer.y = h - 30;
-        truckContainer.scale.set(0.7);
-        gunMount.clear();
-        gunMount.circle(-45, 25, 12).circle(35, 25, 12).fill({ color: 0x000000 });
-        gunMount.circle(-45, 25, 6).circle(35, 25, 6).fill({ color: 0x9ca3af });
-        gunMount.moveTo(-65, 5).lineTo(-65, -5).lineTo(-40, -15).lineTo(-15, -15).lineTo(-15, 5).fill({ color: 0x0057b7 });
-        gunMount.rect(-65, 5, 120, 10).fill({ color: 0x0057b7 });
-        gunMount.rect(-65, 15, 120, 10).fill({ color: 0xFFDD00 });
-        gunMount.moveTo(-58, 0).lineTo(-40, -10).lineTo(-20, -10).lineTo(-20, 0).fill({ color: 0x93c5fd });
-        const gunX = 25;
-        gunMount.moveTo(gunX - 15, 5).lineTo(gunX - 10, -5).lineTo(gunX + 10, -5).lineTo(gunX + 15, 5).fill({ color: 0x1f2937 });
-        gunMount.moveTo(gunX - 12, -5).lineTo(gunX - 18, -18).lineTo(gunX + 18, -18).lineTo(gunX + 12, -5).fill({ color: 0x374151 });
-        gunMount.rect(gunX - 6, -35, 3, 20).rect(gunX + 3, -35, 3, 20).fill({ color: 0x111827 });
-        gunMount.rect(gunX - 7, -38, 5, 4).rect(gunX + 2, -38, 5, 4).fill({ color: 0x111827 });
+        // Truck and its player-aimed gun, both real sprites.
+        truckSprite.x = w / 2 + g.truckX - truckSprite.width / 2;
+        truckSprite.y = h - TRUCK_BOTTOM_GAP - truckSprite.height;
+        wheelSprites.forEach((s, i) => {
+          s.x = truckSprite.x + wheelCenters[i].x * TRUCK_SCALE;
+          s.y = truckSprite.y + wheelCenters[i].y * TRUCK_SCALE;
+          s.rotation = g.truckSpin;
+        });
+        const pivot = gunPivotAt(w, h, g.truckX);
+        const gun = gunSpriteRef.current;
+        if (gun) {
+          gun.x = pivot.x; gun.y = pivot.y;
+          const aim = aimPointRef.current;
+          if (aim) {
+            const want = Math.atan2(aim.y - pivot.y, aim.x - pivot.x) - GUN_BASE_ANGLE;
+            gun.rotation += angleDelta(want, gun.rotation) * 0.25;
+          }
+        }
 
         // Enemies (pooled sprites — direct ref, no Map lookup)
         g.enemies.forEach(e => {
@@ -1664,39 +1875,55 @@ export default function App() {
             ? Math.cos(e.phase) * 90 * (e.kind === 'fpv' ? 2.4 : 1.4)
             : e.vx;
           const bank = clamp(Math.atan2(-lateral, Math.max(1, e.vy)) * 0.35, -0.35, 0.35);
-          e.sprite.rotation = e.warp > 0
-            ? 0
-            : bank + Math.sin(performance.now() * 0.004 + e.id * 1.7) * 0.025;
+          // The MiG crosses the sky sideways: turn the nose art into the
+          // direction of travel instead of banking it as a diving drone.
+          e.sprite.rotation = e.kind === 'aviation'
+            ? (e.vx > 0 ? -Math.PI / 2 : Math.PI / 2) + Math.sin(gameNow() * 0.002 + e.id) * 0.03
+            : e.warp > 0
+              ? 0
+              : bank + Math.sin(gameNow() * 0.004 + e.id * 1.7) * 0.025;
           if (e.warp > 0) {
             const p = 1 - e.warp / WARP_MS; // 0 -> 1 over the warp window
             const grow = p < 0.7 ? 0.1 + (p / 0.7) * 1.08 : 1.18 - ((p - 0.7) / 0.3) * 0.18;
             const spec = DRONES[e.kind];
-            e.sprite.scale.set(spec.scale * Math.max(0.08, grow));
+            // Use the same normalised art scale as spawn and warp completion.
+            // The raw spec.scale was for the old 48 px sprite; oko art is much
+            // larger, so the warp briefly blew up to giant size then shrank.
+            e.sprite.scale.set(artScale(e.kind, spec.scale * Math.max(0.08, grow)));
             e.sprite.alpha = Math.min(1, 0.15 + p * 2.2);
             e.sprite.tint = p < 0.25 ? 0xffffff : spec.tint;
           }
         });
 
-        // Missiles (pooled Graphics — direct ref)
+        // Shots are the real bullet.png; the trail is a cheap fixed Graphics.
         g.missiles.forEach(m => {
           m.gfx.clear();
+          const s = m.sprite;
           if (m.state === 'flying') {
-            m.gfx.circle(m.x, m.y, 5).fill({ color: 0xfef08a });
-            m.gfx.circle(m.x, m.y, 2).fill({ color: 0xffffff, alpha: 0.9 });
-            // Trail is a fixed length along the direction of travel. Scaling it by the
-            // velocity magnitude would tie streak length to speed — a 900px/sec missile
-            // produced a 1350px streak, across the whole screen.
+            s.visible = true; s.alpha = 1;
+            s.x = m.x; s.y = m.y;
+            s.rotation = Math.atan2(m.vy, m.vx) + Math.PI / 2;
+            // Fixed-length streak behind the cartridge, never tied to speed.
             const sp = Math.hypot(m.vx, m.vy);
             if (sp > 0) {
-              const tx = m.x - (m.vx / sp) * 24, ty = m.y - (m.vy / sp) * 24;
-              m.gfx.moveTo(m.x, m.y).lineTo(tx, ty).stroke({ color: 0xf97316, width: 3 });
+              m.gfx.moveTo(m.x - (m.vx / sp) * 12, m.y - (m.vy / sp) * 12)
+                .lineTo(m.x - (m.vx / sp) * 30, m.y - (m.vy / sp) * 30)
+                .stroke({ color: 0xf97316, width: 3 });
             }
           } else if (m.state === 'exploding') {
-            // A connecting shot fades into the threat blast; a miss gets a
-            // modest flash, still well below the arcade explosion.
-            const alpha = (m.hits || 0) > 0 ? 0.28 : 0.55;
-            m.gfx.circle(m.x, m.y, m.radius * 0.8).fill({ color: 0xfde047, alpha: 0.8 * alpha });
-            m.gfx.circle(m.x, m.y, m.radius).fill({ color: 0xef4444, alpha: 0.5 * alpha });
+            if (m.hits > 0) {
+              // Only a connecting shot earns a blast.
+              s.visible = false;
+              m.gfx.circle(m.x, m.y, m.radius * 0.8).fill({ color: 0xfde047, alpha: 0.22 });
+              m.gfx.circle(m.x, m.y, m.radius).fill({ color: 0xef4444, alpha: 0.14 });
+            } else {
+              // A miss just lets the spent cartridge shrink and fade away —
+              // no bang, no flash, no extra draw.
+              const fade = clamp(1 - m.radius / m.maxRadius, 0, 1);
+              s.visible = true; s.x = m.x; s.y = m.y;
+              s.alpha = fade;
+              s.scale.set(0.22 * (1 - 0.5 * (1 - fade)));
+            }
           }
         });
 
@@ -1707,7 +1934,7 @@ export default function App() {
         });
 
         // oko-style kill blasts; CHEAP pass once several overlap.
-        blastRenderer?.draw(g.blasts, performance.now(), g.blasts.length > 5, w, h);
+        blastRenderer?.draw(g.blasts, gameNow(), g.blasts.length > 5, w, h);
 
         // Callouts sit just above the kill, flipping below it near the top so
         // they stay out of the score but never hide behind the blast.
@@ -1745,27 +1972,36 @@ export default function App() {
         // 1–21 progress rail at top centre: reached steps lit, current step tall.
         // On a music-synced combo the current step and L# glow amber — the sync
         // debug sign, without a permanent chip anywhere on screen.
-        const syncAge = performance.now() - syncFlashAtRef.current;
+        const syncAge = gameNow() - syncFlashAtRef.current;
         const syncFlash = syncFlashAtRef.current > 0 && syncAge < 420 ? 1 - syncAge / 420 : 0;
         levelBar.clear();
         const stepW = 3, stepGap = 1;
         const railW = 21 * stepW + 20 * stepGap;
         const railX = (w - railW) / 2;
+        const hardMode = g.mode === 'hard';
+        const modeColor = hardMode ? 0xf87171 : 0x4ade80;
+        const reachedColor = hardMode ? 0xfb7185 : 0x86efac;
         for (let i = 0; i < 21; i++) {
           const n = i + 1;
           const on = n <= g.wave;
           const current = n === g.wave;
           levelBar.rect(railX + i * (stepW + stepGap), current ? 18 : 21,
             stepW, current ? 10 : 4)
-            .fill({ color: current ? (syncFlash > 0 ? 0xfbbf24 : 0x22d3ee) : on ? 0xffdd00 : 0x475569, alpha: on ? 1 : 0.45 });
+            .fill({ color: current ? (syncFlash > 0 ? 0xfbbf24 : modeColor) : on ? reachedColor : 0x475569, alpha: on ? 1 : 0.45 });
         }
+        // The 21 steps show the campaign; this thin bar shows how far through
+        // the current wave you are (kills out of that wave's targets).
+        const waveProgress = clamp(g.waveKills / Math.max(1, g.waveTargets), 0, 1);
+        levelBar.rect(railX, 32, railW, 2).fill({ color: 0x334155, alpha: 0.7 });
+        levelBar.rect(railX, 32, Math.max(1, railW * waveProgress), 2)
+          .fill({ color: waveProgress >= 1 ? 0x4ade80 : 0xffdd00 });
         // Small L# readout just left of the rail.
         const label = `L${g.wave}`;
         if (levelLabel.text !== label) levelLabel.text = label;
         levelLabel.x = railX - levelLabel.width - 6;
         levelLabel.y = 17;
         levelLabel.scale.set(1 + syncFlash * 0.25);
-        const labelFill = syncFlash > 0.05 ? 0xfbbf24 : 0x22d3ee;
+        const labelFill = syncFlash > 0.05 ? 0xfbbf24 : modeColor;
         if (levelLabel.style.fill !== labelFill) levelLabel.style.fill = labelFill;
 
         const shownTier = tierRef.current;
@@ -1818,7 +2054,7 @@ export default function App() {
           const a = Math.min(1, g.waveFlashTimer / 600);
           const kind = g.threatKind;
           const tx = TRANSLATIONS[g.currentLang];
-          const elapsedWave = performance.now() - g.waveFlashStart;
+          const elapsedWave = gameNow() - g.waveFlashStart;
 
           // WAVE n sits high on the screen, clear of the explosions below.
           const chars = ['W', 'A', 'V', 'E', String(g.wave)];
@@ -1869,7 +2105,7 @@ export default function App() {
               .stroke({ color: 0xffffff, width: 1, alpha: a * 0.28 });
             const nameKey = `drone${kind[0].toUpperCase()}${kind.slice(1)}`;
             const name = (tx as unknown as Record<string, string>)[nameKey] || kind;
-            waveSub.text = `${tx.newThreat} · ${name}`;
+            waveSub.text = `${tx.newThreat}\n${name}`;
           } else if (g.wave === 1) {
             waveSub.text = tx.tapDroneToSaveCity;
           } else {
@@ -1913,7 +2149,7 @@ export default function App() {
         helperRing.clear();
         if (g.helperCircle && gameStateRef.current === 'playing' && !pausedRef.current) {
           const hx = g.helperCircle.x, hy = g.helperCircle.y;
-          const pulse = 0.85 + 0.15 * Math.sin(performance.now() / 170);
+          const pulse = 0.85 + 0.15 * Math.sin(gameNow() / 170);
           helperRing.circle(hx, hy, 19 * pulse).stroke({ color: 0x22d3ee, width: 2, alpha: 0.9 });
           helperRing.circle(hx, hy, 3).fill({ color: 0x22d3ee, alpha: 0.95 });
           helperRing.moveTo(hx - 27, hy).lineTo(hx - 22, hy)
@@ -1951,13 +2187,17 @@ export default function App() {
           setPauseFading(false);
         }
         if (!pausedRef.current) {
-          updatePhysics(now);
+          // Advance the pausable clock by real elapsed time, capped so a
+          // backgrounded tab cannot jump the whole wave forward on return.
+          gameClockRef.current += Math.min(100, Math.max(0, now - clockAnchorRef.current));
+          updatePhysics(gameNow());
           syncVisuals();
         }
+        clockAnchorRef.current = now;
       });
       app.ticker.maxFPS = 60;
-
-      game.current.lastTime = performance.now();
+      clockAnchorRef.current = performance.now();
+      game.current.lastTime = gameNow();
 
       // A fresh app is up — clear the restoring overlay from the lost context.
       if (recoveringRef.current) {
@@ -1969,6 +2209,7 @@ export default function App() {
 
     return () => {
       isDestroyed = true;
+      gunSpriteRef.current = null;
       removeContextLost?.();
       removeContextLost = null;
       removeContextMenu?.();
@@ -1984,6 +2225,7 @@ export default function App() {
       }
       enemyPoolRef.current = null;
       missilePoolRef.current = null;
+      missileSpritePoolRef.current = null;
       textPoolRef.current = null;
     };
   }, [gameState, pixiVersion]);
@@ -2003,9 +2245,6 @@ export default function App() {
                   <span className="text-red-500 drop-shadow-[0_0_10px_rgba(239,68,68,0.8)]">РУС</span>
                 </h1>
                 <div className="mb-4">
-                  <div className="mb-1.5 text-center font-mono text-[9px] font-bold uppercase tracking-widest text-slate-500">
-                    {lang === 'uk' ? 'Стиль загроз' : 'Threat art'}
-                  </div>
                   <div ref={packRowRef} className="flex justify-center gap-1.5">
                     {ICON_PACKS.map(pack => (
                       <button key={pack} aria-label={`${pack} threat art`} title={pack}
@@ -2168,8 +2407,10 @@ export default function App() {
           {paused && (
             <div onClick={resumeByTap}
               className={`absolute inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center pointer-events-auto cursor-pointer ${pauseFading ? 'pause-fade-out' : ''}`}>
-              <div className="flex flex-col items-center gap-2">
-                <div className="text-white text-5xl font-black tracking-widest drop-shadow-lg select-none">PAUSED</div>
+              <div className="flex flex-col items-center gap-3">
+                <div className="text-white text-2xl sm:text-3xl font-black tracking-wide drop-shadow-lg select-none">
+                  {t.peaceTalks}
+                </div>
                 <div className="font-mono text-[10px] uppercase tracking-widest text-cyan-300">
                   {FINE_POINTER ? 'space or tap to resume' : 'tap to resume'}
                 </div>
@@ -2194,29 +2435,69 @@ export default function App() {
             </div>
           )}
           {disruption && gameState === 'playing' && !paused && (
-            <div className="pointer-events-none absolute left-1/2 top-[92px] z-[66] -translate-x-1/2 whitespace-nowrap rounded border border-red-500/60 bg-slate-950/85 px-2 py-1 font-mono text-[10px] font-black uppercase tracking-widest text-red-300 shadow-[0_0_14px_rgba(239,68,68,0.4)]">
-              {disruption === 'starlink' ? t.starlinkDown : t.blackout}
+            <div className="pointer-events-none absolute left-1/2 top-[42%] z-[66] flex -translate-x-1/2 flex-col items-center gap-0.5 rounded border border-red-500/60 bg-slate-950/85 px-2 py-1 text-center font-mono uppercase tracking-widest shadow-[0_0_14px_rgba(239,68,68,0.4)]">
+              <span className="text-[10px] font-black text-red-300">
+                {disruption === 'starlink' ? t.starlinkDown : t.blackout}
+              </span>
+              <span className="text-[8px] font-bold text-red-200/80">
+                {disruption === 'starlink'
+                  ? `${t.starlinkWarning} · ${disruptSeconds}s`
+                  : t.blackoutWarning}
+              </span>
             </div>
           )}
           {gameState === 'gameover' && (
             <GameEndScreen
               score={finalScore}
-              imageSrc="/games/drones/drone.png"
-              title={{ win: t.baseDestroyed, lose: t.baseDestroyed }}
+              scoreSuffix={<span>WAVE {endStats?.wave ?? game.current.wave}</span>}
+              title={{ win: '', lose: '' }}
               onPlayAgain={startGame}
-              onQuit={() => window.parent.postMessage({ type: 'ODESAPLAY_RESTART' }, window.location.origin)}
               secondaryLabel={game.current.health > 0 ? t.backToGame : undefined}
               onSecondary={returnToGame}
               t={{ playAgain: t.deployAgain, tryAgain: t.deployAgain, quit: t.quit }}
+              footer={
+                <a href="https://odesaplay.com.ua/oko/" target="_blank" rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2 py-1 transition-colors hover:border-sky-400/70">
+                  <img src="/images/oko-icon.png" alt="Oko" className="h-5 w-5 shrink-0 rounded object-contain" />
+                  <span className="text-[9px] font-black uppercase tracking-widest text-sky-200">Oko · real alert map</span>
+                  <span className="font-mono text-[9px] font-black text-sky-200">→</span>
+                </a>
+              }
             >
-              <div className="mt-3 flex flex-col items-center gap-2">
+              <div className="mt-2 flex w-[min(86vw,340px)] flex-col items-center gap-3">
+                <div className="flex flex-col items-center gap-0.5">
+                  <div className="text-[8px] font-bold uppercase tracking-widest text-slate-400">
+                    scroll or swipe each letter
+                  </div>
+                  <div className="flex gap-1">
+                    {[0, 1, 2].map(i => (
+                      <div key={i}
+                        data-letter={i}
+                        onWheel={e => cycleInitial(i, e.deltaY > 0 ? -1 : 1)}
+                        onPointerDown={e => {
+                          initialDragRef.current = { index: i, lastY: e.clientY };
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                        }}
+                        onPointerMove={e => {
+                          const drag = initialDragRef.current;
+                          if (!drag || drag.index !== i) return;
+                          const steps = Math.trunc((drag.lastY - e.clientY) / 12);
+                          if (steps !== 0) {
+                            cycleInitial(i, steps);
+                            drag.lastY -= steps * 12;
+                          }
+                        }}
+                        onPointerUp={() => { initialDragRef.current = null; }}
+                        onPointerCancel={() => { initialDragRef.current = null; }}
+                        className="flex h-9 w-8 touch-none select-none items-center justify-center rounded border-2 border-yellow-400 bg-slate-900 font-mono text-xl font-black text-yellow-300"
+                      >{initials[i] || 'A'}</div>
+                    ))}
+                  </div>
+                </div>
                 {endStats && (
                   <div className="w-full">
-                    <div className="font-mono text-sm font-black uppercase tracking-widest text-cyan-300">
-                      Reached wave {endStats.wave}
-                    </div>
                     {/* Campaign rail: how far this run actually got. */}
-                    <div className="mt-1.5 flex items-end gap-[2px]">
+                    <div className="flex items-end gap-[2px]">
                       {Array.from({ length: 21 }, (_, i) => i + 1).map(n => (
                         <div key={n} className={`h-2 flex-1 rounded-sm ${
                           n <= endStats.wave
@@ -2227,114 +2508,39 @@ export default function App() {
                         }`} />
                       ))}
                     </div>
-                    {/* Two quick-read charts before the raw numbers. */}
-                    <div className="mt-2 grid grid-cols-2 gap-2 text-left">
-                      <div className="rounded border border-slate-700 bg-slate-900/60 p-1.5">
-                        <div className="text-[8px] font-bold uppercase tracking-widest text-slate-500">Accuracy</div>
-                        <div className="mt-1 flex items-center gap-2">
-                          <svg viewBox="0 0 36 36" className="h-9 w-9 -rotate-90">
-                            <circle cx="18" cy="18" r="15" fill="none" stroke="#1e293b" strokeWidth="4" />
-                            <circle cx="18" cy="18" r="15" fill="none" stroke="#22d3ee" strokeWidth="4"
-                              strokeLinecap="round" strokeDasharray={`${Math.round(endStats.accuracy * 94.25)} 94.25`} />
-                          </svg>
-                          <span className="font-mono text-lg font-black text-yellow-300">
-                            {Math.round(endStats.accuracy * 100)}%
-                          </span>
-                        </div>
-                      </div>
-                      <div className="rounded border border-slate-700 bg-slate-900/60 p-1.5">
-                        <div className="text-[8px] font-bold uppercase tracking-widest text-slate-500">On target / missed</div>
-                        <div className="mt-2 flex h-2.5 overflow-hidden rounded bg-slate-700">
-                          <div className="bg-green-500" style={{ width: `${Math.round(endStats.accuracy * 100)}%` }} />
-                          <div className="bg-red-500/80" />
-                        </div>
-                        <div className="mt-1 flex justify-between font-mono text-[9px]">
-                          <span className="text-green-300">{endStats.hits} hits</span>
-                          <span className="text-red-300">{Math.max(0, endStats.shots - endStats.hits)} miss</span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-mono text-[10px] text-slate-400">
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 font-mono text-[11px] text-slate-300">
                       <span><b className="text-yellow-300">{endStats.kills}</b> kills</span>
                       <span><b className="text-yellow-300">×{endStats.combo}</b> combo</span>
                       <span><b className="text-yellow-300">{endStats.leaks}</b> {lang === 'uk' ? 'влучань' : 'hits taken'}</span>
                       <span><b className="text-yellow-300">
                         {Math.floor(endStats.seconds / 60)}:{String(endStats.seconds % 60).padStart(2, '0')}
                       </b> time</span>
+                      <span><b className="text-yellow-300">{Math.round(endStats.accuracy * 100)}%</b> acc</span>
                     </div>
-                    {/* Accuracy broken out by the kind of threat you faced. */}
-                    <div className="mt-2">
-                      <div className="mb-1 text-[8px] font-bold uppercase tracking-widest text-slate-500">By threat type</div>
-                      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-left">
-                        {(Object.keys(endStats.byKind) as DroneKind[])
-                          .filter(k => endStats.byKind[k].seen > 0 || endStats.byKind[k].shots > 0)
-                          .map(k => {
-                            const s = endStats.byKind[k];
-                            const acc = s.shots ? Math.round((s.hits / s.shots) * 100) : 0;
-                            const key = `drone${k[0].toUpperCase()}${k.slice(1)}`;
-                            const label = (t as unknown as Record<string, string>)[key] || k;
-                            return (
-                              <div key={k} className="flex items-center gap-1 rounded border border-slate-700/70 bg-slate-900/50 px-1.5 py-0.5 font-mono text-[9px]">
-                                <span className="flex-1 truncate text-slate-300">{label}</span>
-                                <span className="text-slate-500">{s.hits}/{s.shots}</span>
-                                <span className={acc >= 70 ? 'text-green-300' : acc >= 40 ? 'text-yellow-300' : 'text-red-300'}>{acc}%</span>
+                    <div className="mt-3 text-center font-mono text-[8px] font-bold uppercase tracking-widest text-slate-500">
+                      {lang === 'uk' ? 'Знищено за типом' : 'Cleared by threat'}
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+                      {(Object.keys(endStats.byKind) as DroneKind[])
+                        .filter(k => endStats.byKind[k].seen > 0)
+                        .map(k => {
+                          const st = endStats.byKind[k];
+                          const pct = Math.round((st.kills / Math.max(1, st.seen)) * 100);
+                          const key = `drone${k[0].toUpperCase()}${k.slice(1)}`;
+                          const label = (t as unknown as Record<string, string>)[key] || k;
+                          return (
+                            <div key={k} className="flex items-center gap-1.5" title={`${label} · ${st.kills}/${st.seen}`}>
+                              <img src={threatArtUrl(k, iconPack)} alt={label} className="h-6 w-6 shrink-0 object-contain" />
+                              <div className="w-12">
+                                <div className="font-mono text-[9px] font-black leading-none text-slate-200">{pct}%</div>
+                                <div className="mt-0.5 h-1 overflow-hidden rounded bg-slate-700">
+                                  <div className="h-full rounded bg-cyan-300" style={{ width: `${pct}%` }} />
+                                </div>
                               </div>
-                            );
-                          })}
-                      </div>
+                            </div>
+                          );
+                        })}
                     </div>
-                  </div>
-                )}
-                <a href="https://odesaplay.com.ua/oko/" target="_blank" rel="noopener noreferrer"
-                  className="flex w-full items-center gap-3 rounded-xl border border-sky-500/40 bg-gradient-to-r from-sky-950/70 to-slate-900/70 px-3 py-2 text-left transition-colors hover:border-sky-400/70">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-300">
-                    <Siren className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-black uppercase tracking-widest text-sky-200">Oko · real alerts</div>
-                    <div className="truncate text-[9px] text-slate-400">{t.okoPromo}</div>
-                  </div>
-                  <span className="shrink-0 rounded-md bg-sky-500/20 px-2 py-1 font-mono text-[9px] font-black text-sky-200">OPEN →</span>
-                </a>
-                <div className="text-[9px] font-black uppercase tracking-widest text-slate-400">
-                  {signed ? 'SIGNED IN' : 'INITIALS'}
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="flex gap-1">
-                    {[0, 1, 2].map(i => (
-                      <div key={i} className="flex flex-col items-center">
-                        <button aria-label={`letter ${i + 1} up`} disabled={signed}
-                          onClick={() => cycleInitial(i, 1)}
-                          className="text-[10px] leading-none text-yellow-300/70 hover:text-yellow-200 disabled:opacity-30">▲</button>
-                        <div
-                          onPointerDown={e => {
-                            if (signed) return;
-                            initialDragRef.current = { index: i, y: e.clientY };
-                            e.currentTarget.setPointerCapture(e.pointerId);
-                          }}
-                          onPointerUp={e => {
-                            const drag = initialDragRef.current;
-                            initialDragRef.current = null;
-                            if (!drag || drag.index !== i || signed) return;
-                            const dy = drag.y - e.clientY;
-                            if (Math.abs(dy) >= 16) cycleInitial(i, dy > 0 ? 1 : -1);
-                          }}
-                          onPointerCancel={() => { initialDragRef.current = null; }}
-                          className="flex h-10 w-9 touch-none select-none items-center justify-center rounded border-2 border-yellow-400 bg-slate-900 font-mono text-xl font-black text-yellow-300"
-                        >{initials[i] || 'A'}</div>
-                        <button aria-label={`letter ${i + 1} down`} disabled={signed}
-                          onClick={() => cycleInitial(i, -1)}
-                          className="text-[10px] leading-none text-yellow-300/70 hover:text-yellow-200 disabled:opacity-30">▼</button>
-                      </div>
-                    ))}
-                  </div>
-                  {!signed && (
-                    <button onClick={signScore} className="px-3 py-2 rounded-lg bg-yellow-400 text-slate-900 font-black text-xs uppercase active:scale-95">OK</button>
-                  )}
-                </div>
-                {highscores.length > 0 && (
-                  <div className="flex gap-3 font-mono text-[10px] text-slate-400">
-                    {highscores.slice(0, 3).map((h, idx) => <span key={idx}>{h.i} {h.s}</span>)}
                   </div>
                 )}
               </div>

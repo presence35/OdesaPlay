@@ -13,9 +13,11 @@ interface GameEndScreenProps {
   children?: ReactNode;
   secondaryLabel?: string;
   onSecondary?: () => void;
+  footer?: ReactNode;
+  scoreSuffix?: ReactNode;
 }
 
-export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary }: GameEndScreenProps) {
+export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix }: GameEndScreenProps) {
   const isWin = won;
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -50,26 +52,31 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
           ))}
         </div>
       )}
-      <div className="relative z-10">
-        <h2 className={`text-5xl sm:text-7xl font-black mb-4 landscape:text-3xl landscape:mb-2 ${
-          isWin ? 'text-[var(--text-primary)] drop-shadow-[0_6px_6px_rgba(0,0,0,0.4)]' : 'text-[var(--text-error)] drop-shadow-lg'
-        }`}>
-          {isWin ? title.win : title.lose}
-        </h2>
-        {subtitle && <p className="mb-8 landscape:mb-3 mx-auto opacity-80 max-w-sm text-lg landscape:text-base text-[var(--text-muted)]">{subtitle}</p>}
-        <div className="flex gap-8 sm:gap-12 mb-10 landscape:mb-5 bg-[var(--bg-overlay)] px-16 py-10 landscape:px-8 landscape:py-4 rounded-[2rem] backdrop-blur-md border border-[var(--border-default)] items-center justify-center shadow-2xl">
+      <div className="relative z-10 flex flex-col items-center">
+        {(isWin ? title.win : title.lose) && (
+          <h2 className={`text-4xl sm:text-6xl font-black mb-2 landscape:text-3xl landscape:mb-1 ${
+            isWin ? 'text-[var(--text-primary)] drop-shadow-[0_6px_6px_rgba(0,0,0,0.4)]' : 'text-[var(--text-error)] drop-shadow-lg'
+          }`}>
+            {isWin ? title.win : title.lose}
+          </h2>
+        )}
+        {subtitle && <p className="mb-4 landscape:mb-2 mx-auto opacity-80 max-w-sm text-base landscape:text-sm text-[var(--text-muted)]">{subtitle}</p>}
+        <div className="flex gap-6 sm:gap-10 mb-4 landscape:mb-3 bg-[var(--bg-overlay)] px-6 py-4 landscape:px-5 landscape:py-2 rounded-2xl backdrop-blur-md border border-[var(--border-default)] items-center justify-center shadow-2xl">
           <div className="flex flex-col items-center">
             {imageSrc && (
-              <img src={imageSrc} className="w-20 h-20 landscape:w-12 landscape:h-12 object-contain mb-2 drop-shadow-xl" alt="" />
+              <img src={imageSrc} className="w-14 h-14 landscape:w-10 landscape:h-10 object-contain mb-1 drop-shadow-xl" alt="" />
             )}
+            <div className="flex items-baseline justify-center gap-3 whitespace-nowrap">
+              <span className="text-6xl landscape:text-4xl font-black tabular-nums text-[var(--text-primary)]">{score}</span>
+              {scoreSuffix && <span className="text-xl landscape:text-base font-mono font-black tracking-widest text-cyan-300">{scoreSuffix}</span>}
+            </div>
             {children}
-            <span className="text-5xl landscape:text-3xl font-black tabular-nums text-[var(--text-primary)]">{score}</span>
           </div>
         </div>
-        <div className="flex flex-col items-center gap-3 landscape:gap-1.5">
+        <div className="flex flex-col items-center gap-2 landscape:gap-1">
           <button
             onClick={onPlayAgain}
-            className={`px-10 py-5 rounded-2xl font-black text-2xl landscape:px-6 landscape:py-2.5 landscape:text-lg transition-[transform,shadow,filter] duration-200 active:scale-95 shadow-2xl hover:scale-105 transform-gpu bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] hover:brightness-110`}
+            className={`px-8 py-3 rounded-2xl font-black text-xl landscape:px-5 landscape:py-2 landscape:text-base transition-[transform,shadow,filter] duration-200 active:scale-95 shadow-2xl hover:scale-105 transform-gpu bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] hover:brightness-110`}
           >
             {t.playAgain}
           </button>
@@ -89,13 +96,17 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
               {t.quit || 'Quit'}
             </button>
           )}
-          <a href="https://odesaplay.com.ua/other_apps/portfolio/" target="_blank" rel="noopener noreferrer"
-            aria-label="Open Presaince portfolio"
-            className="mt-4 flex items-center justify-center gap-1 whitespace-nowrap text-[9px] font-bold uppercase tracking-widest text-slate-500">
-            <span>Made by</span>
-            <span className="brand-gradient brand-glow text-xl font-extrabold tracking-tight normal-case">Presaince</span>
-          </a>
         </div>
+      </div>
+      {/* Promo and brand sit at the very bottom, separated from the game card. */}
+      <div className="relative z-10 mt-auto flex w-full max-w-sm flex-wrap items-center justify-center gap-x-3 gap-y-2 pt-6 landscape:pt-3">
+        {footer}
+        <a href="https://odesaplay.com.ua/other_apps/portfolio/" target="_blank" rel="noopener noreferrer"
+          aria-label="Open Presaince portfolio"
+          className="flex items-center justify-center gap-1 whitespace-nowrap text-[9px] font-bold uppercase tracking-widest text-slate-400">
+          <span>Made by</span>
+          <span className="brand-gradient brand-glow text-lg font-extrabold tracking-tight normal-case">Presaince</span>
+        </a>
       </div>
     </motion.div>
   );

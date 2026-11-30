@@ -31,7 +31,7 @@ import TreasureHuntMap from '../components/TreasureHuntMap';
 import SalesTool from '../views/SalesTool';
 import AdminPanel from '../views/AdminPanel';
 import LoadingSpinner from '../components/LoadingSpinner';
-import CheckInPrompt from '../components/CheckInPrompt';
+import LoadingTrident from '../components/LoadingTrident';
 import { EASTER_EGG_DEFINITIONS, useEggFindings } from './gamehub/easterEggs';
 import LanguageThemeCard from '../components/LanguageThemeCard';
 import { Game, Claim, OperationType, NotificationPreferences, VenueTournament, InventoryEntry } from './gamehub/types';
@@ -170,14 +170,16 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
 
   const [gamePlaying, setGamePlaying] = useState(false);
   const [gameActive, setGameActive] = useState(false);
-  const [showQuitConfirm, setShowQuitConfirm] = useState(false);
+  // Cover the whole hub the instant a game is chosen, until the game's own
+  // ready signal fires. Without this the hub and header flash during the lazy
+  // chunk load, then a second trident appears inside the game itself.
+  const [gameLaunching, setGameLaunching] = useState(false);
   // One back intent (Escape, history pop, game iframe message) routes through
   // a ref so the listeners never re-subscribe when the state they read changes.
   const backHandlerRef = useRef<() => void>(() => {});
   const lastBackAtRef = useRef(0);
   const [autoStartedMusic, setAutoStartedMusic] = useState(false);
-  const lastPromptedPlaysRef = useRef(0);
-  const checkinPromptTriggeredRef = useRef(false);
+  const geoAskedRef = useRef(false);
 
   const [achievements, setAchievements] = useState<Record<string, { unlockedAt: any }>>({});
   const [streak, setStreak] = useState(0);
@@ -189,7 +191,6 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
   const [prevScores, setPrevScores] = useState<Record<string, number>>({});
   const [recruitCount, setRecruitCount] = useState(0);
   const [starHolders, setStarHolders] = useState<any[]>([]);
-  const [showCheckInPrompt, setShowCheckInPrompt] = useState(false);
   const { findings: eggFindings } = useEggFindings();
   const [gameNotifications, setGameNotifications] = useState<Set<string>>(new Set());
   const [dataLoaded, setDataLoaded] = useState(false);
@@ -263,7 +264,6 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     if (!activeGame) {
       setGamePlaying(false);
       setGameActive(false);
-      setShowQuitConfirm(false);
       if (autoStartedMusic) {
         stopMusic();
         setMusicEnabled(false);
@@ -296,6 +296,20 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
   const [nameError, setNameError] = useState('');
 
   const t = translations[lang];
+
+  // Launch cover: appears synchronously with the game choice, clears when the
+  // lazily loaded game reports ready through Odesa.ready().
+  useEffect(() => {
+    if (!activeGame) { setGameLaunching(false); return; }
+    setGameLaunching(true);
+    setGamePlaying(false);
+    // Never trap the player behind the loader if a chunk fails to load.
+    const fallback = setTimeout(() => setGameLaunching(false), 8000);
+    return () => clearTimeout(fallback);
+  }, [activeGame?.id]);
+  useEffect(() => {
+    if (gamePlaying) setGameLaunching(false);
+  }, [gamePlaying]);
 
   useEffect(() => {
     fetch('./games.json?t=' + Date.now())
@@ -512,53 +526,36 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     return () => { unsub1(); unsub2(); unsub3u(); unsub4(); unsub5(); unsubNotif(); unsub6(); unsubStars(); };
   }, [user, venueId]);
 
-  // Quiet until a player has come back a few times: three total plays and
-  // three plays since the last nudge. No network, no prompt until then.
+  // Pure browser permission, no custom modal. Quiet until a player has come
+  // back a few times — three total plays and three since the last ask — and
+  // never while playing. The browser's own prompt is the whole UI.
   const totalPlays = useMemo(() =>
     userLeaderboards.reduce((acc: number, r) => acc + (Number(r.playCount) || 0), 0),
     [userLeaderboards]
   );
   useEffect(() => {
-    if (showCheckInPrompt || activeGame || checkinPromptTriggeredRef.current) return;
-    let stored: string | null = null;
-    try { stored = localStorage.getItem('odesa_checkins'); } catch { stored = null; }
-    if (stored && stored !== '{}') return;
+    if (activeGame || geoAskedRef.current || !navigator.geolocation) return;
     if (!Number.isFinite(totalPlays) || totalPlays < 3) return;
-    let promptedAt = lastPromptedPlaysRef.current;
-    if (promptedAt === 0) {
-      try { promptedAt = parseInt(localStorage.getItem('odesa_checkin_prompted_at') || '0', 10) || 0; }
-      catch { promptedAt = 0; }
-    }
-    if (!Number.isFinite(promptedAt) || totalPlays - promptedAt < 3) return;
-    lastPromptedPlaysRef.current = totalPlays;
-    checkinPromptTriggeredRef.current = true;
-    try { localStorage.setItem('odesa_checkin_prompted_at', String(totalPlays)); } catch {}
-    if (!('permissions' in navigator)) { setShowCheckInPrompt(true); return; }
-    navigator.permissions.query({ name: 'geolocation' as PermissionName }).then(perm => {
-      if (perm.state !== 'denied') setShowCheckInPrompt(true);
-    }).catch(() => setShowCheckInPrompt(true));
-  }, [totalPlays, showCheckInPrompt, activeGame]);
-
-  const handleCheckIn = async (venueId: string) => {
-    if (!user) return;
-    const uid = user.uid;
-    const date = new Date().toISOString().slice(0, 10);
-    const docId = `${uid}_${venueId}_${date}`;
-    await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'checkins', docId), {
-      userId: uid, restaurantId: venueId, mode: 'casual', timestamp: serverTimestamp(), gameScores: []
-    }).catch(console.error);
-    const stored = JSON.parse(localStorage.getItem('odesa_checkins') || '{}');
-    stored[venueId] = { ts: new Date().toISOString(), mode: 'casual' };
-    localStorage.setItem('odesa_checkins', JSON.stringify(stored));
-    const newXp = xp + STAR_REWARDS.checkin;
-    await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'playerProgress', uid), {
-      achievements, streak, xp: newXp, prevScores, updatedAt: serverTimestamp()
-    }, { merge: true }).catch(console.error);
-    setXp(newXp);
-    setShowCheckInPrompt(false);
-    checkinPromptTriggeredRef.current = false;
-    showToast(t.checkinXpEarned);
-  };
+    let askedAt = 0;
+    try { askedAt = parseInt(localStorage.getItem('odesa_geo_asked_at') || '0', 10) || 0; }
+    catch { askedAt = 0; }
+    if (!Number.isFinite(askedAt) || totalPlays - askedAt < 3) return;
+    geoAskedRef.current = true;
+    try { localStorage.setItem('odesa_geo_asked_at', String(totalPlays)); } catch {}
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        (window as any).__odesaLocation = {
+          lat: pos.coords.latitude, lon: pos.coords.longitude,
+          accuracy: pos.coords.accuracy, at: Date.now(),
+        };
+        window.dispatchEvent(new CustomEvent('odesa:location', {
+          detail: (window as any).__odesaLocation,
+        }));
+      },
+      () => {},
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+    );
+  }, [totalPlays, activeGame]);
 
   const [splashItemVisibility, setSplashItemVisibility] = useState<Record<string, Record<string, boolean>>>(() => {
     try { return JSON.parse(localStorage.getItem('odesa_splash_item_vis') || '{}'); }
@@ -833,19 +830,21 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     if (musicEnabledRef.current) playMusic(true);
   };
 
-  // Back/Escape are not "leave the app": they step back through the current
-  // context. A modal closes first, then fullscreen is undone, then a running
-  // game gets the quit screen. A finished game can leave straight away.
+  // Quit is a straight exit, not a stop-into-end-card loop.
+  const leaveGame = () => {
+    resumeForGame();
+    setGamePlaying(false);
+    setGameActive(false);
+    setActiveGame(null);
+    setTournamentPlayId(null);
+  };
+
+  // Back/Escape undo fullscreen first, then leave the game. No quit modal.
   useEffect(() => {
     backHandlerRef.current = () => {
       const now = Date.now();
       if (now - lastBackAtRef.current < 200) return; // iframe + host may both fire
       lastBackAtRef.current = now;
-      if (showQuitConfirm) {
-        setShowQuitConfirm(false);
-        triggerResume();
-        return;
-      }
       const doc = document as Document & { webkitFullscreenElement?: Element };
       if (document.fullscreenElement || doc.webkitFullscreenElement) {
         const exit = document.exitFullscreen
@@ -853,16 +852,9 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
         try { Promise.resolve(exit?.call(document)).catch(() => {}); } catch {}
         return;
       }
-      if (!activeGame) return;
-      if (gameActive) {
-        triggerPause();
-        setShowQuitConfirm(true);
-      } else {
-        setActiveGame(null);
-        setTournamentPlayId(null);
-      }
+      if (activeGame) leaveGame();
     };
-  }, [activeGame, gameActive, showQuitConfirm]);
+  }, [activeGame]);
 
   // Active game session tracking
   useEffect(() => {
@@ -1219,6 +1211,19 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
   return (
     <div className="min-h-screen pb-32 overflow-x-hidden font-sans select-none">
       <AnimatePresence>
+        {activeGame && gameLaunching && (
+          <motion.div
+            initial={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            className="fixed inset-0 z-[90] bg-[var(--bg-primary)] flex items-center justify-center"
+          >
+            <LoadingTrident text={activeGame.title?.[lang as 'en' | 'uk'] || 'Loading...'} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {activeReward && (
           <motion.div 
             initial={{ opacity: 0, y: 10 }}
@@ -1245,15 +1250,15 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
 
       <AnimatePresence>
         {activeGame && (
-          <motion.div 
-            initial={{ opacity: 0, y: 10 }}
+          <motion.div
+            initial={false}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
             className="fixed inset-0 z-[60] bg-[var(--bg-primary)] flex flex-col overflow-hidden overscroll-none select-none"
           >
             <header className="px-3 py-1.5 flex justify-between items-center border-b border-[var(--border-strong)] bg-[var(--bg-primary)]">
               <div className="flex items-center gap-4">
-                <button onClick={() => gameActive ? (triggerPause(), setShowQuitConfirm(true)) : (setActiveGame(null), setTournamentPlayId(null))} className="flex items-center gap-2 text-[var(--text-error)] hover:text-[var(--text-error)] text-xs font-bold uppercase tracking-widest transition-colors">
+                <button onClick={leaveGame} className="flex items-center gap-2 text-[var(--text-error)] hover:text-[var(--text-error)] text-xs font-bold uppercase tracking-widest transition-colors">
                   <span className="text-sm">🏠</span> {t.quit}
                 </button>
                 {gameActive && isAdmin && (
@@ -1304,53 +1309,6 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
               )}
             </div>
 
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {showQuitConfirm && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[70] bg-[var(--overlay-bg)] flex items-center justify-center p-6"
-            onClick={() => { setShowQuitConfirm(false); triggerResume(); }}
-          >
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm bg-[var(--bg-primary)] border border-[var(--border-strong)] rounded-3xl p-8 text-center shadow-2xl"
-            >
-              <h3 className="text-xl font-black italic uppercase text-[var(--text-primary)] mb-2">{t.quitConfirm}</h3>
-              <p className="text-sm text-[var(--text-subtle)] mb-8">{t.quitConfirmMsg}</p>
-              <div className="flex gap-3">
-                <button 
-                  onClick={() => { setShowQuitConfirm(false); triggerResume(); }} 
-                  className="flex-1 py-4 bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-2xl font-black uppercase active:scale-95 transition-transform tracking-widest"
-                >
-                  {t.cancel}
-                </button>
-                  <button 
-                    onClick={() => {
-                      setShowQuitConfirm(false);
-                      // Let the game freeze and show its end card first. The card
-                      // has a BACK TO GAME button; its Quit leaves the iframe.
-                      if (activeGame?.id === 'drones' && gameActive && (window as any).Odesa?._triggerStop) {
-                        (window as any).Odesa._triggerStop();
-                      } else {
-                        setActiveGame(null);
-                        setTournamentPlayId(null);
-                      }
-                    }}
-                    className="flex-1 py-4 bg-[var(--text-error)] text-[var(--text-primary)] rounded-2xl font-black uppercase active:scale-95 transition-transform tracking-widest"
-                  >
-                    {t.yesQuit}
-                  </button>
-              </div>
-            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1419,11 +1377,6 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
       <main className={`px-5 py-5 pt-14 sm:pt-14 ${view === 'admin' ? 'max-w-full' : 'max-w-lg mx-auto'}`}>
         {view === 'home' && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-8">
-            <AnimatePresence>
-              {showCheckInPrompt && (
-                <CheckInPrompt venues={RESTAURANTS} lang={lang} onCheckin={handleCheckIn} onDismiss={() => { setShowCheckInPrompt(false); checkinPromptTriggeredRef.current = false; }} />
-              )}
-            </AnimatePresence>
             {/* Active Tournaments — one-liner linking to venues tab */}
             {activeTournaments.length > 0 && (
               <button onClick={() => setView('venues')} className="w-full flex items-center justify-center gap-3 bg-gradient-to-r from-[var(--btn-primary-bg)]/20 to-[var(--accent-bg)]/20 p-4 rounded-[24px] border border-[var(--accent-border)] cursor-pointer active:scale-[0.97] transition-transform shadow-lg shadow-[var(--accent-bg)]/20">
