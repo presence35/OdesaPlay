@@ -613,6 +613,18 @@ export default function App() {
     window.addEventListener('odesa:gpu-crash', onCrash);
     return () => window.removeEventListener('odesa:gpu-crash', onCrash);
   }, []);
+  // Watchdog: recovery must never leave the "Restoring…" overlay stuck. If a
+  // rebuild stalls (e.g. the browser refuses a new WebGL context), clear it
+  // after a few seconds so the player is never trapped on a dead canvas.
+  useEffect(() => {
+    if (!recovering) return;
+    const id = setTimeout(() => {
+      recoveringRef.current = false;
+      setRecovering(false);
+      logHost('recovery watchdog — clearing overlay');
+    }, 5000);
+    return () => clearTimeout(id);
+  }, [recovering]);
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const adminUnlockedRef = useRef(false);
   const [tier, setTier] = useState(0);
@@ -2485,6 +2497,9 @@ export default function App() {
           if (!crashReported) {
             crashReported = true;
             logHost(`ticker error: ${String(err)}`);
+            // Stop the ticker now: a lost context makes the loop throw every
+            // frame, and a destroyed object (_position null) must not be ticked.
+            if (app?.ticker) { try { app.ticker.stop(); } catch {} }
             window.dispatchEvent(new CustomEvent('odesa:gpu-crash'));
           }
         }
@@ -2500,7 +2515,13 @@ export default function App() {
         setRecovering(false);
       }
 
-    })();
+    })().catch((err) => {
+      // Any throw during setup must not leave the "Restoring…" overlay stuck
+      // over a dead canvas. Clear it so the React UI (pause/quit) still works.
+      logHost(`renderer setup error: ${String(err)}`);
+      recoveringRef.current = false;
+      setRecovering(false);
+    });
 
     return () => {
       isDestroyed = true;
