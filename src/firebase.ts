@@ -3,6 +3,7 @@ import { getAuth, signInAnonymously } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { getMessaging, getToken, onMessage } from 'firebase/messaging';
 import firebaseConfig from '../firebase-applet-config.json';
+export { isIOSPwa, requestWebPushSubscription, syncWebPushSubscriptions, unregisterWebPushSubscription } from './utils/webpush';
 
 const app = initializeApp(firebaseConfig);
 export const db = initializeFirestore(app, {
@@ -37,12 +38,18 @@ export const requestFcmToken = async (): Promise<string | null> => {
 
 export async function syncNotificationSubscriptions(token: string, userId: string, subscribe: string[], unsubscribe: string[]) {
   try {
+    console.log(`[FCM] Syncing subscriptions: subscribe=${JSON.stringify(subscribe)}, unsubscribe=${JSON.stringify(unsubscribe)}`);
     const res = await fetch('/api/update-subscriptions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token, userId, subscribe, unsubscribe }),
     });
-    if (!res.ok) console.error('[FCM] subscription sync failed:', await res.text());
+    if (!res.ok) {
+      const text = await res.text();
+      console.error(`[FCM] subscription sync failed (${res.status}): ${text}`);
+    } else {
+      console.log('[FCM] subscription sync OK');
+    }
   } catch (e) {
     console.error('[FCM] subscription sync error:', e);
   }

@@ -2,7 +2,7 @@ import { auth, getUserId } from '../../firebase';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { translations, Language } from '../../language';
 import { showToast } from '../../components/Toast';
-import { PlayerStats, Game, OperationType, FirestoreErrorInfo } from './types';
+import { PlayerStats, Game, OperationType, FirestoreErrorInfo, InventoryItem, InventoryEntry } from './types';
 import { BADGE_DEFINITIONS, STAR_LEVELS, STAR_REWARDS, APP_ID } from './constants';
 import { db } from '../../firebase';
 
@@ -294,6 +294,16 @@ export function getWeekFilteredLeaderboards(leaderboards: any[]) {
     const ts = l.timestamp.toMillis ? l.timestamp.toMillis() : (l.timestamp.seconds * 1000);
     return ts >= lastWeekStart.getTime() && ts < monday.getTime();
   });
+}
+
+// Legacy inventory documents stored owned items as a bare `true`, with no cost
+// or timestamp. Those players get a full refund at the shop's current price,
+// which is the most generous interpretation — erring toward the player on data
+// we cannot fully read. Normalizes both shapes so no caller has to branch.
+export function normalizeInventoryItem(entry: InventoryEntry | undefined | null, fallbackCost: number): InventoryItem | null {
+  if (!entry) return null;
+  if (entry === true) return { paidCost: fallbackCost, purchasedAt: null };
+  return { paidCost: entry.paidCost, purchasedAt: entry.purchasedAt };
 }
 
 export function calculateSellValue(paidCost: number, purchasedAt: any): { weeksOwned: number; lossPercent: number; refund: number } {

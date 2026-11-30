@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 interface GameEndScreenProps {
   score: number;
@@ -17,11 +17,18 @@ interface GameEndScreenProps {
 
 export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary }: GameEndScreenProps) {
   const isWin = won;
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 700);
+    return () => clearTimeout(t);
+  }, []);
 
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.9 }}
       animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.7, ease: 'easeOut' }}
+      style={{ pointerEvents: ready ? 'auto' : 'none' }}
       className={`absolute inset-0 z-[100] ${
         isWin
           ? 'bg-gradient-to-b from-[var(--accent-bg)] via-[var(--accent-bg)] to-[var(--bg-secondary)]'
@@ -82,6 +89,12 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
               {t.quit || 'Quit'}
             </button>
           )}
+          <a href="https://odesaplay.com.ua/other_apps/portfolio/" target="_blank" rel="noopener noreferrer"
+            aria-label="Open Presaince portfolio"
+            className="mt-4 flex items-center justify-center gap-1 whitespace-nowrap text-[9px] font-bold uppercase tracking-widest text-slate-500">
+            <span>Made by</span>
+            <span className="brand-gradient brand-glow text-xl font-extrabold tracking-tight normal-case">Presaince</span>
+          </a>
         </div>
       </div>
     </motion.div>

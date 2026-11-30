@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { Info, RotateCcw } from 'lucide-react';
 import { SHOP_ITEMS, ShopItem } from '../gamehub/constants';
-import { InventoryItem } from '../gamehub/types';
-import { calculateSellValue } from '../gamehub/utils';
+import { InventoryEntry } from '../gamehub/types';
+import { calculateSellValue, normalizeInventoryItem } from '../gamehub/utils';
 import { Language } from '../../language';
 
 interface ShopTabProps {
   t: any;
   lang: Language;
   stars: number;
-  inventory: Record<string, Record<string, InventoryItem>>;
+  inventory: Record<string, Record<string, InventoryEntry>>;
   onBuy: (item: ShopItem) => void;
   onSell: (item: ShopItem) => void;
 }
@@ -22,7 +22,7 @@ export default function ShopTab({ t, lang, stars, inventory, onBuy, onSell }: Sh
 
   const getSellValue = (item: ShopItem) => {
     for (const gid of item.gameIds) {
-      const entry = inventory[gid]?.[item.id];
+      const entry = normalizeInventoryItem(inventory[gid]?.[item.id], item.cost);
       if (entry) return calculateSellValue(entry.paidCost, entry.purchasedAt);
     }
     return null;
@@ -64,8 +64,8 @@ export default function ShopTab({ t, lang, stars, inventory, onBuy, onSell }: Sh
         {showSellInfo && (
           <p className="text-[9px] text-[var(--text-subtle)] mt-2 leading-relaxed border-t border-[var(--border-default)] pt-2">
             {lang === 'uk'
-              ? 'Кожен предмет можна віддати назад на ринок. Вартість зменшується на 2% за кожен тиждень володіння. Мінімальне повернення — 25% від початкової ціни.'
-              : 'Each item can be given back to the market. Its value drops 2% per week owned, down to a minimum of 25% of the original price.'}
+              ? 'Кожен предмет можна віддати назад на ринок. Вартість зменшується на 2% за кожен тиждень володіння. Мінімальне повернення — 25% від початкової вартості.'
+              : 'Each item can be given back to the market. Its value drops 2% per week owned, down to a minimum of 25% of the original stars.'}
           </p>
         )}
       </div>
@@ -86,7 +86,9 @@ export default function ShopTab({ t, lang, stars, inventory, onBuy, onSell }: Sh
                   className={`p-4 rounded-2xl border flex items-center gap-4 ${
                     isOwned
                       ? 'bg-[var(--accent-bg)]/10 border-[var(--accent-bg)]/30'
-                      : 'bg-[var(--bg-secondary)]/50 border-[var(--border-default)]'
+                      : !canAfford
+                        ? 'bg-[var(--bg-secondary)]/30 border-[var(--border-default)] opacity-50'
+                        : 'bg-[var(--bg-secondary)]/50 border-[var(--border-default)]'
                   }`}
                 >
                   <div className="text-3xl">{item.icon}</div>
@@ -130,7 +132,7 @@ export default function ShopTab({ t, lang, stars, inventory, onBuy, onSell }: Sh
                         className={`px-4 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider transition-all ${
                           canAfford
                             ? 'bg-amber-500 text-slate-900 active:scale-95'
-                            : 'bg-slate-800 text-slate-600'
+                            : 'bg-slate-800 text-slate-500'
                         }`}
                       >
                         {item.cost} ⭐

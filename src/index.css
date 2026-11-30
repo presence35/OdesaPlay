@@ -131,3 +131,72 @@ body {
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
+
+/* Pause overlay fades away on resume instead of showing a countdown. */
+@keyframes pauseFade { from { opacity: 1; } to { opacity: 0; } }
+.pause-fade-out { animation: pauseFade 420ms ease-out forwards; }
+
+
+/* Presaince wordmark — values from portfolio/README.md (Brand). Do not invent a variant. */
+:root { --p-brand-a: #f8fafc; --p-brand-b: #a5e4f5; --p-brand-c: #4cc2e8; }
+.brand-gradient { background-image: linear-gradient(100deg, var(--p-brand-a) 0%, var(--p-brand-b) 52%, var(--p-brand-c) 100%); background-size: 150% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: brand-drift 22s ease-in-out infinite; }
+@keyframes brand-drift { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+.brand-glow { filter: drop-shadow(0 0 10px rgba(76, 194, 232, 0.55)); }
+@media (prefers-reduced-motion: reduce) { .brand-gradient { animation: none; } }
+
+
+/* Intro sound controls fly up to the HUD when a run starts. */
+@keyframes iconFlyUp { from { transform: translateY(0) scale(1); opacity: 1; } to { transform: translateY(-46vh) scale(0.6); opacity: 0; } }
+.icon-fly { animation: iconFlyUp 700ms ease-in forwards; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .icon-fly { animation: none; opacity: 0; } }
+
+
+/* Intro header: RETRO glows cyan-to-amber, ??? stays hot red. */
+.retro-glow {
+  background-image: linear-gradient(100deg, #67e8f9 0%, #fde68a 55%, #fbbf24 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 8px rgba(103, 232, 249, 0.7)) drop-shadow(0 0 18px rgba(251, 191, 36, 0.45));
+  animation: retro-pulse 2.6s ease-in-out infinite;
+}
+@keyframes retro-pulse {
+  0%, 100% { filter: drop-shadow(0 0 8px rgba(103, 232, 249, 0.7)) drop-shadow(0 0 18px rgba(251, 191, 36, 0.45)); }
+  50% { filter: drop-shadow(0 0 14px rgba(103, 232, 249, 0.95)) drop-shadow(0 0 28px rgba(251, 191, 36, 0.7)); }
+}
+@media (prefers-reduced-motion: reduce) { .retro-glow { animation: none; } }
+
+/* HUD music note flashes when a music-synced blast fires (sync debug sign). */
+.music-sync-flash { animation: musicSyncFlash 420ms ease-out; }
+@keyframes musicSyncFlash {
+  0%   { transform: scale(1.22); border-color: #fbbf24; color: #fde68a; box-shadow: 0 0 10px 3px rgba(251, 191, 36, 0.8), 0 0 26px 8px rgba(103, 232, 249, 0.55); }
+  60%  { transform: scale(1.06); border-color: #67e8f9; color: #a5f3fc; box-shadow: 0 0 8px 2px rgba(103, 232, 249, 0.5), 0 0 18px 4px rgba(251, 191, 36, 0.3); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(103, 232, 249, 0), 0 0 0 0 rgba(251, 191, 36, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .music-sync-flash { animation: none; } }
+
+/* Air-alert channel ticker: each new line slides in like a fresh post. */
+.alert-in { animation: alertIn 380ms ease-out; }
+@keyframes alertIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .alert-in { animation: none; } }
+
+/* Sound controls live at the top right. A brief in-place pulse points there. */
+.hint-in-place { animation: hintInPlace 1600ms ease-out forwards; }
+@keyframes hintInPlace {
+  0%   { opacity: 0; transform: scale(0.8); }
+  25%  { opacity: 1; transform: scale(1); }
+  70%  { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.95); }
+}
+@media (prefers-reduced-motion: reduce) { .hint-in-place { animation: none; opacity: 0; } }
+
+/* One nudge on first view: the numbered wave handle can be dragged. */
+.rail-thumb { transform: translate(-50%, -50%); animation: railNudge 1400ms ease-in-out 1; }
+@keyframes railNudge {
+  0%, 100% { transform: translate(-50%, -50%); }
+  22% { transform: translate(calc(-50% - 6px), -50%); }
+  50% { transform: translate(calc(-50% + 6px), -50%); }
+  78% { transform: translate(calc(-50% - 3px), -50%); }
+}
+@media (prefers-reduced-motion: reduce) { .rail-thumb { animation: none; } }

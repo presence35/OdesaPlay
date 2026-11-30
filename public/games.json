@@ -2,7 +2,7 @@
   {
     "id": "drones",
     "cat": "arcade",
-    "title": { "en": "Russian Drones", "uk": "Російські Дрони" },
+    "title": { "en": "RETRO РУС", "uk": "РЕТРО РУС" },
     "desc": { "en": "Shoot down enemy drones before they reach the city!", "uk": "Збивай ворожі дрони, перш ніж вони дістануться міста!" },
     "url": "./games/drones/",
     "icon": "/images/drone.png",
@@ -21,7 +21,7 @@
     "id": "lighthouse",
     "cat": "arcade",
     "title": { "en": "Vorontsov Keeper", "uk": "Маяк Воронцова" },
-    "desc": { "en": "Defend the lighthouse from incoming threats!", "uk": "Захищай маяк від ворожих атак!" },
+    "desc": { "en": "Guide the boats to safety!", "uk": "Спрямовуй човни до безпеки!" },
     "url": "./games/lighthouse/",
     "icon": "/images/lighthouse.png",
     "orientation": "portrait"

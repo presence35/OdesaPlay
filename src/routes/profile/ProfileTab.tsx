@@ -3,8 +3,8 @@ import { User as FirebaseUser } from 'firebase/auth';
 import { X, Flame, Trophy, Share2, Award, Package } from 'lucide-react';
 import EasterEggSection from '../../components/EasterEggSection';
 import { BADGE_DEFINITIONS, SHOP_ITEMS, ShopItem } from '../gamehub/constants';
-import { Game, InventoryItem } from '../gamehub/types';
-import { getLevel, getStarsProgress, getStarsForNextLevel, getTimeAgo, shareScore, calculateSellValue } from '../gamehub/utils';
+import { Game, InventoryEntry } from '../gamehub/types';
+import { getLevel, getStarsProgress, getStarsForNextLevel, getTimeAgo, shareScore, calculateSellValue, normalizeInventoryItem } from '../gamehub/utils';
 import { getUserId } from '../../firebase';
 import { Language } from '../../language';
 
@@ -39,7 +39,7 @@ interface ProfileTabProps {
   achievements: Record<string, { unlockedAt: any }>;
   streak: number;
   xp: number;
-  inventory: Record<string, Record<string, InventoryItem>>;
+  inventory: Record<string, Record<string, InventoryEntry>>;
   recruitCount: number;
   eggFindings: Set<string>;
   selectedBadge: string | null;
@@ -80,7 +80,7 @@ export default function ProfileTab({
 
   const getSellValue = (item: ShopItem) => {
     for (const gid of item.gameIds) {
-      const entry = inventory[gid]?.[item.id];
+      const entry = normalizeInventoryItem(inventory[gid]?.[item.id], item.cost);
       if (entry) return calculateSellValue(entry.paidCost, entry.purchasedAt);
     }
     return null;
@@ -291,7 +291,14 @@ export default function ProfileTab({
           <EasterEggSection findings={eggFindings} lang={lang} />
         </div>
       ) : (
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="bg-[var(--bg-secondary)]/50 p-6 rounded-3xl border border-[var(--border-default)] space-y-6">
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="bg-[var(--bg-secondary)]/50 p-6 rounded-3xl border border-[var(--border-default)] space-y-6 relative">
+          <button
+            onClick={() => { setEditName(profile.nickname); setEditAvatar(profile.avatar); setNameError(''); setIsEditing(false); }}
+            className="absolute top-4 right-4 text-[var(--text-subtle)] hover:text-[var(--text-primary)] transition-colors p-1"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
           <div>
             <label className="text-[10px] font-bold text-[var(--text-muted)] uppercase block mb-3 tracking-widest">{t.chooseHero}</label>
             <div className="grid grid-cols-4 gap-4">

@@ -16,7 +16,10 @@ export const TRACK_ORDER: TrackKey[] = ['anthem', 'hava', 'seven', 'odessa', 'st
 export type TrackKey = keyof typeof TRACKS;
 
 export function useAudio() {
-  const [musicEnabled, setMusicEnabled] = useState(() => false);
+  const [musicEnabled, setMusicEnabled] = useState(() => {
+    try { return localStorage.getItem('odesa_music') === 'true'; }
+    catch { return false; }
+  });
   const [activeTracks, setActiveTracks] = useState<TrackKey[]>(() => {
     try {
       const saved = localStorage.getItem('odesa_active_tracks');
@@ -39,7 +42,11 @@ export function useAudio() {
     parseFloat(localStorage.getItem('odesa_music_volume') || '0.5')
   );
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  // Separate from the tab-visibility flag: a game pause is short and keeps the
+  // src loaded so the track resumes at exactly the same place.
+  const gamePauseRef = useRef(false);
   const wasPlayingRef = useRef(false);
+  const wasPlayingTimeRef = useRef(0);
   const shouldAdvanceRef = useRef(false);
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentTrackRef = useRef(currentTrack);
@@ -135,7 +142,10 @@ export function useAudio() {
       if (document.hidden) {
         if (audioRef.current && !audioRef.current.paused) {
           wasPlayingRef.current = true;
+          wasPlayingTimeRef.current = audioRef.current.currentTime;
           audioRef.current.pause();
+          audioRef.current.removeAttribute('src');
+          audioRef.current.load();
         }
         if ('mediaSession' in navigator) {
           navigator.mediaSession.metadata = null;
@@ -143,15 +153,22 @@ export function useAudio() {
         }
       } else {
         if (wasPlayingRef.current && musicEnabled && activeTracks.length > 0 && audioRef.current) {
-          audioRef.current.play().catch(e => {
-            console.warn(`[Audio] Resume after visibility change failed: ${e.message}`);
-          });
+          const track = currentTrackRef.current;
+          if (track && TRACKS[track]) {
+            audioRef.current.src = TRACKS[track];
+            const savedTime = wasPlayingTimeRef.current;
+            if (savedTime > 0) audioRef.current.currentTime = savedTime;
+            audioRef.current.play().catch(e => {
+              console.warn(`[Audio] Resume after visibility change failed: ${e.message}`);
+            });
+          }
           if ('mediaSession' in navigator) {
             navigator.mediaSession.metadata = null;
             navigator.mediaSession.playbackState = 'none';
           }
         }
         wasPlayingRef.current = false;
+        wasPlayingTimeRef.current = 0;
       }
     };
 
@@ -192,7 +209,12 @@ export function useAudio() {
   };
 
   const stopMusic = () => {
-    audioRef.current?.pause();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.removeAttribute('src');
+      audioRef.current.load();
+    }
+    wasPlayingTimeRef.current = 0;
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = null;
       navigator.mediaSession.playbackState = 'none';
@@ -287,5 +309,25 @@ export function useAudio() {
     };
   }, []);
 
-  return { musicEnabled, setMusicEnabled, activeTracks, setActiveTracks, tracks: TRACKS, trackOrder: TRACK_ORDER, playMusic, stopMusic, skipTrack, prevTrack, currentTrack, volume, setVolume, markAdvanceIfNearEnd, consumeAdvanceFlag };
+  // Pausing the game pauses the music too, without losing the playback position.
+  const pauseForGame = () => {
+    const a = audioRef.current;
+    if (!a || a.paused || gamePauseRef.current) return;
+    gamePauseRef.current = true;
+    a.pause();
+  };
+
+  const resumeForGame = () => {
+    if (!gamePauseRef.current) return;
+    gamePauseRef.current = false;
+    const a = audioRef.current;
+    if (!a) return;
+    if (musicEnabled && activeTracks.length > 0 && !a.ended) {
+      a.play().catch(() => {});
+    }
+  };
+
+  return { musicEnabled, setMusicEnabled, activeTracks, setActiveTracks, tracks: TRACKS, trackOrder: TRACK_ORDER, playMusic, stopMusic, pauseForGame, resumeForGame, skipTrack, prevTrack, currentTrack, volume, setVolume, markAdvanceIfNearEnd, consumeAdvanceFlag,
+    getPosition: () => audioRef.current?.currentTime ?? 0,
+    isPlaying: () => !!(audioRef.current && !audioRef.current.paused && !audioRef.current.ended) };
 }

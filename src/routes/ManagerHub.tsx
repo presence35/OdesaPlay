@@ -11,7 +11,7 @@ import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { db, auth, getUserId, ensureAnonymousAuth } from '../firebase';
 import { useVenues, useActiveTournaments, useTournamentLeaderboard, useTournament } from '../data/restaurants';
 import { getDailyToken } from '../utils/qr';
-import { translations, Language } from '../language';
+import { translations, Language, getStoredLanguage } from '../language';
 import { showToast } from '../components/Toast';
 import { VenueTournament } from './gamehub/types';
 import {
@@ -46,7 +46,7 @@ export default function ManagerHub() {
   const [authReady, setAuthReady] = useState(false);
   const [restaurantId, setRestaurantId] = useState<string | null>(null);
   const [resolved, setResolved] = useState<boolean | null>(null);
-  const [lang] = useState<Language>(() => (localStorage.getItem('odesa_lang') as Language) || 'uk');
+  const [lang] = useState<Language>(() => getStoredLanguage());
   const [venueConfig, setVenueConfig] = useState<any>({
     tier1: { prize: 'Free Tea', threshold: 100, mode: 'score' },
     tier2: { prize: 'Free Fries', threshold: 125, mode: 'score' },
@@ -86,17 +86,13 @@ export default function ManagerHub() {
 
   const GAME_OPTIONS = [
     { id: 'shooter', title: { en: 'Odesa Sharpshooter', uk: 'Одеський Стрілець' }, icon: '/images/shooter.png' },
-    { id: 'drones', title: { en: 'Russian Drones', uk: 'Російські Дрони' }, icon: '/images/drone.png' },
+    { id: 'drones', title: { en: 'RETRO РУС', uk: 'РЕТРО РУС' }, icon: '/images/drone.png' },
     { id: 'marshrutka', title: { en: 'Crazy Marshrutka', uk: 'Шалена Маршрутка' }, icon: '/images/marshrutka.png' },
     { id: 'trivia', title: { en: 'Odesa & Ukraine Trivia', uk: 'Вікторина про Одесу та Україну' }, icon: '/images/trivia.png' },
   ];
 
   const restaurant = venues.find(r => r.id === restaurantId);
   const t = translations[lang];
-
-  useEffect(() => {
-    localStorage.setItem('odesa_lang', lang);
-  }, [lang]);
 
   useEffect(() => {
     if (!activeTournament) return;

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Bell, Volume2, SkipBack, SkipForward, Globe, Palette, Music } from 'lucide-react';
 import { User as FirebaseUser } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { db, requestFcmToken, syncNotificationSubscriptions } from '../../firebase';
+import { db, requestFcmToken, syncNotificationSubscriptions, isIOSPwa, requestWebPushSubscription, syncWebPushSubscriptions } from '../../firebase';
 import { Language } from '../../language';
 import { useTheme } from '../../contexts/ThemeContext';
 import LanguageThemeCard from '../../components/LanguageThemeCard';
@@ -123,7 +123,8 @@ export default function SettingsTab({
                 {(t as any).music[key] || key}
               </button>
             ))}
-          </div>
+            </div>
+          <p className="text-[10px] text-[var(--text-subtle)] text-center">{t.clickToDisable}</p>
         </div>
       </div>
 
@@ -152,17 +153,29 @@ export default function SettingsTab({
                   disabled={isRequestingNotif || isRequestingNotifState}
                   onClick={async () => {
                     const newPrefs = { ...notificationPrefs, [key]: !enabled };
-                    if (newPrefs[key] && !newPrefs.fcmToken) {
+                    const isIOS = isIOSPwa();
+                    const needsSubscription = !(isIOS ? newPrefs.webPushSubscription : newPrefs.fcmToken);
+                    if (newPrefs[key] && needsSubscription) {
                       setIsRequestingNotifState(true);
                       try {
-                        const token = await requestFcmToken();
-                        if (!token) {
-                          showToast('Notification permission denied');
-                          setIsRequestingNotifState(false);
-                          return;
+                        if (isIOS) {
+                          const sub = await requestWebPushSubscription();
+                          if (!sub) {
+                            showToast('Notification permission denied');
+                            setIsRequestingNotifState(false);
+                            return;
+                          }
+                          newPrefs.webPushSubscription = sub;
+                        } else {
+                          const token = await requestFcmToken();
+                          if (!token) {
+                            showToast('Notification permission denied');
+                            setIsRequestingNotifState(false);
+                            return;
+                          }
+                          newPrefs.fcmToken = token;
+                          newPrefs.fcmTokenUpdatedAt = Date.now();
                         }
-                        newPrefs.fcmToken = token;
-                        newPrefs.fcmTokenUpdatedAt = Date.now();
                       } catch (e) {
                         showToast('Notification error: ' + (e instanceof Error ? e.message : 'unknown'));
                         setIsRequestingNotifState(false);
@@ -177,20 +190,19 @@ export default function SettingsTab({
                         updatedAt: serverTimestamp()
                       }, { merge: true }).catch(console.error);
                     }
-                    if (newPrefs.fcmToken && user) {
-                      const TOPIC_MAP: Record<string, string> = {
-                        droneAlerts: 'odesa_alerts',
-                        gameReminders: 'game_reminders',
-                        tournamentLaunches: 'tournament_launches',
-                      };
-                      const topic = TOPIC_MAP[key];
-                      if (topic) {
-                        syncNotificationSubscriptions(
-                          newPrefs.fcmToken,
-                          user.uid,
-                          newPrefs[key] ? [topic] : [],
-                          newPrefs[key] ? [] : [topic]
-                        );
+                    const TOPIC_MAP: Record<string, string> = {
+                      droneAlerts: 'odesa_alerts',
+                      gameReminders: 'game_reminders',
+                      tournamentLaunches: 'tournament_launches',
+                    };
+                    const topic = TOPIC_MAP[key];
+                    if (topic && user) {
+                      const subList = newPrefs[key] ? [topic] : [];
+                      const unsubList = newPrefs[key] ? [] : [topic];
+                      if (isIOS && newPrefs.webPushSubscription) {
+                        syncWebPushSubscriptions(newPrefs.webPushSubscription, user.uid, subList, unsubList);
+                      } else if (!isIOS && newPrefs.fcmToken) {
+                        syncNotificationSubscriptions(newPrefs.fcmToken, user.uid, subList, unsubList);
                       }
                     }
                   }}

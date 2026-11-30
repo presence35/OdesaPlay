@@ -1,7 +1,7 @@
 {
   "name": "OdesaPlay",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "engines": {
     "node": ">=21.7.3"
   },
@@ -9,15 +9,20 @@
     "dev": "concurrently -n vite,server \"vite\" \"node server.js\"",
     "dev:server": "vite build && node server.js",
     "dev:vite": "vite",
-    "build": "vite build",
+    "build": "node -e \"require('fs').existsSync('node_modules/vite')?require('child_process').execSync('vite build',{cwd:process.cwd(),stdio:'inherit'}):console.log('Vite not found — using pre-built dist')\"",
     "preview": "vite preview",
+    "reset": "node -e \"require('fs').rmSync('node_modules',{recursive:true,force:true})\"",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "start": "node server.js"
+    "start": "node server.js",
+    "admin": "node scripts/admin.mjs",
+    "test": "node --test scripts/*.test.mjs",
+    "heroku-postbuild": "echo 'dist is pre-built, skipping heroku build'"
   },
   "dependencies": {
     "express": "^4.21.2",
-    "firebase-admin": "^13.10.0"
+    "firebase-admin": "^13.10.0",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
@@ -30,9 +35,7 @@
     "autoprefixer": "^10.4.21",
     "clsx": "^2.1.1",
     "concurrently": "^10.0.3",
-    "dotenv": "^17.2.3",
     "eslint": "^10.3.0",
-    "ffmpeg-static": "^5.3.0",
     "firebase": "^12.13.0",
     "html2canvas": "^1.4.1",
     "lucide-react": "^0.546.0",
@@ -43,7 +46,6 @@
     "react-dom": "^19.0.1",
     "react-router-dom": "^7.15.0",
     "recharts": "^3.8.1",
-    "sharp": "^0.34.5",
     "tailwind-merge": "^3.5.0",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useVenues } from '../data/restaurants';
-import { translations } from '../language';
+import { translations, getStoredLanguage } from '../language';
 import { isValidDailyToken } from '../utils/qr';
 import { db, auth, getUserId, ensureAnonymousAuth } from '../firebase';
 import { doc, setDoc, addDoc, collection, serverTimestamp, getDoc } from 'firebase/firestore';
@@ -14,7 +14,7 @@ export default function Play() {
   const navigate = useNavigate();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const { venues } = useVenues();
-  const lang = (localStorage.getItem('odesa_lang') as 'en' | 'uk') || 'uk';
+  const lang = getStoredLanguage();
   const t = translations[lang];
 
   useEffect(() => {

@@ -103,8 +103,14 @@ export interface InventoryItem {
   paidCost: number;
 }
 
+// Pre-sell-feature documents stored owned items as a bare `true`. Those records
+// are still in Firestore, so the type has to admit them. Reading `paidCost`
+// straight off an entry is a bug; use `normalizeInventoryItem` instead.
+export type LegacyInventoryItem = true;
+export type InventoryEntry = InventoryItem | LegacyInventoryItem;
+
 export interface Inventory {
-  [gameId: string]: Record<string, InventoryItem>;
+  [gameId: string]: Record<string, InventoryEntry>;
 }
 
 export interface NotificationPreferences {
@@ -114,4 +120,5 @@ export interface NotificationPreferences {
   tournamentLaunches: boolean;
   fcmToken?: string;
   fcmTokenUpdatedAt?: number;
+  webPushSubscription?: PushSubscriptionJSON;
 }

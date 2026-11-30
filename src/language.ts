@@ -1,5 +1,26 @@
 export type Language = 'en' | 'uk';
 
+const SUPPORTED: Language[] = ['en', 'uk'];
+
+/** Resolve the browser's preferred language to a supported one. */
+export function detectLanguage(): Language {
+  const candidates = navigator.languages?.length ? navigator.languages : [navigator.language];
+  for (const raw of candidates) {
+    const base = String(raw ?? '').toLowerCase().split('-')[0];
+    // Ukrainian is the closest supported language for Russian speakers here.
+    if (base === 'ru') return 'uk';
+    const hit = SUPPORTED.find((l) => l === base);
+    if (hit) return hit;
+  }
+  return 'en';
+}
+
+/** Stored preference wins; otherwise fall back to the browser language. */
+export function getStoredLanguage(): Language {
+  const saved = localStorage.getItem('odesa_lang');
+  return SUPPORTED.find((l) => l === saved) ?? detectLanguage();
+}
+
 export const translations = {
   en: {
     titleBlue: "Odesa",
@@ -104,6 +125,7 @@ export const translations = {
     tournamentLaunches: "Tournament Launches",
     tournamentLaunchesDesc: "Get notified when venues launch tournaments",
     autoPlayMusic: "Auto-play music",
+    clickToDisable: "Tracks play at random — click to toggle which are active",
     music: {
       anthem: "National Anthem",
       hava: "Hava Nagila",
@@ -340,7 +362,7 @@ export const translations = {
     playToWin: "Play to win",
     yourRank: "Your rank",
     winningPrize: "You'd win: {prize}",
-    myPrizes: "My Prizes",
+    myPrizes: "Prizes",
     noPrizes: "No prizes yet",
     claimCode: "Code: {code}",
     validUntil: "Valid until {time}",
@@ -473,6 +495,7 @@ export const translations = {
     tournamentLaunches: "Турніри",
     tournamentLaunchesDesc: "Сповіщення про запуск турнірів у закладах",
     autoPlayMusic: "Автовідтворення музики",
+    clickToDisable: "Треки грають випадково — натисніть, щоб вибрати активні",
     music: {
       anthem: "Національний гімн",
       hava: "Гава Нагіла",
@@ -709,7 +732,7 @@ export const translations = {
     playToWin: "Грай, щоб виграти",
     yourRank: "Твій рейтинг",
     winningPrize: "Ти виграєш: {prize}",
-    myPrizes: "Мої призи",
+    myPrizes: "призи",
     noPrizes: "Поки немає призів",
     claimCode: "Код: {code}",
     validUntil: "Дійсний до {time}",

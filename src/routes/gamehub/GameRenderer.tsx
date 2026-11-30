@@ -16,6 +16,7 @@ export function renderGameComponent(
   musicEnabled: boolean,
   setGamePlaying: (v: boolean) => void,
   isAdmin?: boolean,
+  anthemPlaying?: boolean,
 ) {
   if (!activeGame) return null;
 
@@ -35,14 +36,14 @@ export function renderGameComponent(
       toggleSplashItem: function(itemId: string) {
         window.postMessage({ type: 'ODESAPLAY_TOGGLE_SPLASH_ITEM', itemId }, window.location.origin);
       },
-      gameOver: function(score: number) {
-        window.postMessage({ type: 'ODESAPLAY_SCORE', score: score, gameId: w.Odesa.gameId }, window.location.origin);
+      gameOver: function(score: number, wave?: number) {
+        window.postMessage({ type: 'ODESAPLAY_SCORE', score: score, wave: wave ?? 0, gameId: w.Odesa.gameId }, window.location.origin);
       },
       onConfig: function(cb: any) {
         if (!w._odesaConfigListeners.includes(cb)) {
           w._odesaConfigListeners.push(cb);
         }
-        cb({ lang: w.Odesa._latestConfig?.lang || 'uk', sfxEnabled: w.Odesa._latestConfig?.sfxEnabled ?? true, musicEnabled: w.Odesa._latestConfig?.musicEnabled ?? true, peace: w.Odesa._latestConfig?.peace ?? false, stars: w.Odesa._latestConfig?.stars ?? 0, inventory: w.Odesa._latestConfig?.inventory ?? {}, splashItems: w.Odesa._latestConfig?.splashItems ?? [], isAdmin: w.Odesa._latestConfig?.isAdmin ?? false });
+        cb({ lang: w.Odesa._latestConfig?.lang || 'uk', sfxEnabled: w.Odesa._latestConfig?.sfxEnabled ?? true, musicEnabled: w.Odesa._latestConfig?.musicEnabled ?? true, peace: w.Odesa._latestConfig?.peace ?? false, stars: w.Odesa._latestConfig?.stars ?? 0, inventory: w.Odesa._latestConfig?.inventory ?? {}, splashItems: w.Odesa._latestConfig?.splashItems ?? [], isAdmin: w.Odesa._latestConfig?.isAdmin ?? false, anthem: w.Odesa._latestConfig?.anthem ?? false });
       },
       onStop: function(cb: any) {
         if (!w._odesaStopListeners.includes(cb)) {
@@ -64,7 +65,7 @@ export function renderGameComponent(
         }
       },
       getConfig: function() {
-        return { lang: w.Odesa._latestConfig?.lang || 'uk', sfxEnabled: w.Odesa._latestConfig?.sfxEnabled ?? true, musicEnabled: w.Odesa._latestConfig?.musicEnabled ?? true, peace: w.Odesa._latestConfig?.peace ?? false, stars: w.Odesa._latestConfig?.stars ?? 0, inventory: w.Odesa._latestConfig?.inventory ?? {}, splashItems: w.Odesa._latestConfig?.splashItems ?? [], isAdmin: w.Odesa._latestConfig?.isAdmin ?? false };
+        return { lang: w.Odesa._latestConfig?.lang || 'uk', sfxEnabled: w.Odesa._latestConfig?.sfxEnabled ?? true, musicEnabled: w.Odesa._latestConfig?.musicEnabled ?? true, peace: w.Odesa._latestConfig?.peace ?? false, stars: w.Odesa._latestConfig?.stars ?? 0, inventory: w.Odesa._latestConfig?.inventory ?? {}, splashItems: w.Odesa._latestConfig?.splashItems ?? [], isAdmin: w.Odesa._latestConfig?.isAdmin ?? false, anthem: w.Odesa._latestConfig?.anthem ?? false };
       },
       win: function(score: number) {
         this.gameOver(score);
@@ -85,7 +86,7 @@ export function renderGameComponent(
     };
   }
   w.Odesa.gameId = activeGame.id;
-  w.Odesa._latestConfig = { lang, sfxEnabled, musicEnabled, peace: !((window as any).__alertStatus?.active ?? false), stars: 0, inventory: {}, splashItems: [], isAdmin: isAdmin ?? false };
+  w.Odesa._latestConfig = { lang, sfxEnabled, musicEnabled, peace: !((window as any).__alertStatus?.active ?? false), stars: 0, inventory: {}, splashItems: [], isAdmin: isAdmin ?? false, anthem: anthemPlaying ?? false };
 
   return (
     <div className="flex-1 w-full relative overflow-hidden flex flex-col bg-black select-none">

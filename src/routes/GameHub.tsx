@@ -20,7 +20,7 @@ import {
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { db, auth, getUserId, ensureAnonymousAuth, requestFcmToken, onForegroundMessage, syncNotificationSubscriptions } from '../firebase';
-import { translations, Language } from '../language';
+import { translations, Language, getStoredLanguage } from '../language';
 import { useAudio, TrackKey } from '../utils/audio';
 import { suspendAudioContext, pauseAllSounds, resumeAllSounds } from '../utils/audioContext';
 import { useFullscreenOnRotate } from '../utils/fullscreen';
@@ -34,9 +34,9 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import CheckInPrompt from '../components/CheckInPrompt';
 import { EASTER_EGG_DEFINITIONS, useEggFindings } from './gamehub/easterEggs';
 import LanguageThemeCard from '../components/LanguageThemeCard';
-import { Game, Claim, OperationType, NotificationPreferences, VenueTournament, InventoryItem } from './gamehub/types';
+import { Game, Claim, OperationType, NotificationPreferences, VenueTournament, InventoryEntry } from './gamehub/types';
 import { APP_ID, BADGE_DEFINITIONS, STAR_REWARDS, SHOP_ITEMS } from './gamehub/constants';
-import { handleFirestoreError, transliterate, getTier, getLevel, triggerHaptic, calculatePlayerStats, getWeekFilteredLeaderboards, getTimeAgo, calculateSellValue } from './gamehub/utils';
+import { handleFirestoreError, transliterate, getTier, getLevel, triggerHaptic, calculatePlayerStats, getWeekFilteredLeaderboards, getTimeAgo, calculateSellValue, normalizeInventoryItem } from './gamehub/utils';
 import { renderGameComponent } from './gamehub/GameRenderer';
 import ProfileTab from './profile/ProfileTab';
 import ShopTab from './profile/ShopTab';
@@ -60,9 +60,7 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     const cached = localStorage.getItem('odesa_profile');
     return cached ? JSON.parse(cached) : { nickname: '', avatar: '⚓' };
   });
-  const [lang, setLang] = useState<Language>(() => {
-    return (localStorage.getItem('odesa_lang') as Language) || 'uk';
-  });
+  const [lang, setLang] = useState<Language>(() => getStoredLanguage());
   const [sfxEnabled, setSfxEnabled] = useState(() => {
     return localStorage.getItem('odesa_sfx') !== 'false';
   });
@@ -70,12 +68,21 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     return localStorage.getItem('odesa_auto_play_music') !== 'false';
   });
   const isAdmin = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname) || /^bodi\d+$/i.test(profile.nickname ?? '');
-  const { musicEnabled, setMusicEnabled, activeTracks, setActiveTracks, tracks, trackOrder, playMusic, stopMusic, skipTrack, prevTrack, currentTrack, volume, setVolume, markAdvanceIfNearEnd, consumeAdvanceFlag } = useAudio();
+  const { musicEnabled, setMusicEnabled, activeTracks, setActiveTracks, tracks, trackOrder, playMusic, stopMusic, skipTrack, prevTrack, currentTrack, volume, setVolume, markAdvanceIfNearEnd, consumeAdvanceFlag, getPosition, isPlaying, pauseForGame, resumeForGame } = useAudio();
   const musicEnabledRef = useRef(musicEnabled);
   useEffect(() => { musicEnabledRef.current = musicEnabled; }, [musicEnabled]);
+  // Games read the live track and playhead through a plain global object so
+  // playback updates never re-render the hub.
+  useEffect(() => {
+    (window as any).__odesaMusic = { track: currentTrack, getPosition, isPlaying };
+  }, [currentTrack, getPosition, isPlaying]);
   const showSetup = true;
   const pickLang = (l: Language) => {
     setLang(l);
+    // Only an explicit choice is persisted. Otherwise the system language
+    // detected on first load would be frozen into localStorage on mount and
+    // survive a later OS language change.
+    localStorage.setItem('odesa_lang', l);
   };
   const toggleMusic = () => {
     if (activeTracks.length === 0) {
@@ -87,9 +94,35 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
   };
 
   useEffect(() => {
-    localStorage.setItem('odesa_lang', lang);
     window.dispatchEvent(new CustomEvent('odesa:langchange'));
   }, [lang]);
+
+  // Official sirens only — no threat feed, no socket. One poll per 42 s,
+  // skipped while the tab is hidden. Shared on window for the Oko side to pick
+  // up when that link is built; nothing here changes game copy.
+  useEffect(() => {
+    let live = true;
+    const poll = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const res = await fetch('https://neptun.in.ua/api/v1/alerts');
+        if (!res.ok || !live) return;
+        const data = await res.json();
+        const info = {
+          active: (data.raions?.length || 0) + (data.oblasts?.length || 0) > 0,
+          raions: data.raions || [],
+          oblasts: data.oblasts || [],
+          updatedAt: data.updatedAt || null,
+        };
+        (window as any).__neptunAlerts = data;
+        (window as any).__neptunSirens = info;
+        window.dispatchEvent(new CustomEvent('odesa:neptun', { detail: info }));
+      } catch {}
+    };
+    poll();
+    const timer = window.setInterval(poll, 42000);
+    return () => { live = false; clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('odesa_sfx', String(sfxEnabled));
@@ -138,14 +171,18 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
   const [gamePlaying, setGamePlaying] = useState(false);
   const [gameActive, setGameActive] = useState(false);
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
+  // One back intent (Escape, history pop, game iframe message) routes through
+  // a ref so the listeners never re-subscribe when the state they read changes.
+  const backHandlerRef = useRef<() => void>(() => {});
+  const lastBackAtRef = useRef(0);
   const [autoStartedMusic, setAutoStartedMusic] = useState(false);
-  // TEMP DISABLED: const lastPromptedPlaysRef = useRef(0);
+  const lastPromptedPlaysRef = useRef(0);
   const checkinPromptTriggeredRef = useRef(false);
 
   const [achievements, setAchievements] = useState<Record<string, { unlockedAt: any }>>({});
   const [streak, setStreak] = useState(0);
   const [xp, setXp] = useState(0);
-  const [inventory, setInventory] = useState<Record<string, Record<string, InventoryItem>>>({});
+  const [inventory, setInventory] = useState<Record<string, Record<string, InventoryEntry>>>({});
   const [leaderboardFilter, setLeaderboardFilter] = useState<'all' | 'week' | 'alert'>('week');
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<string[]>([]);
   const [selectedBadge, setSelectedBadge] = useState<string | null>(null);
@@ -409,7 +446,7 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
 
     const unsubInventory = onSnapshot(doc(db, 'artifacts', APP_ID, 'public', 'data', 'inventory', user.uid), docSnap => {
       if (docSnap.exists()) {
-        setInventory(docSnap.data() as Record<string, Record<string, InventoryItem>>);
+        setInventory(docSnap.data() as Record<string, Record<string, InventoryEntry>>);
       }
     }, error => console.warn('inventory listener error:', error));
 
@@ -475,33 +512,32 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     return () => { unsub1(); unsub2(); unsub3u(); unsub4(); unsub5(); unsubNotif(); unsub6(); unsubStars(); };
   }, [user, venueId]);
 
-  // TEMP DISABLED: auto check-in prompt logic
-  // const totalPlays = useMemo(() =>
-  //   userLeaderboards.reduce((acc, r) => acc + (r.playCount || 0), 0),
-  //   [userLeaderboards]
-  // );
-  // TEMP DISABLED: auto check-in prompt (re-enable by uncommenting below)
-  // useEffect(() => {
-  //   if (showCheckInPrompt) return;
-  //   if (activeGame) return;
-  //   if (checkinPromptTriggeredRef.current) return;
-  //   let stored: string | null;
-  //   try { stored = localStorage.getItem('odesa_checkins'); } catch { stored = null; }
-  //   if (stored && stored !== '{}') return;
-  //   if (typeof totalPlays !== 'number' || isNaN(totalPlays) || totalPlays < 3) return;
-  //   let lp = lastPromptedPlaysRef.current;
-  //   if (lp === 0) {
-  //     try { lp = parseInt(localStorage.getItem('odesa_checkin_prompted_at') || '0', 10) || 0; } catch { lp = 0; }
-  //   }
-  //   if (typeof lp !== 'number' || isNaN(lp) || totalPlays - lp < 3) return;
-  //   lastPromptedPlaysRef.current = totalPlays;
-  //   checkinPromptTriggeredRef.current = true;
-  //   try { localStorage.setItem('odesa_checkin_prompted_at', String(totalPlays)); } catch {}
-  //   if (!('permissions' in navigator)) { setShowCheckInPrompt(true); return; }
-  //   navigator.permissions.query({ name: 'geolocation' }).then(perm => {
-  //     if (perm.state !== 'denied') setShowCheckInPrompt(true);
-  //   }).catch(() => setShowCheckInPrompt(true));
-  // }, [totalPlays, showCheckInPrompt, activeGame]);
+  // Quiet until a player has come back a few times: three total plays and
+  // three plays since the last nudge. No network, no prompt until then.
+  const totalPlays = useMemo(() =>
+    userLeaderboards.reduce((acc: number, r) => acc + (Number(r.playCount) || 0), 0),
+    [userLeaderboards]
+  );
+  useEffect(() => {
+    if (showCheckInPrompt || activeGame || checkinPromptTriggeredRef.current) return;
+    let stored: string | null = null;
+    try { stored = localStorage.getItem('odesa_checkins'); } catch { stored = null; }
+    if (stored && stored !== '{}') return;
+    if (!Number.isFinite(totalPlays) || totalPlays < 3) return;
+    let promptedAt = lastPromptedPlaysRef.current;
+    if (promptedAt === 0) {
+      try { promptedAt = parseInt(localStorage.getItem('odesa_checkin_prompted_at') || '0', 10) || 0; }
+      catch { promptedAt = 0; }
+    }
+    if (!Number.isFinite(promptedAt) || totalPlays - promptedAt < 3) return;
+    lastPromptedPlaysRef.current = totalPlays;
+    checkinPromptTriggeredRef.current = true;
+    try { localStorage.setItem('odesa_checkin_prompted_at', String(totalPlays)); } catch {}
+    if (!('permissions' in navigator)) { setShowCheckInPrompt(true); return; }
+    navigator.permissions.query({ name: 'geolocation' as PermissionName }).then(perm => {
+      if (perm.state !== 'denied') setShowCheckInPrompt(true);
+    }).catch(() => setShowCheckInPrompt(true));
+  }, [totalPlays, showCheckInPrompt, activeGame]);
 
   const handleCheckIn = async (venueId: string) => {
     if (!user) return;
@@ -558,9 +594,9 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
           name: item.name[lang as 'en' | 'uk'],
           visible: activeGame ? (splashItemVisibility[activeGame.id]?.[item.id] !== false) : true
         }));
-        (window as any).Odesa._triggerConfig({ lang, sfxEnabled, musicEnabled, peace: !((window as any).__alertStatus?.active ?? false), stars: xp, inventory, isAdmin, splashItems: items });
+        (window as any).Odesa._triggerConfig({ lang, sfxEnabled, musicEnabled, anthem: musicEnabled && currentTrack === 'anthem', peace: !((window as any).__alertStatus?.active ?? false), stars: xp, inventory, isAdmin, splashItems: items });
       }
-    }, [lang, sfxEnabled, musicEnabled, activeGame, inventory, xp, ownedSplashItems, splashItemVisibility]);
+    }, [lang, sfxEnabled, musicEnabled, currentTrack, activeGame, inventory, xp, ownedSplashItems, splashItemVisibility]);
 
   useEffect(() => {
     if (activeGame || activeReward) {
@@ -596,18 +632,44 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
         setGamePlaying(true);
         setGameActive(true);
         if (consumeAdvanceFlag()) skipTrack();
-        if (autoPlayMusic && !musicEnabled) {
+        // An explicit "music off" survives a reload and a new game.
+        if (autoPlayMusic && !musicEnabled && localStorage.getItem('odesa_music') !== 'false') {
           setAutoStartedMusic(true);
           setMusicEnabled(true);
         } else {
           setAutoStartedMusic(false);
         }
       } else if (e.data?.type === 'ODESAPLAY_RESTART') {
+        resumeForGame();
         setActiveGame(null);
+      } else if (e.data?.type === 'ODESAPLAY_BACK') {
+        backHandlerRef.current();
+      } else if (e.data?.type === 'ODESAPLAY_REQUEST_FULLSCREEN') {
+        requestFS();
       } else if (e.data?.type === 'ODESAPLAY_EGG_FOUND') {
         handleEggFound(e.data.eggId);
       } else if (e.data?.type === 'ODESAPLAY_TOGGLE_SPLASH_ITEM') {
         if (activeGame) toggleSplashItem(activeGame.id, e.data.itemId);
+      } else if (e.data?.type === 'ODESAPLAY_TOGGLE_SFX') {
+        if (typeof e.data.enabled === 'boolean') setSfxEnabled(e.data.enabled);
+      } else if (e.data?.type === 'ODESAPLAY_TOGGLE_MUSIC') {
+        if (typeof e.data.enabled === 'boolean') setMusicEnabled(e.data.enabled);
+      } else if (e.data?.type === 'ODESAPLAY_PAUSE_MUSIC') {
+        pauseForGame();
+      } else if (e.data?.type === 'ODESAPLAY_RESUME_MUSIC') {
+        resumeForGame();
+      } else if (e.data?.type === 'ODESAPLAY_INITIALS') {
+        // Arcade signing happens after the score is sent: stamp the initials
+        // onto the same leaderboard record instead of opening a new one.
+        const gameId = activeGame?.id || 'drones';
+        const uid = userIdRef.current || getUserId();
+        const initials = String(e.data.initials || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+        if (initials.length === 3) {
+          const patch: Record<string, unknown> = { arcadeInitials: initials, nickname: initials };
+          if (e.data.wave) patch.wave = Number(e.data.wave);
+          setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'leaderboards', `${uid}_${gameId}`),
+            patch, { merge: true }).catch(err => console.error('failed saving arcade initials', err));
+        }
       } else if (e.data?.type === 'ODESAPLAY_SCORE' || e.data?.type === 'win' || e.data?.type === 'gameOver') {
         setGamePlaying(false);
         setGameActive(false);
@@ -657,6 +719,7 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
             venueId,
             playCount: increment(1)
           };
+          if (e.data.wave) updateData.wave = Number(e.data.wave);
 
           if (alertId) updateData.alertId = alertId;
 
@@ -758,6 +821,49 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     return () => clearInterval(timer);
   }, [activeReward]);
 
+  const triggerPause = () => {
+    (window as any).Odesa?._triggerPause?.();
+    stopMusic();
+    pauseAllSounds();
+    suspendAudioContext();
+  };
+  const triggerResume = () => {
+    (window as any).Odesa?._triggerResume?.();
+    resumeAllSounds();
+    if (musicEnabledRef.current) playMusic(true);
+  };
+
+  // Back/Escape are not "leave the app": they step back through the current
+  // context. A modal closes first, then fullscreen is undone, then a running
+  // game gets the quit screen. A finished game can leave straight away.
+  useEffect(() => {
+    backHandlerRef.current = () => {
+      const now = Date.now();
+      if (now - lastBackAtRef.current < 200) return; // iframe + host may both fire
+      lastBackAtRef.current = now;
+      if (showQuitConfirm) {
+        setShowQuitConfirm(false);
+        triggerResume();
+        return;
+      }
+      const doc = document as Document & { webkitFullscreenElement?: Element };
+      if (document.fullscreenElement || doc.webkitFullscreenElement) {
+        const exit = document.exitFullscreen
+          || (doc as any).webkitExitFullscreen;
+        try { Promise.resolve(exit?.call(document)).catch(() => {}); } catch {}
+        return;
+      }
+      if (!activeGame) return;
+      if (gameActive) {
+        triggerPause();
+        setShowQuitConfirm(true);
+      } else {
+        setActiveGame(null);
+        setTournamentPlayId(null);
+      }
+    };
+  }, [activeGame, gameActive, showQuitConfirm]);
+
   // Active game session tracking
   useEffect(() => {
     if (!activeGame || !user) return;
@@ -793,18 +899,6 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
 
-    const triggerPause = () => {
-      (window as any).Odesa?._triggerPause?.();
-      stopMusic();
-      pauseAllSounds();
-      suspendAudioContext();
-    };
-    const triggerResume = () => {
-      (window as any).Odesa?._triggerResume?.();
-      resumeAllSounds();
-      if (musicEnabledRef.current) playMusic(true);
-    };
-
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         updateDoc(sessionRef, { active: false }).catch(console.error);
@@ -831,30 +925,30 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     };
   }, [activeGame, user]);
 
-  // Block swipe-back gesture while game is active
+  // Keep the history sentinel, but route back gestures instead of silently
+  // swallowing them. Escape and the game iframe's message share this path.
   useEffect(() => {
-    if (!activeGame) return;
+    window.history.pushState(null, '', window.location.href);
 
     const handlePopState = () => {
       window.history.pushState(null, '', window.location.href);
+      backHandlerRef.current();
     };
-    window.history.pushState(null, '', window.location.href);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // The browser normally consumes Escape to leave fullscreen; if it does
+      // reach us, our handler performs the same undo before any quit screen.
+      backHandlerRef.current();
+    };
     window.addEventListener('popstate', handlePopState);
-
-    const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 1 && e.touches[0].clientX < 30) {
-        e.preventDefault();
-      }
-    };
-    document.addEventListener('touchstart', handleTouchStart, { passive: false });
-
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('popstate', handlePopState);
-      document.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [activeGame]);
+  }, []);
 
-  // Foreground push notification toast
+  // Foreground push notification toast — FCM (Android / Chrome)
   useEffect(() => {
     const unsub = onForegroundMessage((payload) => {
       const title = payload.notification?.title || 'OdesaPlay';
@@ -862,6 +956,17 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
       showToast(`${title}: ${body}`);
     });
     return unsub;
+  }, []);
+
+  // Foreground push notification toast — Web Push (iOS PWA)
+  useEffect(() => {
+    const handler = (event: MessageEvent) => {
+      if (event.data?.type === 'PUSH_RECEIVED') {
+        showToast(`${event.data.title}: ${event.data.body}`);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handler);
+    return () => navigator.serviceWorker.removeEventListener('message', handler);
   }, []);
 
   const saveProfile = async () => {
@@ -951,12 +1056,17 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
       inv[gid][item.id] = { purchasedAt: serverTimestamp(), paidCost: item.cost };
     }
     const uid = user.uid;
-    await Promise.all([
-      setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'playerProgress', uid), { xp: newStars, updatedAt: serverTimestamp() }, { merge: true }),
-      setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'inventory', uid), inv, { merge: true }),
-    ]).catch(e => { showToast('Purchase failed'); console.error(e); });
-    setXp(newStars);
-    setInventory(inv);
+    try {
+      await Promise.all([
+        setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'playerProgress', uid), { xp: newStars, updatedAt: serverTimestamp() }, { merge: true }),
+        setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'inventory', uid), inv, { merge: true }),
+      ]);
+      setXp(newStars);
+      setInventory(inv);
+    } catch (e) {
+      showToast('Purchase failed');
+      console.error(e);
+    }
   };
 
   const handleSellItem = async (item: { id: string; gameIds: string[]; cost: number }) => {
@@ -964,12 +1074,9 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     const inv = { ...inventory };
     let refund = 0;
     for (const gid of item.gameIds) {
-      const entry = inv[gid]?.[item.id];
+      const entry = normalizeInventoryItem(inv[gid]?.[item.id], item.cost);
       if (!entry) continue;
-      // Handle legacy boolean inventory (pre-sell feature)
-      const paidCost = entry === true ? item.cost : entry.paidCost;
-      const purchasedAt = entry === true ? null : entry.purchasedAt;
-      const result = calculateSellValue(paidCost, purchasedAt);
+      const result = calculateSellValue(entry.paidCost, entry.purchasedAt);
       if (!result.refund || result.refund <= 0) continue;
       refund = result.refund;
       delete inv[gid][item.id];
@@ -1146,7 +1253,7 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
           >
             <header className="px-3 py-1.5 flex justify-between items-center border-b border-[var(--border-strong)] bg-[var(--bg-primary)]">
               <div className="flex items-center gap-4">
-                <button onClick={() => gameActive ? setShowQuitConfirm(true) : (setActiveGame(null), setTournamentPlayId(null))} className="flex items-center gap-2 text-[var(--text-error)] hover:text-[var(--text-error)] text-xs font-bold uppercase tracking-widest transition-colors">
+                <button onClick={() => gameActive ? (triggerPause(), setShowQuitConfirm(true)) : (setActiveGame(null), setTournamentPlayId(null))} className="flex items-center gap-2 text-[var(--text-error)] hover:text-[var(--text-error)] text-xs font-bold uppercase tracking-widest transition-colors">
                   <span className="text-sm">🏠</span> {t.quit}
                 </button>
                 {gameActive && isAdmin && (
@@ -1182,7 +1289,7 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
 
             </header>
             <div className="flex-1 relative flex flex-col">
-              {renderGameComponent(activeGame, lang, sfxEnabled, musicEnabled, setGamePlaying, isAdmin)}
+              {renderGameComponent(activeGame, lang, sfxEnabled, musicEnabled, setGamePlaying, isAdmin, musicEnabled && currentTrack === 'anthem')}
               {isWrongOrientation && (
                 <div className="absolute inset-0 z-50 bg-[var(--overlay-bg)] flex flex-col items-center justify-center p-8 text-center">
                   <motion.div
@@ -1208,7 +1315,7 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-[70] bg-[var(--overlay-bg)] flex items-center justify-center p-6"
-            onClick={() => setShowQuitConfirm(false)}
+            onClick={() => { setShowQuitConfirm(false); triggerResume(); }}
           >
             <motion.div 
               initial={{ scale: 0.9, opacity: 0 }}
@@ -1221,13 +1328,23 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
               <p className="text-sm text-[var(--text-subtle)] mb-8">{t.quitConfirmMsg}</p>
               <div className="flex gap-3">
                 <button 
-                  onClick={() => setShowQuitConfirm(false)} 
+                  onClick={() => { setShowQuitConfirm(false); triggerResume(); }} 
                   className="flex-1 py-4 bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-2xl font-black uppercase active:scale-95 transition-transform tracking-widest"
                 >
                   {t.cancel}
                 </button>
                   <button 
-                    onClick={() => { setShowQuitConfirm(false); setActiveGame(null); setTournamentPlayId(null); }} 
+                    onClick={() => {
+                      setShowQuitConfirm(false);
+                      // Let the game freeze and show its end card first. The card
+                      // has a BACK TO GAME button; its Quit leaves the iframe.
+                      if (activeGame?.id === 'drones' && gameActive && (window as any).Odesa?._triggerStop) {
+                        (window as any).Odesa._triggerStop();
+                      } else {
+                        setActiveGame(null);
+                        setTournamentPlayId(null);
+                      }
+                    }}
                     className="flex-1 py-4 bg-[var(--text-error)] text-[var(--text-primary)] rounded-2xl font-black uppercase active:scale-95 transition-transform tracking-widest"
                   >
                     {t.yesQuit}
@@ -1631,11 +1748,10 @@ onClick={() => {
              {/* Active Tournaments */}
              {activeTournaments.length > 0 && (
                <section>
-                 <h2 className="text-lg font-black uppercase italic tracking-tight mb-3 flex items-center gap-2">
-                   <Trophy className="w-5 h-5 text-[var(--text-accent)]" />
-                   <span className="text-[9px] font-black bg-[var(--text-success)]/15 text-[var(--text-success)] px-2 py-0.5 rounded-full tracking-widest whitespace-nowrap">{activeTournaments.length} {activeTournaments.length === 1 ? t.liveTournament : t.liveTournaments}</span>
-                   {t.activeTournaments}
-                 </h2>
+                  <h2 className="text-lg font-black uppercase italic tracking-tight mb-3 flex items-center gap-2">
+                    <Trophy className="w-5 h-5 text-[var(--text-accent)]" />
+                    {t.activeTournaments}
+                  </h2>
                   <div className="grid grid-cols-2 gap-3">
                     {activeTournaments.map(tourney => {
                       const tourneyGame = gamesList.find(g => g.id === tourney.gameId);

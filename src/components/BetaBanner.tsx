@@ -1,17 +1,17 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X } from 'lucide-react';
-import { translations, type Language } from '../language';
+import { translations, getStoredLanguage } from '../language';
 
 const BETA_BANNER_KEY = 'odesa_beta_banner_dismissed';
 
 export default function BetaBanner() {
   const [dismissed, setDismissed] = useState(true);
   const [gamePlaying, setGamePlaying] = useState(false);
-  const [lang, setLang] = useState<Language>(() => (localStorage.getItem('odesa_lang') as Language) || 'uk');
+  const [lang, setLang] = useState(() => getStoredLanguage());
 
   useEffect(() => {
-    const updateLang = () => setLang((localStorage.getItem('odesa_lang') as Language) || 'uk');
+    const updateLang = () => setLang(getStoredLanguage());
     updateLang();
     setDismissed(localStorage.getItem(BETA_BANNER_KEY) === 'true');
     window.addEventListener('odesa:langchange', updateLang);
