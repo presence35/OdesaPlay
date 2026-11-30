@@ -607,6 +607,9 @@ export default function App() {
       if (gameStateRef.current !== 'playing' || recoveringRef.current) return;
       logHost('GPU crash — rebuilding renderer');
       recoveringRef.current = true;
+      // Drop any in-progress screen shake so the rebuilt scene does not wobble
+      // behind the overlay (a MiG blast can leave shake at 40).
+      game.current.screenShake = 0;
       setRecovering(true);
       setPixiVersion(v => v + 1);
     };
