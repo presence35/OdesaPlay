@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Sitemap: https://odesaplay.com.ua/sitemap.xml
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: CCBot
+Allow: /

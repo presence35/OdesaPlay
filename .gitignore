@@ -8,3 +8,4 @@ coverage/
 !.env.example
 service-account.json
 .opencode/
+.deploy-cache.json

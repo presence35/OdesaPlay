@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+html { -webkit-text-size-adjust: auto; text-size-adjust: 100%; }
+
 :root, [data-theme="odesa-dark"] {
   --bg-primary: #0a0a0c;
   --bg-secondary: #1c0f0f;

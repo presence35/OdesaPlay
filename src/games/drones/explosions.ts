@@ -5,7 +5,7 @@ import * as PIXI from 'pixi.js';
 // sparks, dithered fireball, hard palette steps — with the scale and staging of
 // a proper explosion. oko supplied the curves; the art direction is ours.
 
-export type BlastStyle = 'simple' | 'streak' | 'advanced' | 'bloom';
+export type BlastStyle = 'simple' | 'streak' | 'advanced' | 'bloom' | 'mig';
 
 export interface Blast {
   id: number;
@@ -17,18 +17,21 @@ export interface Blast {
   mid: number;
   tint: number;
   droneScale: number;
+  // The on-screen scale of the actual threat texture, used for its debris.
+  spriteScale?: number;
   radius: number;
   seed: number;
 }
 
-const STYLE_MS: Record<BlastStyle, number> = { simple: 460, streak: 560, advanced: 720, bloom: 900 };
+const STYLE_MS: Record<BlastStyle, number> = { simple: 460, streak: 560, advanced: 720, bloom: 900, mig: 1200 };
 export const blastMs = (style: BlastStyle) => STYLE_MS[style];
 
 // Blasts unlock with the campaign: new fireworks are the reward for reaching
 // later waves. Heavy threats always earn the best style you have unlocked.
-const STYLE_UNLOCK: Record<BlastStyle, number> = { simple: 1, streak: 4, advanced: 8, bloom: 14 };
+const STYLE_UNLOCK: Record<BlastStyle, number> = { simple: 1, streak: 4, advanced: 8, bloom: 14, mig: 99 };
 const HEAVY = new Set(['armored', 'tank', 'ballistic', 'cruise', 'kab', 'aviation']);
 export const styleForKind = (kind: string, wave: number): BlastStyle => {
+  if (kind === 'aviation') return 'mig';
   const unlocked = (Object.keys(STYLE_UNLOCK) as BlastStyle[])
     .filter(s => STYLE_UNLOCK[s] <= wave)
     .sort((a, b) => STYLE_UNLOCK[a] - STYLE_UNLOCK[b]);
@@ -131,6 +134,38 @@ function canvasTexture(size: number, paint: (data: Uint8ClampedArray) => void): 
   ctx.putImageData(img, 0, 0);
   const tex = PIXI.Texture.from(c);
   tex.source.scaleMode = 'nearest'; // deliberate chunky pixels
+  return tex;
+}
+
+// Smooth, high-resolution texture for the MiG kill — the one blast that is
+// allowed to break the pixelated rule and read as a cinematic fireball.
+function bakeMigBlast() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(256, 256, 0, 256, 256, 250);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.12, 'rgba(255,255,220,1)');
+  grad.addColorStop(0.3, 'rgba(255,208,80,0.96)');
+  grad.addColorStop(0.5, 'rgba(249,115,22,0.78)');
+  grad.addColorStop(0.74, 'rgba(127,29,29,0.34)');
+  grad.addColorStop(1, 'rgba(15,23,42,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+  const img = ctx.getImageData(0, 0, 512, 512);
+  const data = img.data;
+  const cl = (v: number) => Math.max(0, Math.min(255, v));
+  for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) {
+    const i = (y * 512 + x) * 4;
+    if (data[i + 3] === 0) continue;
+    const n = (fbm(x / 512 * 7, y / 512 * 7, 0x7a1c, 3) - 0.5) * 70;
+    data[i] = cl(data[i] + n);
+    data[i + 1] = cl(data[i + 1] + n * 0.7);
+    data[i + 2] = cl(data[i + 2] + n * 0.4);
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = PIXI.Texture.from(c);
+  tex.source.scaleMode = 'linear';
   return tex;
 }
 
@@ -239,19 +274,43 @@ export class BlastRenderer {
   private scratch = new Map<number, Scratch>();
   private glow = bakeGlow();
   private fireball = bakeFireball();
+  private migBlast = bakeMigBlast();
   private smoke = bakeSmoke();
-  private shardTextures: PIXI.Texture[];
-  private shardTints = RUS; // white wing, blue helm, red right wing
+  private shardCache = new Map<string, PIXI.Texture[]>();
 
-  constructor(private layer: PIXI.Container, droneTexture: PIXI.Texture) {
+  constructor(
+    private layer: PIXI.Container,
+    private droneTexture: PIXI.Texture,
+    private textureFor: (kind: string) => PIXI.Texture,
+  ) {
     layer.addChild(this.flashGfx, this.spriteLayer, this.g);
-    // The flag is the drone coming apart: left slice white, centre blue helm,
-    // right slice red. Three clean pieces, straight out of a retro sprite sheet.
-    const w = droneTexture.width, h = droneTexture.height;
-    this.shardTextures = [0, 1, 2].map(i => new PIXI.Texture({
-      source: droneTexture.source,
-      frame: new PIXI.Rectangle(Math.floor((w * i) / 3), 0, Math.ceil(w / 3), h),
+  }
+
+  // Debris is sliced from the picture that actually flew in: a MiG throws jet
+  // pieces, a missile throws missile pieces, and only the retro drone throws
+  // the white/blue/red flag wings.
+  private shardsFor(b: Blast): PIXI.Texture[] {
+    const key = b.kind || 'basic';
+    const cached = this.shardCache.get(key);
+    if (cached) return cached;
+    const tex = this.textureFor(key) || this.droneTexture;
+    // A source can be null after a context loss or a failed load. Never build
+    // a texture on null — that is what produces the addressModeU crash.
+    if (!tex?.source) {
+      const fallback = [this.droneTexture, this.droneTexture, this.droneTexture];
+      this.shardCache.set(key, fallback);
+      return fallback;
+    }
+    const w = tex.width || 1, h = tex.height || 1;
+    const pieces = [0, 1, 2].map(i => new PIXI.Texture({
+      source: tex.source,
+      frame: new PIXI.Rectangle(
+        Math.floor((w * i) / 3), 0,
+        Math.max(1, Math.ceil(w / 3)), h,
+      ),
     }));
+    this.shardCache.set(key, pieces);
+    return pieces;
   }
 
   private sprite(tex: PIXI.Texture, x: number, y: number, radius: number, alpha: number, rotation: number, tint: number, exactScale?: number, additive = false) {
@@ -314,6 +373,7 @@ export class BlastRenderer {
       block(this.g, b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, 3 * fade, a, RUS[2], fade);
     }
     const sc = this.scratch.get(b.id)!;
+    const shards = this.shardsFor(b);
     sc.shards.forEach((s, i) => {
       const drag = Math.pow(s.drag, clamp01(elapsed / 400) * 3);
       const sx = b.x + s.vx * elapsed * drag * 0.7;
@@ -321,8 +381,8 @@ export class BlastRenderer {
       const life = e < s.fadeStart ? 1
         : clamp01(1 - (e - s.fadeStart) / Math.max(0.05, 1 - s.fadeStart));
       if (life > 0.02) {
-        this.sprite(this.shardTextures[i], sx, sy, 0,
-          fade * life * 0.9, s.spin * elapsed, this.shardTints[i], b.droneScale * 0.85);
+        this.sprite(shards[i], sx, sy, 0,
+          fade * life * 0.9, s.spin * elapsed, b.tint, (b.spriteScale ?? b.droneScale) * 0.85);
       }
     });
   }
@@ -350,6 +410,45 @@ export class BlastRenderer {
       const d = r * (0.4 + 1.2 * e);
       block(this.g, b.x + Math.cos(a) * d, b.y + Math.sin(a) * d - r * 0.2 * e,
         3 * (1 - e * 0.5), a, RUS[i % 3], (1 - e) * fade);
+    }
+  }
+
+  private drawMig(b: Blast, e: number, fade: number, elapsed: number, cheap: boolean) {
+    const r = b.radius;
+    const grow = Math.pow(clamp01(e / 0.32), 0.55);
+    const shrink = e > 0.32 ? 1 - ((e - 0.32) / 0.68) * 0.3 : 1;
+    const radius = r * (0.22 + 1.3 * grow) * shrink;
+    this.sprite(this.migBlast, b.x, b.y, radius, 0.96 * fade, b.seed * 0.12, 0xffffff);
+    // Smooth shockwave rings, unlike the pixel rings on ordinary blasts.
+    const ring = r * (0.3 + 2.0 * Math.pow(e, 0.55));
+    this.g.circle(b.x, b.y, ring)
+      .stroke({ color: 0xfff3c4, width: Math.max(1, 12 * (1 - e)), alpha: 0.8 * fade });
+    this.g.circle(b.x, b.y, ring * 0.72)
+      .stroke({ color: 0xf59e0b, width: Math.max(1, 7 * (1 - e)), alpha: 0.55 * fade });
+    if (cheap) return;
+    const sc = this.scratch.get(b.id)!;
+    for (const p of sc.puffs) {
+      this.sprite(this.smoke[p.variant],
+        b.x + Math.cos(p.ang) * r * p.dist,
+        b.y + Math.sin(p.ang) * r * p.dist - r * 0.7 * e,
+        r * p.size * (0.9 + e * 1.9), fade * 0.75 * (1 - e * 0.4),
+        p.spin + e * b.seed, 0xffffff);
+    }
+    const shards = this.shardsFor(b);
+    sc.shards.forEach((s, i) => {
+      const drag = Math.pow(s.drag, clamp01(elapsed / 500) * 2.4);
+      const life = clamp01(1 - Math.max(0, e - 0.5) / 0.5);
+      if (life <= 0.02) return;
+      this.sprite(shards[i], b.x + s.vx * elapsed * drag * 1.2,
+        b.y + s.vy * elapsed * drag * 1.2 + 0.00004 * elapsed * elapsed,
+        0, fade * life, s.spin * elapsed, b.tint, b.spriteScale ?? b.droneScale);
+    });
+    for (let i = 0; i < 28; i++) {
+      const a = b.seed + (i / 28) * TAU;
+      const d = r * (0.5 + 2.2 * e);
+      const life = clamp01(1 - e * 0.8);
+      block(this.g, b.x + Math.cos(a) * d, b.y + Math.sin(a) * d,
+        3 + 5 * life, a, RUS[i % 3], fade * life * 0.9);
     }
   }
 
@@ -405,6 +504,7 @@ export class BlastRenderer {
 
     // Three perfect slices of the actual drone, with drag and gravity.
     const gravity = 0.000045;
+    const shards = this.shardsFor(b);
     sc.shards.forEach((s, i) => {
       const drag = Math.pow(s.drag, clamp01(elapsed / 400) * 3);
       const sx = b.x + s.vx * elapsed * drag;
@@ -412,10 +512,10 @@ export class BlastRenderer {
       const life = e < s.fadeStart ? 1
         : clamp01(1 - (e - s.fadeStart) / Math.max(0.05, 1 - s.fadeStart));
       if (life <= 0.02) return;
-      // The three pieces start at exactly the drone's rendered scale, so they
-      // reassemble into the real thing before they drift apart.
-      this.sprite(this.shardTextures[i], sx, sy, 0,
-        fade * life, s.spin * elapsed, this.shardTints[i], b.droneScale);
+      // Pieces start at the threat's own rendered scale so they briefly
+      // reassemble into the real art before drifting apart.
+      this.sprite(shards[i], sx, sy, 0,
+        fade * life, s.spin * elapsed, b.tint, b.spriteScale ?? b.droneScale);
     });
 
     // Square sparks with a short pixel trail.
@@ -478,11 +578,12 @@ export class BlastRenderer {
       if (b.style === 'simple') this.drawSimple(b, e, fade, cheap);
       else if (b.style === 'streak') this.drawStreak(b, e, fade, elapsed, cheap);
       else if (b.style === 'bloom') this.drawBloom(b, e, fade, cheap);
+      else if (b.style === 'mig') this.drawMig(b, e, fade, elapsed, cheap);
       else {
         this.drawBlast(b, e, fade, elapsed, cheap);
       }
       if (e < 0.06) {
-        const punch = b.style === 'advanced' ? 0.32 : b.style === 'bloom' ? 0.18 : 0.12;
+        const punch = b.style === 'mig' ? 0.4 : b.style === 'advanced' ? 0.32 : b.style === 'bloom' ? 0.18 : 0.12;
         flash = Math.max(flash, punch * (1 - e / 0.06));
       }
     }
@@ -500,10 +601,19 @@ export class BlastRenderer {
     this.flashGfx.destroy();
     for (const sp of this.sprites) sp.destroy();
     this.sprites = [];
-    this.glow.destroy(true);
-    this.fireball.destroy(true);
-    for (const tex of this.smoke) tex.destroy(true);
-    for (const tex of this.shardTextures) tex.destroy(true);
+    // Texture-only teardown. Destroying a TextureSource that PIXI's asset
+    // cache still owns leaves a null GPU sampler behind and blanks the next
+    // frame with "addressModeU".
+    this.glow.destroy();
+    this.fireball.destroy();
+    this.migBlast.destroy();
+    for (const tex of this.smoke) tex.destroy();
+    // Shards share their Source with live threat art. Destroy only the Texture,
+    // never the shared Source — destroying it blanks the next spawn.
+    for (const pieces of this.shardCache.values()) {
+      for (const tex of pieces) if (tex !== this.droneTexture) tex.destroy();
+    }
+    this.shardCache.clear();
     this.scratch.clear();
   }
 }

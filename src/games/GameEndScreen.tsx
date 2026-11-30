@@ -1,4 +1,6 @@
 import { motion } from 'motion/react';
+import { QRCodeSVG } from 'qrcode.react';
+import { Share2, Copy, Check } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 interface GameEndScreenProps {
@@ -15,11 +17,15 @@ interface GameEndScreenProps {
   onSecondary?: () => void;
   footer?: ReactNode;
   scoreSuffix?: ReactNode;
+  scoreLabel?: string;
+  shareText?: string;
 }
 
-export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix }: GameEndScreenProps) {
+export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix, scoreLabel, shareText }: GameEndScreenProps) {
   const isWin = won;
   const [ready, setReady] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setReady(true), 700);
     return () => clearTimeout(t);
@@ -66,6 +72,9 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
             {imageSrc && (
               <img src={imageSrc} className="w-14 h-14 landscape:w-10 landscape:h-10 object-contain mb-1 drop-shadow-xl" alt="" />
             )}
+            {scoreLabel && (
+              <div className="mb-0.5 font-mono text-[8px] font-bold uppercase tracking-widest text-slate-400">{scoreLabel}</div>
+            )}
             <div className="flex items-baseline justify-center gap-3 whitespace-nowrap">
               <span className="text-6xl landscape:text-4xl font-black tabular-nums text-[var(--text-primary)]">{score}</span>
               {scoreSuffix && <span className="text-xl landscape:text-base font-mono font-black tracking-widest text-cyan-300">{scoreSuffix}</span>}
@@ -73,7 +82,33 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
             {children}
           </div>
         </div>
-        <div className="flex flex-col items-center gap-2 landscape:gap-1">
+        {shareText && (
+          <div className="mt-4 flex flex-col items-center"
+            onMouseEnter={() => { if (window.matchMedia('(hover: hover)').matches) setShareOpen(true); }}
+            onMouseLeave={() => { if (window.matchMedia('(hover: hover)').matches) setShareOpen(false); }}>
+            <button onClick={() => setShareOpen(v => !v)}
+              aria-label="Share score" className="p-2 rounded-full border border-[var(--border-accent)] text-[var(--text-accent)] hover:bg-[var(--accent-subtle-bg)]">
+              <Share2 className="w-5 h-5" />
+            </button>
+            {shareOpen && (
+              <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
+                className="mt-2 flex flex-col items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3">
+                <div className="rounded-md bg-white p-1"><QRCodeSVG value={shareText} size={104} /></div>
+                <span className="max-w-[150px] text-center font-mono text-[9px] text-[var(--text-muted)]">{shareText}</span>
+                <button onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(shareText);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1200);
+                  } catch {}
+                }} className="flex items-center gap-1 rounded-md border border-[var(--border-default)] px-2 py-1 text-[9px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
+                  {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} {copied ? 'copied' : 'copy'}
+                </button>
+              </motion.div>
+            )}
+          </div>
+        )}
+        <div className="mt-6 flex flex-col items-center gap-2 landscape:gap-1 landscape:mt-3">
           <button
             onClick={onPlayAgain}
             className={`px-8 py-3 rounded-2xl font-black text-xl landscape:px-5 landscape:py-2 landscape:text-base transition-[transform,shadow,filter] duration-200 active:scale-95 shadow-2xl hover:scale-105 transform-gpu bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] hover:brightness-110`}
@@ -98,16 +133,14 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
           )}
         </div>
       </div>
-      {/* Promo and brand sit at the very bottom, separated from the game card. */}
-      <div className="relative z-10 mt-auto flex w-full max-w-sm flex-wrap items-center justify-center gap-x-3 gap-y-2 pt-6 landscape:pt-3">
-        {footer}
-        <a href="https://odesaplay.com.ua/other_apps/portfolio/" target="_blank" rel="noopener noreferrer"
-          aria-label="Open Presaince portfolio"
-          className="flex items-center justify-center gap-1 whitespace-nowrap text-[9px] font-bold uppercase tracking-widest text-slate-400">
-          <span>Made by</span>
-          <span className="brand-gradient brand-glow text-lg font-extrabold tracking-tight normal-case">Presaince</span>
-        </a>
-      </div>
+      {/* Promo left, brand pinned to the very bottom right corner. */}
+      {footer && <div className="absolute bottom-2 left-3 z-10 max-w-[70%]">{footer}</div>}
+      <a href="https://odesaplay.com.ua/other_apps/portfolio/" target="_blank" rel="noopener noreferrer"
+        aria-label="Open Presaince portfolio"
+        className="absolute bottom-2 right-3 z-10 flex items-baseline gap-1 whitespace-nowrap leading-none text-[9px] font-bold uppercase tracking-widest text-slate-400">
+        <span>Made by</span>
+        <span className="brand-gradient brand-glow text-lg font-extrabold tracking-tight normal-case leading-none">Presaince</span>
+      </a>
     </motion.div>
   );
 }

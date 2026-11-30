@@ -40,8 +40,11 @@ export function useFullscreenOnRotate(active: boolean, requiredOrientation?: 'po
         await document.documentElement.requestFullscreen();
         fullscreenRef.current = true;
         setIsFullscreen(true);
-      } catch {
-        // Fullscreen unsupported or blocked — orientation lock still attempted below
+        (window as any).__odesaConsole?.push('fullscreen granted');
+      } catch (err) {
+        // Unsupported or blocked (usually a non-gesture call) — log the why,
+        // then still attempt the orientation lock below.
+        (window as any).__odesaConsole?.push(`fullscreen denied: ${String(err)}`);
       }
     }
     if (isMobile && requiredOrientation) {

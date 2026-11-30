@@ -22,7 +22,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { db, auth, getUserId, ensureAnonymousAuth, requestFcmToken, onForegroundMessage, syncNotificationSubscriptions } from '../firebase';
 import { translations, Language, getStoredLanguage } from '../language';
 import { useAudio, TrackKey } from '../utils/audio';
-import { suspendAudioContext, pauseAllSounds, resumeAllSounds } from '../utils/audioContext';
+import { suspendAudioContext, pauseAllSounds } from '../utils/audioContext';
 import { useFullscreenOnRotate } from '../utils/fullscreen';
 import { useVenues, useActiveTournaments, useTournamentLeaderboard } from '../data/restaurants';
 import { showToast } from '../components/Toast';
@@ -102,11 +102,54 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
   // up when that link is built; nothing here changes game copy.
   useEffect(() => {
     let live = true;
+    const dbg = ((window as any).__neptunDebug ||= {
+      url: 'https://neptun.in.ua/api/v1/alerts',
+      polls: 0, lastAt: null, lastStatus: null, lastError: null,
+      raionCount: 0, oblastCount: 0, odesa: [], updatedAt: null,
+      history: [] as any[],
+    });
+    (window as any).__neptunCheck = () => {
+      // Call from devtools to print the last poll without waiting 42 s.
+      console.info('[Neptun] last check', dbg);
+      return dbg;
+    };
+    (window as any).__neptunPoll = () => poll();
+    (window as any).__odesaDiag = () => {
+      const loc = (window as any).__odesaLocation;
+      let raion = '';
+      try { raion = localStorage.getItem('odesa_raion') || ''; } catch {}
+      const matched = raion ? dbg.odesa.filter((s: string) => s.startsWith(raion)) : [];
+      const state = !loc ? 'UNKNOWN — no GPS shown'
+        : raion ? (matched.length ? 'ON' : 'OFF')
+          : 'UNKNOWN — GPS shown, no raion mapping';
+      console.groupCollapsed(`[OdesaPlay] USER ALERT: ${state}`);
+      console.log('GPS:', loc
+        ? { lat: loc.lat, lon: loc.lon, accuracy: loc.accuracy,
+            at: new Date(loc.at).toISOString() }
+        : 'no GPS shown');
+      console.log('raion key:', raion || 'none', 'matches:', matched);
+      console.log('poll:', {
+        at: dbg.lastAt, status: dbg.lastStatus, polls: dbg.polls,
+        raions: dbg.raionCount, oblasts: dbg.oblastCount,
+        updatedAt: dbg.updatedAt, error: dbg.lastError,
+      });
+      console.table(dbg.history.slice(-30));
+      console.table(((window as any).__odesaConsole?.entries || []).slice(-60));
+      console.groupEnd();
+      return { state, gps: loc || null, raion, poll: dbg, history: dbg.history.slice(-30) };
+    };
     const poll = async () => {
       if (document.visibilityState !== 'visible') return;
       try {
-        const res = await fetch('https://neptun.in.ua/api/v1/alerts');
-        if (!res.ok || !live) return;
+        const res = await fetch(dbg.url);
+        dbg.polls++;
+        dbg.lastAt = new Date().toISOString();
+        dbg.lastStatus = res.status;
+        if (!res.ok || !live) {
+          dbg.lastError = `HTTP ${res.status}`;
+          console.warn('[Neptun] poll rejected', dbg.lastStatus);
+          return;
+        }
         const data = await res.json();
         const info = {
           active: (data.raions?.length || 0) + (data.oblasts?.length || 0) > 0,
@@ -114,10 +157,33 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
           oblasts: data.oblasts || [],
           updatedAt: data.updatedAt || null,
         };
+        dbg.lastError = null;
+        dbg.raionCount = info.raions.length;
+        dbg.oblastCount = info.oblasts.length;
+        dbg.updatedAt = info.updatedAt;
+        dbg.odesa = info.raions
+          .filter((r: any) => r.oblast === 'Одеська область')
+          .map((r: any) => `${r.name}: ${r.level}`);
+        dbg.history.push({
+          at: dbg.lastAt, status: res.status, raions: dbg.raionCount,
+          oblasts: dbg.oblastCount, odesa: dbg.odesa.slice(),
+          updatedAt: dbg.updatedAt, error: null,
+        });
+        if (dbg.history.length > 60) dbg.history.shift();
+        console.info('[Neptun] poll', {
+          at: dbg.lastAt, status: res.status, active: info.active,
+          raions: dbg.raionCount, oblasts: dbg.oblastCount,
+          odesa: dbg.odesa, updatedAt: info.updatedAt,
+        });
         (window as any).__neptunAlerts = data;
         (window as any).__neptunSirens = info;
         window.dispatchEvent(new CustomEvent('odesa:neptun', { detail: info }));
-      } catch {}
+      } catch (e) {
+        dbg.lastError = String(e);
+        dbg.history.push({ at: dbg.lastAt, status: dbg.lastStatus, error: dbg.lastError });
+        if (dbg.history.length > 60) dbg.history.shift();
+        console.warn('[Neptun] poll failed', e);
+      }
     };
     poll();
     const timer = window.setInterval(poll, 42000);
@@ -296,6 +362,35 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
   const [nameError, setNameError] = useState('');
 
   const t = translations[lang];
+
+  // One small console trail for things the browser only logs as warnings.
+  // __odesaLog() dumps it; __odesaConsole.push() is usable from the iframe too.
+  useEffect(() => {
+    const w = window as any;
+    const buffer = w.__odesaConsole ||= {
+      entries: [] as string[],
+      push(message: string) {
+        this.entries.push(`${new Date().toISOString()} ${message}`);
+        if (this.entries.length > 200) this.entries.shift();
+        console.info('[OdesaPlay]', message);
+      },
+    };
+    w.__odesaLog = () => { console.table(buffer.entries); return buffer.entries; };
+    const onError = (e: ErrorEvent) => {
+      buffer.push(`error: ${e.message} @ ${e.filename}:${e.lineno}`);
+      if (/addressModeU|WebGL context lost|TextureSource/i.test(e.message)) {
+        window.dispatchEvent(new CustomEvent('odesa:gpu-crash'));
+      }
+    };
+    const onRejection = (e: PromiseRejectionEvent) =>
+      buffer.push(`unhandled rejection: ${String(e.reason)}`);
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+    };
+  }, []);
 
   // Launch cover: appears synchronously with the game choice, clears when the
   // lazily loaded game reports ready through Odesa.ready().
@@ -642,7 +737,10 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
       } else if (e.data?.type === 'ODESAPLAY_BACK') {
         backHandlerRef.current();
       } else if (e.data?.type === 'ODESAPLAY_REQUEST_FULLSCREEN') {
-        requestFS();
+        // A postMessage is not a user gesture, so calling requestFullscreen()
+        // here is always denied. The iframe makes the call from its own tap;
+        // the host only records that it was asked.
+        (window as any).__odesaConsole?.push('fullscreen request from iframe (not a gesture)');
       } else if (e.data?.type === 'ODESAPLAY_EGG_FOUND') {
         handleEggFound(e.data.eggId);
       } else if (e.data?.type === 'ODESAPLAY_TOGGLE_SPLASH_ITEM') {
@@ -824,12 +922,6 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     pauseAllSounds();
     suspendAudioContext();
   };
-  const triggerResume = () => {
-    (window as any).Odesa?._triggerResume?.();
-    resumeAllSounds();
-    if (musicEnabledRef.current) playMusic(true);
-  };
-
   // Quit is a straight exit, not a stop-into-end-card loop.
   const leaveGame = () => {
     resumeForGame();
@@ -896,22 +988,19 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
         updateDoc(sessionRef, { active: false }).catch(console.error);
         triggerPause();
       } else if (document.visibilityState === 'visible') {
+        // Coming back never unpauses on its own — the player taps the overlay.
         updateDoc(sessionRef, { active: true, lastHeartbeat: serverTimestamp() }).catch(console.error);
-        triggerResume();
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     const handleBlur = () => triggerPause();
-    const handleFocus = () => triggerResume();
     window.addEventListener('blur', handleBlur);
-    window.addEventListener('focus', handleFocus);
 
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleBlur);
-      window.removeEventListener('focus', handleFocus);
       clearInterval(heartbeat);
       deleteDoc(sessionRef).catch(console.error);
     };
