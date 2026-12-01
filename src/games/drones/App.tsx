@@ -628,6 +628,7 @@ export default function App() {
     }, 5000);
     return () => clearTimeout(id);
   }, [recovering]);
+  const [challenge, setChallenge] = useState<{ score: number; wave: number; by: string } | null>(null);
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const adminUnlockedRef = useRef(false);
   const [tier, setTier] = useState(0);
@@ -714,6 +715,14 @@ export default function App() {
       setMaxLevel(reached);
       // Start two levels back from the best run — a nudge to replay, not restart.
       setSelectedLevel(clamp(reached - 2, 1, 21));
+      // A shared challenge link carries the sender's score, wave and initials.
+      const q = new URLSearchParams(window.location.search);
+      const by = (q.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+      if (by) localStorage.setItem('drones_referrer', by);
+      const w = clamp(parseInt(q.get('w') || '', 10) || 0, 1, 21);
+      const beat = parseInt(q.get('beat') || '', 10) || 0;
+      if (w) { setMaxLevel(21); setSelectedLevel(w); }
+      if (beat > 0) setChallenge({ score: beat, wave: w || 21, by: by || 'AAA' });
     } catch {}
   }, []);
 
@@ -2603,6 +2612,13 @@ export default function App() {
                     ))}
                   </div>
                 </div>
+                {challenge && (
+                  <div className="mb-2 w-full rounded-lg border border-cyan-400/40 bg-cyan-950/40 px-3 py-1.5 text-center font-mono text-[10px] font-bold tracking-wide text-cyan-200">
+                    {lang === 'uk'
+                      ? `Бий рекорд ${challenge.by}: ${challenge.score} · хвиля ${challenge.wave}`
+                      : `Beat ${challenge.by}'s ${challenge.score} · wave ${challenge.wave}`}
+                  </div>
+                )}
                 <div className="w-full mb-5">
                   {/* Wave selector: an actual slider with a numbered handle. */}
                   {maxLevel > 1 && (
@@ -2793,8 +2809,12 @@ export default function App() {
               shareText={lang === 'uk'
                 ? `OdesaPlay RETRO РУС — ${finalScore} очок, хвиля ${endStats?.wave ?? game.current.wave}. Захищай Україну!`
                 : `OdesaPlay RETRO РУС — ${finalScore} points, wave ${endStats?.wave ?? game.current.wave}. Defend Ukraine!`}
-              shareUrl={`https://odesaplay.com.ua/drones?lang=${lang}&r=${(initials || 'AAA').toUpperCase()}`}
+              shareUrl={`https://odesaplay.com.ua/drones?lang=${lang}&r=${(initials || 'AAA').toUpperCase()}&beat=${finalScore}&w=${endStats?.wave ?? game.current.wave}`}
               shareImageSrc="/games/drones/poster.png"
+              shareInitials={(initials || 'AAA').toUpperCase()}
+              shareNote={challenge ? (finalScore >= challenge.score
+                ? (lang === 'uk' ? `Рекорд ${challenge.by} побито!` : `Beat ${challenge.by}'s record!`)
+                : (lang === 'uk' ? `Рекорд ${challenge.by}: ${challenge.score}` : `Target ${challenge.by}: ${challenge.score}`)) : undefined}
               shareWave={endStats?.wave ?? game.current.wave}
               scoreSuffix={<span>{t.wave} {endStats?.wave ?? game.current.wave}</span>}
               title={{ win: t.winTitle, lose: t.baseDestroyed }}
@@ -2861,6 +2881,17 @@ export default function App() {
                       >{initials[i] || 'A'}</div>
                     ))}
                   </div>
+                  {challenge && (
+                    <div className={`mt-2 w-full rounded-lg border px-2 py-1 font-mono text-[10px] font-bold tracking-wide ${
+                      finalScore >= challenge.score
+                        ? 'border-cyan-400/50 bg-cyan-950/40 text-cyan-200'
+                        : 'border-slate-600 bg-slate-900/60 text-slate-300'
+                    }`}>
+                      {finalScore >= challenge.score
+                        ? (lang === 'uk' ? `Рекорд ${challenge.by} побито!` : `Beat ${challenge.by}'s record!`)
+                        : (lang === 'uk' ? `Рекорд ${challenge.by}: ${challenge.score}` : `Target ${challenge.by}: ${challenge.score}`)}
+                    </div>
+                  )}
                 </div>
                 {endStats && (
                   <div className="w-full">

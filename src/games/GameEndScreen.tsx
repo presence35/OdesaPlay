@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { QRCodeCanvas } from 'qrcode.react';
-import { Share2, Copy, Check } from 'lucide-react';
+import { Share2, Copy, Check, Download } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 interface GameEndScreenProps {
@@ -22,6 +22,8 @@ interface GameEndScreenProps {
   shareUrl?: string;
   shareImageSrc?: string;
   shareWave?: number;
+  shareInitials?: string;
+  shareNote?: string;
 }
 
 const wrap = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number) => {
@@ -42,8 +44,9 @@ const wrap = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number, max
 const composeCard = async (opts: {
   score: number; wave?: number; text?: string; url?: string;
   imageSrc?: string; qr: HTMLCanvasElement | null;
+  initials?: string; note?: string;
 }): Promise<string> => {
-  const W = 560, H = 840, PAD = 32;
+  const W = 560, H = 860, PAD = 32;
   const c = document.createElement('canvas');
   c.width = W * 2; c.height = H * 2;
   const ctx = c.getContext('2d')!;
@@ -55,6 +58,10 @@ const composeCard = async (opts: {
 
   ctx.fillStyle = '#e2e8f0'; ctx.font = '900 28px monospace';
   ctx.fillText('ODESAPLAY · RETRO РУС', W / 2, 48);
+  if (opts.initials) {
+    ctx.fillStyle = '#facc15'; ctx.font = '900 20px monospace';
+    ctx.fillText(`#${opts.initials}`, W - 62, 48);
+  }
 
   // Crop the poster to a wide banner — the full portrait reads as a thin strip.
   if (opts.imageSrc) {
@@ -86,12 +93,18 @@ const composeCard = async (opts: {
     ctx.fillText(`WAVE ${opts.wave}`, W / 2, 474);
   }
 
+  let textY = 524;
+  if (opts.note) {
+    ctx.fillStyle = '#67e8f9'; ctx.font = '800 18px monospace';
+    ctx.fillText(opts.note, W / 2, 510);
+    textY = 550;
+  }
   ctx.fillStyle = '#cbd5e1'; ctx.font = '20px monospace';
-  wrap(ctx, opts.text || '', W - PAD * 2, 2).forEach((l, i) => ctx.fillText(l, W / 2, 524 + i * 27));
+  wrap(ctx, opts.text || '', W - PAD * 2, 2).forEach((l, i) => ctx.fillText(l, W / 2, textY + i * 27));
 
   const qr = opts.qr;
   if (qr && qr.width) {
-    const s = 176, x = (W - s) / 2, y = 584;
+    const s = 176, x = (W - s) / 2, y = 600;
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.roundRect(x, y, s, s, 10); ctx.fill();
     ctx.drawImage(qr, x + 12, y + 12, s - 24, s - 24);
@@ -99,14 +112,14 @@ const composeCard = async (opts: {
 
   if (opts.url) {
     ctx.fillStyle = '#94a3b8'; ctx.font = '15px monospace';
-    wrap(ctx, opts.url, W - PAD * 2, 2).forEach((l, i) => ctx.fillText(l, W / 2, 792 + i * 20));
+    wrap(ctx, opts.url, W - PAD * 2, 2).forEach((l, i) => ctx.fillText(l, W / 2, 806 + i * 20));
   }
   ctx.fillStyle = '#64748b'; ctx.font = '14px monospace';
-  ctx.fillText('Made by Presaince', W / 2, 822);
+  ctx.fillText('Made by Presaince', W / 2, 840);
   return c.toDataURL('image/png');
 };
 
-export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix, scoreLabel, shareText, shareUrl, shareImageSrc, shareWave }: GameEndScreenProps) {
+export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix, scoreLabel, shareText, shareUrl, shareImageSrc, shareWave, shareInitials, shareNote }: GameEndScreenProps) {
   const isWin = won;
   const [ready, setReady] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -127,17 +140,25 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
     setGenerating(true);
     composeCard({
       score, wave: shareWave, text: shareText, url: shareUrl,
-      imageSrc: shareImageSrc, qr: qrRef.current,
+      imageSrc: shareImageSrc, qr: qrRef.current, initials: shareInitials, note: shareNote,
     }).then(png => {
       if (alive) setSharePng(png);
     }).finally(() => { if (alive) setGenerating(false); });
     return () => { alive = false; };
-  }, [shareOpen, sharePng, score, shareWave, shareText, shareUrl, shareImageSrc]);
+  }, [shareOpen, sharePng, score, shareWave, shareText, shareUrl, shareImageSrc, shareInitials, shareNote]);
 
   const copyLink = async () => {
     try { await navigator.clipboard.writeText(`${shareText || ''} ${shareUrl || ''}`.trim()); } catch {}
     setCopied(true);
     setTimeout(() => { setCopied(false); setShareOpen(false); }, 700);
+  };
+
+  const savePng = () => {
+    if (!sharePng) return;
+    const a = document.createElement('a');
+    a.href = sharePng;
+    a.download = `odesaplay-${score}-w${shareWave ?? 0}.png`;
+    a.click();
   };
 
   const shareImage = async () => {
@@ -216,7 +237,7 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
             </button>
             {shareOpen && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="absolute bottom-full left-1/2 z-[120] mb-2 flex w-[240px] -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3 shadow-2xl">
+                className="absolute bottom-full left-1/2 z-[120] mb-2 flex w-[268px] -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3 shadow-2xl">
                 {sharePng ? (
                   <img src={sharePng} alt="Share card" className="w-full max-h-[42vh] rounded-lg object-contain" />
                 ) : (
@@ -232,6 +253,10 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
                   <button onClick={copyLink}
                     className="flex flex-1 items-center justify-center gap-1 rounded-md border border-[var(--border-default)] px-2 py-1.5 text-[9px] font-black uppercase tracking-widest text-[var(--text-muted)]">
                     {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} {copied ? 'copied' : 'copy link'}
+                  </button>
+                  <button onClick={savePng} disabled={!sharePng} aria-label="Save image"
+                    className="flex items-center justify-center rounded-md border border-[var(--border-default)] px-2 py-1.5 text-[var(--text-muted)] disabled:opacity-40">
+                    <Download className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </motion.div>
