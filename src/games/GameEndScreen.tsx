@@ -24,6 +24,88 @@ interface GameEndScreenProps {
   shareWave?: number;
 }
 
+const wrap = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number) => {
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (ctx.measureText(next).width > maxWidth && line) { lines.push(line); line = word; }
+    else line = next;
+    if (lines.length === maxLines) break;
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  return lines;
+};
+
+// Draw the whole card ourselves so the QR is never lost to html2canvas.
+const composeCard = async (opts: {
+  score: number; wave?: number; text?: string; url?: string;
+  imageSrc?: string; qr: HTMLCanvasElement | null;
+}): Promise<string> => {
+  const W = 560, H = 840, PAD = 32;
+  const c = document.createElement('canvas');
+  c.width = W * 2; c.height = H * 2;
+  const ctx = c.getContext('2d')!;
+  ctx.scale(2, 2);
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0f1b2d'); bg.addColorStop(1, '#070d17');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+  ctx.fillStyle = '#e2e8f0'; ctx.font = '900 28px monospace';
+  ctx.fillText('ODESAPLAY · RETRO РУС', W / 2, 48);
+
+  // Crop the poster to a wide banner — the full portrait reads as a thin strip.
+  if (opts.imageSrc) {
+    const img = new Image();
+    img.src = opts.imageSrc;
+    await new Promise<void>(resolve => {
+      if (img.complete) return resolve();
+      img.onload = () => resolve(); img.onerror = () => resolve();
+    });
+    if (img.width) {
+      const dw = W - PAD * 2, dh = 240;
+      const sh = Math.min(img.height, img.width * dh / dw);
+      const sy = (img.height - sh) / 2;
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(PAD, 82, dw, dh, 12); ctx.clip();
+      ctx.drawImage(img, 0, sy, img.width, sh, PAD, 82, dw, dh);
+      ctx.restore();
+      ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(PAD, 82, dw, dh, 12); ctx.stroke();
+    }
+  }
+
+  ctx.fillStyle = '#94a3b8'; ctx.font = '700 16px monospace';
+  ctx.fillText('SCORE', W / 2, 362);
+  ctx.fillStyle = '#f8fafc'; ctx.font = '900 92px monospace';
+  ctx.fillText(String(opts.score), W / 2, 420);
+  if (opts.wave != null) {
+    ctx.fillStyle = '#67e8f9'; ctx.font = '800 30px monospace';
+    ctx.fillText(`WAVE ${opts.wave}`, W / 2, 474);
+  }
+
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '20px monospace';
+  wrap(ctx, opts.text || '', W - PAD * 2, 2).forEach((l, i) => ctx.fillText(l, W / 2, 524 + i * 27));
+
+  const qr = opts.qr;
+  if (qr && qr.width) {
+    const s = 176, x = (W - s) / 2, y = 584;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.roundRect(x, y, s, s, 10); ctx.fill();
+    ctx.drawImage(qr, x + 12, y + 12, s - 24, s - 24);
+  }
+
+  if (opts.url) {
+    ctx.fillStyle = '#94a3b8'; ctx.font = '15px monospace';
+    wrap(ctx, opts.url, W - PAD * 2, 2).forEach((l, i) => ctx.fillText(l, W / 2, 792 + i * 20));
+  }
+  ctx.fillStyle = '#64748b'; ctx.font = '14px monospace';
+  ctx.fillText('Made by Presaince', W / 2, 822);
+  return c.toDataURL('image/png');
+};
+
 export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix, scoreLabel, shareText, shareUrl, shareImageSrc, shareWave }: GameEndScreenProps) {
   const isWin = won;
   const [ready, setReady] = useState(false);
@@ -31,28 +113,26 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
   const [sharePng, setSharePng] = useState('');
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
-  const cardRef = useRef<HTMLDivElement>(null);
+  const qrRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const t = setTimeout(() => setReady(true), 700);
     return () => clearTimeout(t);
   }, []);
 
-  // Rasterise the composed card the first time the share button opens.
+  // Draw the PNG once, the first time the share button opens. The QR canvas is
+  // already mounted off-screen, so it can be composited directly.
   useEffect(() => {
-    if (!shareOpen || sharePng || !cardRef.current) return;
+    if (!shareOpen || sharePng) return;
     let alive = true;
     setGenerating(true);
-    const render = async () => {
-      try {
-        const { default: html2canvas } = await import('html2canvas');
-        const c = await html2canvas(cardRef.current!, { backgroundColor: '#0b1220', scale: 2, useCORS: true });
-        if (alive) setSharePng(c.toDataURL('image/png'));
-      } catch {} finally { if (alive) setGenerating(false); }
-    };
-    const img = cardRef.current.querySelector('img');
-    if (img && !img.complete) img.onload = render; else render();
+    composeCard({
+      score, wave: shareWave, text: shareText, url: shareUrl,
+      imageSrc: shareImageSrc, qr: qrRef.current,
+    }).then(png => {
+      if (alive) setSharePng(png);
+    }).finally(() => { if (alive) setGenerating(false); });
     return () => { alive = false; };
-  }, [shareOpen, sharePng]);
+  }, [shareOpen, sharePng, score, shareWave, shareText, shareUrl, shareImageSrc]);
 
   const copyLink = async () => {
     try { await navigator.clipboard.writeText(`${shareText || ''} ${shareUrl || ''}`.trim()); } catch {}
@@ -138,7 +218,7 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
                 className="absolute bottom-full left-1/2 z-[120] mb-2 flex w-[240px] -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3 shadow-2xl">
                 {sharePng ? (
-                  <img src={sharePng} alt="Share card" className="w-full rounded-lg" />
+                  <img src={sharePng} alt="Share card" className="w-full max-h-[42vh] rounded-lg object-contain" />
                 ) : (
                   <div className="flex h-40 w-full items-center justify-center font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
                     {generating ? 'Building card…' : 'Preparing…'}
@@ -192,19 +272,9 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
         <span className="brand-gradient brand-glow text-lg font-extrabold tracking-tight normal-case leading-none">Presaince</span>
       </a>
 
-      {/* Hidden source for the PNG share card. */}
-      <div ref={cardRef} style={{ position: 'fixed', left: -10000, top: 0, width: 540, padding: 28, background: '#0b1220', color: '#fff', fontFamily: 'monospace', textAlign: 'center' }}>
-        <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 2 }}>ODESAPLAY · RETRO РУС</div>
-        {shareImageSrc && <img src={shareImageSrc} alt="" style={{ width: '100%', maxHeight: 360, objectFit: 'contain', margin: '16px 0' }} />}
-        <div style={{ fontSize: 12, opacity: 0.7, letterSpacing: 3 }}>{scoreLabel || 'SCORE'}</div>
-        <div style={{ fontSize: 76, fontWeight: 900, lineHeight: 1 }}>{score}</div>
-        {shareWave != null && <div style={{ fontSize: 20, color: '#67e8f9', fontWeight: 800, marginTop: 6 }}>WAVE {shareWave}</div>}
-        <div style={{ fontSize: 15, margin: '14px 0', lineHeight: 1.4 }}>{shareText}</div>
-        <div style={{ background: '#fff', padding: 8, display: 'inline-block', borderRadius: 8 }}>
-          <QRCodeCanvas value={shareUrl || shareText || ''} size={140} />
-        </div>
-        <div style={{ fontSize: 11, marginTop: 12, opacity: 0.8, wordBreak: 'break-all' }}>{shareUrl}</div>
-        <div style={{ fontSize: 11, marginTop: 16, opacity: 0.6 }}>Made by Presaince</div>
+      {/* Off-screen QR source for the composed PNG. */}
+      <div style={{ position: 'fixed', left: -10000, top: 0 }} aria-hidden="true">
+        <QRCodeCanvas ref={qrRef} value={shareUrl || shareText || ''} size={176} level="M" />
       </div>
     </motion.div>
   );

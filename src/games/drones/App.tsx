@@ -1728,7 +1728,7 @@ export default function App() {
               g.waveTargets = 10;
               g.ammo += Math.ceil(remaining * 1.5);
               g.nextSpawn = timeMs + 900;
-            } else if (g.wave >= 21) {
+            } else if (g.wave >= 21 && g.waveKills > 0) {
               // Wave 21 cleared: the campaign is won. Freeze the run and show
               // a victory card instead of sailing into endless waves.
               if (!g.gameOverReported) {
@@ -1740,6 +1740,14 @@ export default function App() {
                 if (window.Odesa) (window.Odesa as any).gameOver(g.score, g.wave);
               }
               return;
+            } else if (g.wave >= 21) {
+              // Seeded at wave 21 but nothing was ever shot down — a fast
+              // restart must not insta-win. Re-seed the wave and play it.
+              g.manifest = buildManifest(g.wave, g.pressure, tier);
+              g.manifestIndex = 0;
+              g.waveTargets = g.manifest.length;
+              g.ammo = ammoForWave(g.manifest, tier, g.wave, DIFFICULTY[g.mode].ammo, anthemRef.current);
+              g.nextSpawn = timeMs + 1200;
             } else {
               g.wave++;
               try {
@@ -2785,7 +2793,7 @@ export default function App() {
               shareText={lang === 'uk'
                 ? `OdesaPlay RETRO РУС — ${finalScore} очок, хвиля ${endStats?.wave ?? game.current.wave}. Захищай Україну!`
                 : `OdesaPlay RETRO РУС — ${finalScore} points, wave ${endStats?.wave ?? game.current.wave}. Defend Ukraine!`}
-              shareUrl={`https://odesaplay.com.ua/drones?lang=${lang}&r=${finalScore}`}
+              shareUrl={`https://odesaplay.com.ua/drones?lang=${lang}&r=${(initials || 'AAA').toUpperCase()}`}
               shareImageSrc="/games/drones/poster.png"
               shareWave={endStats?.wave ?? game.current.wave}
               scoreSuffix={<span>{t.wave} {endStats?.wave ?? game.current.wave}</span>}
