@@ -1,7 +1,7 @@
 import { motion } from 'motion/react';
-import { QRCodeSVG } from 'qrcode.react';
+import { QRCodeCanvas } from 'qrcode.react';
 import { Share2, Copy, Check } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 interface GameEndScreenProps {
   score: number;
@@ -21,17 +21,61 @@ interface GameEndScreenProps {
   shareText?: string;
   shareUrl?: string;
   shareImageSrc?: string;
+  shareWave?: number;
 }
 
-export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix, scoreLabel, shareText, shareUrl, shareImageSrc }: GameEndScreenProps) {
+export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix, scoreLabel, shareText, shareUrl, shareImageSrc, shareWave }: GameEndScreenProps) {
   const isWin = won;
   const [ready, setReady] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [sharePng, setSharePng] = useState('');
+  const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const t = setTimeout(() => setReady(true), 700);
     return () => clearTimeout(t);
   }, []);
+
+  // Rasterise the composed card the first time the share button opens.
+  useEffect(() => {
+    if (!shareOpen || sharePng || !cardRef.current) return;
+    let alive = true;
+    setGenerating(true);
+    const render = async () => {
+      try {
+        const { default: html2canvas } = await import('html2canvas');
+        const c = await html2canvas(cardRef.current!, { backgroundColor: '#0b1220', scale: 2, useCORS: true });
+        if (alive) setSharePng(c.toDataURL('image/png'));
+      } catch {} finally { if (alive) setGenerating(false); }
+    };
+    const img = cardRef.current.querySelector('img');
+    if (img && !img.complete) img.onload = render; else render();
+    return () => { alive = false; };
+  }, [shareOpen, sharePng]);
+
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(`${shareText || ''} ${shareUrl || ''}`.trim()); } catch {}
+    setCopied(true);
+    setTimeout(() => { setCopied(false); setShareOpen(false); }, 700);
+  };
+
+  const shareImage = async () => {
+    if (!sharePng) return;
+    try {
+      const blob = await (await fetch(sharePng)).blob();
+      const file = new File([blob], 'odesaplay-score.png', { type: 'image/png' });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text: shareText, title: 'OdesaPlay' });
+      } else {
+        try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); }
+        catch { await navigator.clipboard.writeText(`${shareText || ''} ${shareUrl || ''}`.trim()); }
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1200);
+      }
+      setShareOpen(false);
+    } catch {}
+  };
 
   return (
     <motion.div
@@ -92,21 +136,24 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
             </button>
             {shareOpen && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="absolute bottom-full left-1/2 z-[120] mb-2 flex w-[230px] -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3 shadow-2xl">
-                {shareImageSrc && (
-                  <img src={shareImageSrc} alt="" className="h-32 w-auto rounded-lg object-contain drop-shadow-lg" />
+                className="absolute bottom-full left-1/2 z-[120] mb-2 flex w-[240px] -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3 shadow-2xl">
+                {sharePng ? (
+                  <img src={sharePng} alt="Share card" className="w-full rounded-lg" />
+                ) : (
+                  <div className="flex h-40 w-full items-center justify-center font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
+                    {generating ? 'Building card…' : 'Preparing…'}
+                  </div>
                 )}
-                <span className="text-center font-mono text-[9px] leading-tight text-[var(--text-muted)]">{shareText}</span>
-                <div className="rounded-md bg-white p-1"><QRCodeSVG value={shareUrl || shareText} size={96} /></div>
-                <button onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(shareText);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1200);
-                  } catch {}
-                }} className="flex items-center gap-1 rounded-md border border-[var(--border-default)] px-2 py-1 text-[9px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
-                  {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} {copied ? 'copied' : 'copy'}
-                </button>
+                <div className="flex w-full gap-2">
+                  <button onClick={shareImage} disabled={!sharePng}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-md bg-[var(--btn-primary-bg)] px-2 py-1.5 text-[9px] font-black uppercase tracking-widest text-[var(--btn-primary-text)] disabled:opacity-40">
+                    <Share2 className="w-3 h-3" /> Share
+                  </button>
+                  <button onClick={copyLink}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-md border border-[var(--border-default)] px-2 py-1.5 text-[9px] font-black uppercase tracking-widest text-[var(--text-muted)]">
+                    {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} {copied ? 'copied' : 'copy link'}
+                  </button>
+                </div>
               </motion.div>
             )}
           </div>
@@ -144,6 +191,21 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
         <span>Made by</span>
         <span className="brand-gradient brand-glow text-lg font-extrabold tracking-tight normal-case leading-none">Presaince</span>
       </a>
+
+      {/* Hidden source for the PNG share card. */}
+      <div ref={cardRef} style={{ position: 'fixed', left: -10000, top: 0, width: 540, padding: 28, background: '#0b1220', color: '#fff', fontFamily: 'monospace', textAlign: 'center' }}>
+        <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 2 }}>ODESAPLAY · RETRO РУС</div>
+        {shareImageSrc && <img src={shareImageSrc} alt="" style={{ width: '100%', maxHeight: 360, objectFit: 'contain', margin: '16px 0' }} />}
+        <div style={{ fontSize: 12, opacity: 0.7, letterSpacing: 3 }}>{scoreLabel || 'SCORE'}</div>
+        <div style={{ fontSize: 76, fontWeight: 900, lineHeight: 1 }}>{score}</div>
+        {shareWave != null && <div style={{ fontSize: 20, color: '#67e8f9', fontWeight: 800, marginTop: 6 }}>WAVE {shareWave}</div>}
+        <div style={{ fontSize: 15, margin: '14px 0', lineHeight: 1.4 }}>{shareText}</div>
+        <div style={{ background: '#fff', padding: 8, display: 'inline-block', borderRadius: 8 }}>
+          <QRCodeCanvas value={shareUrl || shareText || ''} size={140} />
+        </div>
+        <div style={{ fontSize: 11, marginTop: 12, opacity: 0.8, wordBreak: 'break-all' }}>{shareUrl}</div>
+        <div style={{ fontSize: 11, marginTop: 16, opacity: 0.6 }}>Made by Presaince</div>
+      </div>
     </motion.div>
   );
 }

@@ -40,7 +40,7 @@ const FINE_POINTER = typeof window !== 'undefined'
 import LoadingTrident from '../../components/LoadingTrident';
 import { BlastRenderer, paletteFor, styleForKind, blastMs, type Blast } from './explosions';
 
-type GameState = 'menu' | 'playing' | 'gameover';
+type GameState = 'menu' | 'playing' | 'gameover' | 'win';
 interface ArcadeScore { i: string; s: number; w?: number }
 type DroneKind = 'basic' | 'swooper' | 'armored' | 'weaver' | 'swarm' | 'tank' | 'cruise' | 'fpv' | 'ballistic' | 'kab' | 'aviation';
 
@@ -476,7 +476,7 @@ export default function App() {
   // No OK button and no locked state: the score just saves itself once the
   // letters settle, and the stepper stays editable.
   useEffect(() => {
-    if (!initialsTouchedRef.current || gameState !== 'gameover') return;
+    if (!initialsTouchedRef.current || (gameState !== 'gameover' && gameState !== 'win')) return;
     if (signTimerRef.current) clearTimeout(signTimerRef.current);
     signTimerRef.current = setTimeout(signScore, 400);
     return () => { if (signTimerRef.current) clearTimeout(signTimerRef.current); };
@@ -1465,6 +1465,7 @@ export default function App() {
         if (isDestroyed || recoveringRef.current) return;
         logHost(`WebGL context lost (wave ${game.current.wave})`);
         recoveringRef.current = true;
+        game.current.screenShake = 0;
         if (app?.ticker) app.ticker.stop();
         setRecovering(true);
         setPixiVersion(v => v + 1);
@@ -1478,6 +1479,7 @@ export default function App() {
         // leaking behind the card. The death path has its own later guard.
         if (gameStateRef.current !== 'playing') return;
         const g = game.current;
+        if (g.gameOverReported) return;
         const tier = tierRef.current;
         const w = app.screen.width;
         const h = app.screen.height;
@@ -1726,6 +1728,18 @@ export default function App() {
               g.waveTargets = 10;
               g.ammo += Math.ceil(remaining * 1.5);
               g.nextSpawn = timeMs + 900;
+            } else if (g.wave >= 21) {
+              // Wave 21 cleared: the campaign is won. Freeze the run and show
+              // a victory card instead of sailing into endless waves.
+              if (!g.gameOverReported) {
+                g.gameOverReported = true;
+                notifyMusicPaused(false);
+                setFinalScore(g.score);
+                captureEndStats();
+                setGameState('win');
+                if (window.Odesa) (window.Odesa as any).gameOver(g.score, g.wave);
+              }
+              return;
             } else {
               g.wave++;
               try {
@@ -2763,19 +2777,22 @@ export default function App() {
               </span>
             </div>
           )}
-          {gameState === 'gameover' && (
+          {(gameState === 'gameover' || gameState === 'win') && (
             <GameEndScreen
+              won={gameState === 'win'}
               score={finalScore}
               scoreLabel={t.score}
               shareText={lang === 'uk'
-                ? `OdesaPlay RETRO РУС — ${finalScore} очок, хвиля ${endStats?.wave ?? game.current.wave}. Захищай Україну! https://odesaplay.com.ua/games/drones/`
-                : `OdesaPlay RETRO РУС — ${finalScore} points, wave ${endStats?.wave ?? game.current.wave}. Defend Ukraine! https://odesaplay.com.ua/games/drones/`}
-              shareUrl="https://odesaplay.com.ua/games/drones/"
+                ? `OdesaPlay RETRO РУС — ${finalScore} очок, хвиля ${endStats?.wave ?? game.current.wave}. Захищай Україну!`
+                : `OdesaPlay RETRO РУС — ${finalScore} points, wave ${endStats?.wave ?? game.current.wave}. Defend Ukraine!`}
+              shareUrl={`https://odesaplay.com.ua/drones?lang=${lang}&r=${finalScore}`}
               shareImageSrc="/games/drones/poster.png"
+              shareWave={endStats?.wave ?? game.current.wave}
               scoreSuffix={<span>{t.wave} {endStats?.wave ?? game.current.wave}</span>}
-              title={{ win: '', lose: '' }}
+              title={{ win: t.winTitle, lose: t.baseDestroyed }}
+              subtitle={gameState === 'win' ? t.winSub : undefined}
               onPlayAgain={startGame}
-              secondaryLabel={game.current.health > 0 ? t.backToGame : undefined}
+              secondaryLabel={gameState === 'gameover' && game.current.health > 0 ? t.backToGame : undefined}
               onSecondary={returnToGame}
               t={{ playAgain: t.deployAgain, tryAgain: t.deployAgain, quit: t.quit }}
               footer={
@@ -2889,7 +2906,7 @@ export default function App() {
         </div>
       )}
       {recovering && (
-        <div className="absolute inset-0 bg-black/70 z-50">
+        <div className="absolute inset-0 z-50 bg-slate-900">
           <LoadingTrident text="Restoring..." />
         </div>
       )}
