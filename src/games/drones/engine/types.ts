@@ -1,0 +1,111 @@
+export type QualityTier = 'top' | 'high' | 'medium' | 'low';
+export type SkyEventKind = 'starlink' | 'blackout';
+
+export interface EnemyView {
+  id: number;
+  kind: string;
+  x: number;
+  y: number;
+  angle: number;
+  /** Mirror horizontally instead of rotating: a side-on jet stays upright. */
+  flip?: boolean;
+  scale: number;
+  alpha: number;
+  tint: number;
+}
+
+export interface MissileView {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  state: 'flying' | 'exploding';
+  radius: number;
+  hits: number;
+  alpha: number;
+}
+
+export interface ParticleView {
+  x: number;
+  y: number;
+  life: number;
+  color: number;
+}
+
+export interface BlastView {
+  id: number;
+  x: number;
+  y: number;
+  born: number;
+  style: string;
+  radius: number;
+  seed: number;
+  kind: string;
+  tint: number;
+  retro?: boolean;
+}
+
+export interface TextView {
+  text: string;
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+  big?: boolean;
+  bullet?: boolean;
+}
+
+export interface HudView {
+  wave: number;
+  score: number;
+  ammo: number;
+  health: number;
+  mode: 'easy' | 'normal' | 'hard';
+  waveKills: number;
+  waveTargets: number;
+  waveFlash: number; // 0..1, card visibility
+  waveTitle: string;
+  waveSub: string;
+  hint: string;
+  threatKind: string | null;
+  lowAmmo: boolean;
+  outOfAmmo: boolean;
+  adminTier: number;
+  tierSpeed: number;
+  migBanner: boolean;
+  migFlash: number;
+}
+
+export interface FrameView {
+  now: number;
+  dt: number;
+  wave: number;
+  hud: HudView;
+  truck: { x: number; spin: number; gunAngle: number; visible: boolean; pitch?: number };
+  enemies: EnemyView[];
+  missiles: MissileView[];
+  particles: ParticleView[];
+  blasts: BlastView[];
+  texts: TextView[];
+  aim: { x: number; y: number; active: boolean } | null;
+  helper: { x: number; y: number } | null;
+  screenShake: number;
+  flashRed: number;
+  blackout: number;
+  migFlash: number;
+  event: SkyEventKind | null;
+  /** A footer message is on screen that is not a sky event (DTEK warning). */
+  banner?: boolean;
+  eventFade: number; // 0..1
+}
+
+export interface EngineConfig {
+  iconPack: string;
+  threatArt: Record<string, string>;
+  lang: 'en' | 'uk';
+  lowAmmoLabel: string;
+  outOfAmmoLabel: string;
+  waveLabel: string;
+  newThreatLabel: string;
+  threatLabel: (kind: string) => string;
+}
