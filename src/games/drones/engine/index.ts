@@ -536,19 +536,30 @@ export class Engine {
     }
     const tex = this.moonTex;
     // Only the new moon is absent. The game sky is a night sky, so a moon that
-    // is technically below the horizon still sits low in it: phase and side are
-    // real, the height is the approximation.
+    // is technically below the horizon still sits in it: phase and side are
+    // real, the height is the approximation. Nobody will check the altitude, so
+    // it is placed where it reads best rather than where it really is.
     if (!tex || this.moonIllum < 0.03) return;
-    const horizon = h - 64;
-    const shownAlt = Math.max(10, this.moonAlt);
-    const lift = Math.pow(Math.min(1, shownAlt / 70), 0.7);
-    const y = Math.min(horizon - lift * (horizon - 92), horizon - 74);
+    const top = h * 0.16;
+    const bottom = h * 0.36;
+    const shownAlt = Math.max(0, Math.min(70, this.moonAlt));
+    const lift = Math.pow(shownAlt / 70, 0.65);
+    const y = bottom - lift * (bottom - top);
     const x = w * Math.min(0.93, Math.max(0.07, (this.moonAz - 45) / 270));
     const d = tier === 0 ? 40 : tier === 1 ? 50 : 60;
     const a = 1 - 0.72 * view.blackout;
     const halo = (0.05 + 0.10 * this.moonIllum) * a;
     const hdr = this.post.isHdr;
-    // Two haloes: a wide haze and a tight rim, both warmer than the disc.
+    // The band opens a dark lane where the moon sits: a soft patch of shadow, so
+    // the galaxy never runs a bright stripe through the disc.
+    this.alpha.push({
+      tex: this.glow, x, y,
+      w: d * 5.4, h: d * 5.4,
+      color: 0x02040a, alpha: 0.3 * a,
+    });
+    // What the galaxy puts on the Moon: a cool haze around it, tinted like the
+    // band, then the warm haze every moon has.
+    this.alpha.push({ tex: this.glow, x, y, w: d * 3.6, h: d * 3.6, color: 0x9db2ff, alpha: halo * 0.45, hdr: hdr ? 1.3 : 1 });
     this.alpha.push({ tex: this.glow, x, y, w: d * 3.2, h: d * 3.2, color: 0xfff1cf, alpha: halo, hdr: hdr ? 1.5 : 1 });
     this.alpha.push({ tex: this.glow, x, y, w: d * 1.5, h: d * 1.5, color: 0xfff8e6, alpha: halo * 0.55, hdr: hdr ? 1.9 : 1 });
     this.alpha.push({ tex: tex.tex, x, y, w: d, h: d, alpha: a });
