@@ -610,10 +610,18 @@ export class Engine {
         if (p.y >= rowTop) {
           const block = Math.max(0, Math.min(blocks - 1, Math.floor((p.x / Math.max(1, this.w)) * blocks)));
           const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
-          // Gas always lands somewhere health allows: past the edge of the bar
-          // it feeds the nearest square that can still hold any.
-          if (lit > 0) {
-            const slot = row * blocks + Math.min(block, lit - 1);
+          // The nearest square that can still take gas, not the one directly
+          // under the pipe: a full square used to swallow the puff and the
+          // truck kept pouring forever.
+          let target = -1;
+          for (let d = 0; d < blocks && lit > 0; d++) {
+            const a = block - d;
+            const b = block + d;
+            if (a >= 0 && a < lit && this.barFill[row * blocks + a] < 0.97) { target = a; break; }
+            if (b >= 0 && b < lit && this.barFill[row * blocks + b] < 0.97) { target = b; break; }
+          }
+          if (target >= 0) {
+            const slot = row * blocks + target;
             this.barLand[slot] = view.now;
             this.barFill[slot] = Math.min(1.04, this.barFill[slot] + p.size * 0.03);
             this.barVel[slot] += 2.4;
@@ -668,7 +676,7 @@ export class Engine {
     const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * 20);
     let deficit = 0;
     for (let i = 0; i < lit; i++) {
-      deficit += Math.max(0, 0.94 - this.barFill[i]) + Math.max(0, 0.94 - this.barFill[20 + i]);
+      deficit += Math.max(0, 0.97 - this.barFill[i]) + Math.max(0, 0.97 - this.barFill[20 + i]);
     }
     if (deficit < 0.4 && speed < 55) { this.truckEmitAcc = 0; return; }
     // Metered in time, not frames, so a 60 Hz and a 144 Hz screen lay down the
@@ -689,7 +697,7 @@ export class Engine {
         // Out of the pipe and up a little: the gas needs a real fall to read as
         // falling into the bar rather than appearing on it.
         y: box.top + box.th * 0.58 - this.truckBounce,
-        vx: -facing * (55 + r * 95),
+        vx: -facing * (30 + r * 50),
         vy: -20 + r * 30,
         life, max: life,
         size: 6 + r * 6,
@@ -769,22 +777,24 @@ export class Engine {
       const a = Math.max(0, p.life) / p.max;
       const size = p.size * (1 + age * (p.grow - 1));
       // The bar's gas is not smoke: it is lit colour falling. The smoke atlas
-      // is a dark cloud, so tinting it just made a brown smudge.
+      // is a dark cloud, so tinting it just made a brown smudge, and a square
+      // core of white read as a pixel. Two soft glows: a hot core, a haze.
       if (p.tint !== undefined) {
-        this.alpha.push({
-          tex: this.white,
+        this.add.push({
+          tex: this.glow,
           x: p.x + ox, y: p.y + oy,
-          w: size * 0.5, h: size * 0.5,
+          w: size * 0.8, h: size * 0.8,
           color: p.tint,
-          alpha: a * 0.85,
+          alpha: a * 0.9,
+          hdr: hdr ? 1.8 : 1,
         });
         this.add.push({
           tex: this.glow,
           x: p.x + ox, y: p.y + oy,
-          w: size * 1.7, h: size * 1.7,
+          w: size * 2.1, h: size * 2.1,
           color: p.tint,
-          alpha: a * 0.5,
-          hdr: hdr ? 1.6 : 1,
+          alpha: a * 0.36,
+          hdr: hdr ? 1.4 : 1,
         });
         continue;
       }
