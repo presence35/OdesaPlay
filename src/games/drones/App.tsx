@@ -3685,7 +3685,8 @@ export default function App() {
             </div>
           )}
           {breathOn && gameState === 'playing' && (
-            <BreathBreak inhale={t.breathIn} exhale={t.breathOut} onDone={endBreath} />
+            <BreathBreak inhale={t.breathIn} inhaleSub={t.breathInSub}
+              exhale={t.breathOut} exhaleSub={t.breathOutSub} onDone={endBreath} />
           )}
           {paused && (
             <div

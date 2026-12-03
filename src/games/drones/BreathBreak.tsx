@@ -5,13 +5,15 @@ import { useEffect, useRef, useState } from 'react';
 
 interface Props {
   inhale: string;
+  inhaleSub: string;
   exhale: string;
+  exhaleSub: string;
   onDone: () => void;
 }
 
 const HALF = 2600;
 
-export default function BreathBreak({ inhale, exhale, onDone }: Props) {
+export default function BreathBreak({ inhale, inhaleSub, exhale, exhaleSub, onDone }: Props) {
   const done = useRef(onDone);
   done.current = onDone;
   const [out, setOut] = useState(false);
@@ -68,6 +70,9 @@ export default function BreathBreak({ inhale, exhale, onDone }: Props) {
 
       <div className="mt-8 font-mono text-2xl font-black uppercase tracking-[0.22em]" style={{ color: emerald }}>
         {out ? exhale : inhale}
+      </div>
+      <div className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-400">
+        {out ? exhaleSub : inhaleSub}
       </div>
     </div>
   );
