@@ -304,6 +304,10 @@ const WARP_MS = 300;
 // Three seconds of warning before the sky goes dark — the footer has to read as
 // the grid complaining, not as a jump cut into a black screen.
 const POWER_WARN_MS = 3000;
+// One launcher, one cadence. Six fingers on the glass used to put six missiles
+// in the air per tap, which let a hand cover the whole sky; past a human tap
+// rate the extra fingers buy nothing.
+const SHOT_COOLDOWN_MS = 110;
 // The Starlink outage gets a spoken warning too, but on screen rather than in
 // the footer: a footer chip is what you read after the fact, and by then the
 // feed has already dropped.
@@ -1431,6 +1435,7 @@ export default function App() {
     byKind: emptyKindStats(),
     screenShake: 0, muted: false, currentLang: 'uk' as Lang, mode: 'normal' as Mode, ammoMul: 1,
     flashRed: 0, waveFlashTimer: 2000, waveFlashStart: 0, threatKind: null as DroneKind | null, lowAmmoTimer: 0,
+    lastShotAt: 0,
     disruptKind: null as 'starlink' | 'blackout' | null, disruptUntil: 0, disruptSpawnAt: 0,
     disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false,
     holdKind: null as 'starlink' | 'blackout' | null, holdUntil: 0,
@@ -1730,7 +1735,7 @@ export default function App() {
       shots: 0, hits: 0, kills: 0, leaks: 0, maxCombo: 0, damageTaken: 0, startedAt: now,
       damageAtWaveStart: 0,
       lastBreathWave: -99,
-      missileCount: 0, enemyCount: 0, screenShake: 0, flashRed: 0, waveFlashTimer: 2000, waveFlashStart: now, threatKind: null, lowAmmoTimer: 0, floatingTexts: [], blasts: [], groundHits: [],
+      missileCount: 0, enemyCount: 0, screenShake: 0, flashRed: 0, waveFlashTimer: 2000, waveFlashStart: now, threatKind: null, lowAmmoTimer: 0, lastShotAt: 0, floatingTexts: [], blasts: [], groundHits: [],
       pressure: initialPressure, perf: [], pressureSeed: initialPressure,
       handicapSum: 0, handicapMs: 0,
       surgeEase: 0, boostEase: 1, zoneEase: 1,
@@ -1998,6 +2003,8 @@ export default function App() {
         // seconds opens a minute of relief: ammo stops being the punishment,
         // and the discount wears off by itself instead of ending the run.
         const shotAt = gameNow();
+        if (shotAt - g.lastShotAt < SHOT_COOLDOWN_MS) return;
+        g.lastShotAt = shotAt;
         g.shotTimes.push(shotAt);
         while (g.shotTimes.length && shotAt - g.shotTimes[0] > 3000) g.shotTimes.shift();
         if (g.wave <= 8 && g.shotTimes.length >= 8) {
