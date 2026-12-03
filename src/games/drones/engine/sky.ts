@@ -155,6 +155,11 @@ void main() {
     col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.2, 0.9, band));
   }
 
+  // 8-bit dither. The dust band is a very dark, very smooth gradient, and once
+  // it is quantised into a texture it grows contour lines that read as a huge
+  // rectangle across the sky on a normal monitor. Half a code value of noise
+  // removes them without touching the picture.
+  col += (hash21(gl_FragCoord.xy, 17.0) - 0.5) * (1.4 / 255.0);
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
