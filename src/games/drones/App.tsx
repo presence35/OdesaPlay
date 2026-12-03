@@ -1446,6 +1446,7 @@ export default function App() {
     screenShake: 0, muted: false, currentLang: 'uk' as Lang, mode: 'normal' as Mode, ammoMul: 1,
     flashRed: 0, waveFlashTimer: 2000, waveFlashStart: 0, threatKind: null as DroneKind | null, lowAmmoTimer: 0,
     disruptKind: null as 'starlink' | 'blackout' | null, disruptUntil: 0, disruptSpawnAt: 0,
+    disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false,
     holdKind: null as 'starlink' | 'blackout' | null, holdUntil: 0,
     calmUntil: 0, onslaughtUntil: 0,
     nextDisruptAt: 0, disruptCount: 0, blackoutEase: 0,
@@ -1751,6 +1752,7 @@ export default function App() {
       assistMissileId: null, assistPoint: null, assistUntil: 0,
       byKind: emptyKindStats(),
       disruptKind: null, disruptUntil: 0, disruptSpawnAt: 0, calmUntil: 0, onslaughtUntil: 0, nextDisruptAt: now + 24000,
+      disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false,
       holdKind: null, holdUntil: 0,
       disruptCount: 0, blackoutEase: 0,
       disruptWave: 0, lastScheduledWave: 0,
@@ -2078,14 +2080,39 @@ export default function App() {
 
         if (g.disruptKind && timeMs >= g.disruptUntil) {
           const finished = g.disruptKind;
+          // A short outage that snaps back is the tease, not the repair: the
+          // grid drops again a moment later and stays down for a long stretch,
+          // which is how it actually goes.
+          const wasShort = g.disruptDur > 0 && g.disruptDur <= 6500;
           g.disruptKind = null;
           setDisruptionKind(null);
           // The false calm: spawns stop for three seconds, then the fake-out.
           // Whatever is already in the air keeps falling — clearing the sky
           // looked like a bug, not a beat.
-          g.calmUntil = timeMs + 3000;
+          if (finished === 'blackout' && wasShort) {
+            g.calmUntil = 0;
+            g.fakeBlackoutAt = timeMs + 1500;
+            g.swallowFakeOut = true;
+          } else {
+            g.calmUntil = timeMs + 3000;
+          }
           g.onslaughtUntil = 0;
           showStrikeOver(finished);
+        }
+        // The second drop: no calm, no warning tone change - just the lights
+        // going out again, further down the clock than before.
+        if (g.fakeBlackoutAt > 0 && timeMs >= g.fakeBlackoutAt) {
+          g.fakeBlackoutAt = 0;
+          g.disruptKind = 'blackout';
+          g.disruptDur = 11000 + Math.random() * 7000;
+          g.disruptUntil = timeMs + g.disruptDur;
+          g.disruptSpawnAt = timeMs + 2600;
+          setDisruptTotal(g.disruptDur);
+          setDisruptionKind('blackout');
+          // "…or not" lands on the dark, not before it.
+          setFakeOut(true);
+          if (fakeOutTimerRef.current) clearTimeout(fakeOutTimerRef.current);
+          fakeOutTimerRef.current = setTimeout(() => setFakeOut(false), 1800);
         }
         if (!g.disruptKind && g.calmUntil > 0 && timeMs >= g.calmUntil) {
           g.calmUntil = 0;
@@ -2104,9 +2131,15 @@ export default function App() {
           // The all-clear is a repair, not a reprieve from a corpse: coming out
           // of an event on 10 HP is what made the punchline feel like a trap.
           g.health = Math.max(g.health, 45);
-          setFakeOut(true);
-          if (fakeOutTimerRef.current) clearTimeout(fakeOutTimerRef.current);
-          fakeOutTimerRef.current = setTimeout(() => setFakeOut(false), 1500);
+          // The second blackout already delivered its own "…or not"; a calm
+          // after a long outage is just a calm.
+          if (g.swallowFakeOut) {
+            g.swallowFakeOut = false;
+          } else {
+            setFakeOut(true);
+            if (fakeOutTimerRef.current) clearTimeout(fakeOutTimerRef.current);
+            fakeOutTimerRef.current = setTimeout(() => setFakeOut(false), 1500);
+          }
         }
 
         const scheduled = (g.wave === 2 || g.wave === 3
@@ -2143,6 +2176,7 @@ export default function App() {
             g.holdUntil = 0;
             g.disruptKind = held;
             g.disruptUntil = timeMs + duration;
+            g.disruptDur = duration;
             g.disruptSpawnAt = timeMs + 3000;
             if (g.manifestIndex >= g.manifest.length - 2) {
               g.manifest.push(...buildManifest(g.wave, g.pressure, tier).slice(0, 4));
