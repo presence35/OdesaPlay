@@ -1771,6 +1771,8 @@ export default function App() {
     setAlertOpen(false);
     endBreath();
     pausedRef.current = false;
+    setPaused(false);
+    setPauseFading(false);
     // A fresh run is watching: the idle check starts from zero.
     autoPauseRef.current = false;
     setAutoPause(false);
@@ -1784,6 +1786,13 @@ export default function App() {
   // button looks dead for the whole wait.
   const startGame = () => {
     if (startingRef.current) return;
+    // A restart from a paused run already has a renderer: there is nothing to
+    // build, and showing the sky loader would leave it over a game that is
+    // still running behind it, with no effect left to clear it.
+    if (gameStateRef.current === 'playing' && engineRef.current) {
+      beginRun();
+      return;
+    }
     startingRef.current = true;
     setStarting(true);
     // Two frames: the first commits the busy screen, the browser paints it, and
@@ -3263,6 +3272,9 @@ export default function App() {
             if (game.current.wave !== lastWave) {
               lastWave = game.current.wave;
               eng.prebakeSky(lastWave);
+              // Every wave opens with a dry bar, so the truck's pipe refills it
+              // in view instead of the gas being a first-run-only event.
+              eng.resetBar();
               // A new level is a fresh hand: the idle clock restarts with the
               // wave. Without this the question fired the moment wave two
               // began, because the last tap belonged to wave one.

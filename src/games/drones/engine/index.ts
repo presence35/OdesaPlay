@@ -343,6 +343,12 @@ export class Engine {
     this.lastTruckVx = 0;
     this.truckFacing = 1;
     this.puffs.length = 0;
+    this.resetBar();
+  }
+
+  /** A dry bar at the start of a wave: the truck's pipe refills it, which is
+   *  the only thing that ever puts gas in these squares. */
+  resetBar() {
     this.barLand.fill(0);
     this.barFill.fill(0);
     this.barVel.fill(0);
@@ -648,6 +654,7 @@ export class Engine {
       const base = row * blocks;
       for (let i = lit; i < blocks; i++) {
         const idx = base + i;
+        // Health no longer allows this square: it empties fast.
         if (this.barFill[idx] > 0) this.barFill[idx] = Math.max(0, this.barFill[idx] - 1.6 * dtSec);
       }
       for (let i = 0; i < blocks - 1; i++) {
@@ -678,10 +685,10 @@ export class Engine {
     for (let i = 0; i < lit; i++) {
       deficit += Math.max(0, 0.97 - this.barFill[i]) + Math.max(0, 0.97 - this.barFill[20 + i]);
     }
-    if (deficit < 0.4 && speed < 55) { this.truckEmitAcc = 0; return; }
+    if (deficit < 0.08 && speed < 55) { this.truckEmitAcc = 0; return; }
     // Metered in time, not frames, so a 60 Hz and a 144 Hz screen lay down the
     // same trail instead of one three times as dense.
-    this.truckEmitAcc += dtSec * (deficit >= 0.4
+    this.truckEmitAcc += dtSec * (deficit >= 0.08
       ? Math.min(1.1, 0.5 + deficit * 0.02)
       : Math.min(1.6, speed / 180));
     const facing = this.truckFacing;
@@ -1058,14 +1065,16 @@ export class Engine {
     this.alpha.push({ tex: this.white, x: 29.5, y: 22, w: 27, h: 6, color: 0xffffff });
     this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 6, color: 0x0039a6 });
     this.alpha.push({ tex: this.white, x: 29.5, y: 34, w: 27, h: 6, color: 0xd52b1e });
-    this.alpha.push({ tex: this.white, x: 29.5, y: 22, w: 27, h: 18, color: 0x334155, alpha: 0.15 });
-    this.label(String(hud.score), 50, 26, 24, 0xffffff, 1, 'left');
+    // The tint sits over the whole tricolour, centred on the middle stripe; on
+    // the old y it hung six pixels above the flag and made the score look low.
+    this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 18, color: 0x334155, alpha: 0.15 });
+    this.label(String(hud.score), 50, 28, 24, 0xffffff, 1, 'left');
 
     // The wave number, the wave rail and the ammo count are gone: nobody reads
     // that strip, and the wave announces itself on a card anyway. Only the two
     // labels that matter - low ammo, out of ammo - still appear.
-    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, w - 16, 26, 14, 0xef4444, 1, 'right');
-    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, w - 16, 26, 11, 0xfca5a5, 1, 'right');
+    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, w - 16, 28, 14, 0xef4444, 1, 'right');
+    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, w - 16, 28, 11, 0xfca5a5, 1, 'right');
 
     this.drawWaveCard(view, w, h);
     if (hud.hint) {
@@ -1109,8 +1118,16 @@ export class Engine {
         const frame = 0x94a3b8;
         const gasCol = row === 0 ? 0x4f8ff0 : 0xffd94a;
         const b = 1.1;
-        // Empty: four grey hairlines, barely there, and no hue at all.
-        const edge = gas > 0.02 ? 0.14 : 0.045;
+        // The box itself: a solid dark square, brighter while health allows it
+        // to hold gas. The HUD has to read before any gas arrives.
+        this.alpha.push({
+          tex: this.white, x, y, w: bw - 1.2, h: 24,
+          color: on ? 0x16263f : 0x0a1120, alpha: 0.9,
+        });
+        // Empty: four grey hairlines, still readable as a box. Health shows in
+        // the frame itself, so a wave that starts with a dry bar still reads as
+        // full health instead of no HUD at all.
+        const edge = on ? (gas > 0.02 ? 0.34 : 0.26) : 0.1;
         this.alpha.push({ tex: this.white, x, y: y - 12.4, w: bw, h: b, color: frame, alpha: edge });
         this.alpha.push({ tex: this.white, x, y: y + 12.4, w: bw, h: b, color: frame, alpha: edge });
         this.alpha.push({ tex: this.white, x: x - bw / 2 + b / 2, y, w: b, h: 26, color: frame, alpha: edge });
