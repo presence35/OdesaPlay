@@ -1078,7 +1078,10 @@ export class Engine {
       this.label('MiG DOWN', w / 2, h * 0.7, 34, 0xffffff, Math.min(1, p * 2.2));
     }
 
-    if (view.event || view.banner) return;
+    // The health bar belongs to the player, not to the feed: a Starlink outage
+    // or the power-countdown strips the HUD's voice, never the health. Only the
+    // blackout takes it, and that returns above. Hiding it here left the screen
+    // with a flag and a score for the length of every event.
     const blocks = 20, gap = 2;
     const bw = (w - gap * (blocks - 1)) / blocks;
     const lit = Math.round(Math.max(0, Math.min(1, hud.health / 100)) * blocks);
