@@ -87,6 +87,23 @@ const SatGlyph = ({ width = 36, tint = '#dbeafe' }: { width?: number; tint?: str
   </svg>
 );
 
+// The Presaince mark, exactly the favicon's P on its dark tile. It stands at
+// the head of the instructions, because the P is the one speaking.
+const BrandP = ({ className = '' }: { className?: string }) => (
+  <svg viewBox="0 0 32 32" role="img" aria-label="Presaince" className={className}>
+    <defs>
+      <linearGradient id="brandP" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#f8fafc" />
+        <stop offset="52%" stopColor="#a5e4f5" />
+        <stop offset="100%" stopColor="#4cc2e8" />
+      </linearGradient>
+    </defs>
+    <rect width="32" height="32" rx="7" fill="#101014" />
+    <path d="M11.5 23.5V8.5h5.2a4.1 4.1 0 0 1 0 8.2h-5.2" fill="none"
+      stroke="url(#brandP)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 // The sky is generated, not downloaded: the constellations are the real ones
 // for tonight over Odesa, the satellites are real passes, the stars are seeded
 // by the wave. The wait is short, but the line says what is being built.
@@ -813,6 +830,8 @@ export default function App() {
   // and difficulty. One card was carrying both and read as a cockpit.
   const [setupOpen, setSetupOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
+  // The little i beside Oko: what the app is, in one card.
+  const [okoInfo, setOkoInfo] = useState(false);
   // "Busy now?" was for the first send to friends; the game belongs to whoever
   // opens it now, so the reminder picker is gone. A reminder armed in an older
   // visit still surfaces when it comes due.
@@ -3282,14 +3301,15 @@ export default function App() {
                 {/* Say what it is and how long it takes before asking for a
                     run. Nobody minds a slow ramp if they were told about it. */}
                 {!setupOpen && (
-                  <>
-                    <p className="mt-1 text-[13px] leading-snug text-slate-300">{t.pitch}</p>
-                    <p className="mt-2 text-[13px] leading-snug text-slate-400">{t.briefStory}</p>
-                    <p className="mt-1.5 text-[12px] leading-snug text-slate-400">
-                      {t.briefBright} {t.briefSound}
-                    </p>
-                    <p className="mt-2 font-mono text-[9px] font-bold uppercase tracking-widest text-slate-500">{t.runLength}</p>
-                  </>
+                  <div className="mt-2 flex items-start gap-2.5 text-left">
+                    <BrandP className="mt-0.5 h-8 w-8 shrink-0" />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <p className="text-[13px] font-semibold leading-snug text-slate-200">{t.briefHook}</p>
+                      <p className="text-[12px] leading-snug text-slate-400">{t.briefWhat}</p>
+                      <p className="text-[12px] leading-snug text-slate-400">{t.briefHow}</p>
+                      <p className="text-[12px] leading-snug text-slate-400">{t.briefBright}</p>
+                    </div>
+                  </div>
                 )}
                 {reminderDue(reminderPending) && (
                   <div className="mt-3 rounded-lg border border-yellow-400/60 bg-yellow-500/10 px-3 py-2 text-left">
@@ -3525,6 +3545,27 @@ export default function App() {
                     </div>
                   </div>
                 )}
+                {okoInfo && (
+                  <div className="fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/85 p-5"
+                    onClick={() => setOkoInfo(false)}>
+                    <div className="w-full max-w-[300px] rounded-xl border border-slate-600 bg-slate-900 p-4 text-left shadow-2xl"
+                      onClick={e => e.stopPropagation()}>
+                      <div className="flex items-center gap-2">
+                        <img src="/images/oko-icon.png" alt="" className="h-5 w-5 shrink-0 rounded" />
+                        <span className="font-mono text-[11px] font-black uppercase tracking-widest text-slate-100">{t.okoName}</span>
+                        <button onClick={() => setOkoInfo(false)} aria-label={t.close}
+                          className="ml-auto -mr-1 flex h-7 w-7 items-center justify-center rounded-md text-slate-400 active:scale-95">
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <p className="mt-2 text-[12px] leading-snug text-slate-300">{t.okoInfoBody}</p>
+                      <a href="https://odesaplay.com.ua/oko/" target="_blank" rel="noopener noreferrer"
+                        className="mt-3 block text-right font-mono text-[10px] font-black uppercase tracking-widest text-sky-300 active:opacity-70">
+                        {t.okoOpen}
+                      </a>
+                    </div>
+                  </div>
+                )}
                 {setupOpen && splashItems.length > 0 && (
                   <div className="mt-4 flex gap-1.5 overflow-x-auto px-1 py-1 max-w-full" style={{ scrollbarWidth: 'none' }}>
                     {splashItems.map((item: any) => (
@@ -3569,20 +3610,26 @@ export default function App() {
                     )}
                   </div>
                   {alertSeen >= 2 && (
-                    <button onClick={toggleAlertPref} aria-pressed={alertPref}
-                      className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-1.5 py-1 transition-colors active:scale-95 ${
-                        alertPref ? 'border-red-500/45 bg-red-950/30' : 'border-slate-700 bg-slate-900/60'
-                      }`}>
-                      <img src="/images/oko-icon.png" alt="" className="h-5 w-5 shrink-0 rounded" />
-                      <span className="font-mono text-[8px] font-black uppercase tracking-widest text-slate-200">{t.okoName}</span>
-                      <span className={`flex h-4 w-7 shrink-0 items-center rounded-full px-0.5 transition-colors ${
-                        alertPref ? 'bg-emerald-500/80' : 'bg-slate-700'
-                      }`}>
-                        <span className={`h-3 w-3 rounded-full bg-white transition-transform ${
-                          alertPref ? 'translate-x-3' : 'translate-x-0'
-                        }`} />
-                      </span>
-                    </button>
+                    <span className="flex shrink-0 items-center gap-1">
+                      <button onClick={() => setOkoInfo(true)} aria-label={t.okoInfoTitle}
+                        className="flex h-5 w-5 items-center justify-center rounded-full border border-slate-600 bg-slate-900/70 font-mono text-[9px] font-black leading-none text-slate-300 active:scale-95">
+                        i
+                      </button>
+                      <button onClick={toggleAlertPref} aria-pressed={alertPref}
+                        className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-1.5 py-1 transition-colors active:scale-95 ${
+                          alertPref ? 'border-red-500/45 bg-red-950/30' : 'border-slate-700 bg-slate-900/60'
+                        }`}>
+                        <img src="/images/oko-icon.png" alt="" className="h-5 w-5 shrink-0 rounded" />
+                        <span className="font-mono text-[8px] font-black uppercase tracking-widest text-slate-200">{t.okoName}</span>
+                        <span className={`flex h-4 w-7 shrink-0 items-center rounded-full px-0.5 transition-colors ${
+                          alertPref ? 'bg-emerald-500/80' : 'bg-slate-700'
+                        }`}>
+                          <span className={`h-3 w-3 rounded-full bg-white transition-transform ${
+                            alertPref ? 'translate-x-3' : 'translate-x-0'
+                          }`} />
+                        </span>
+                      </button>
+                    </span>
                   )}
                 </div>
               </div>
