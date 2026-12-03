@@ -867,12 +867,11 @@ export default function App() {
     }
   };
   const [paused, setPaused] = useState(false);
-  // If the player has stopped tapping while the truck is being hit, the game
+  // If the player has stopped tapping while a threat is about to land, the game
   // stops itself and asks whether they are still there.
   const [autoPause, setAutoPause] = useState(false);
   const autoPauseRef = useRef(false);
   const lastTapRef = useRef(0);
-  const healthAtTapRef = useRef(100);
   // Hold the pause card and it steps aside: some people pause precisely to
   // look at the sky. Let go and it is a pause screen again, not a resume.
   const [peeking, setPeeking] = useState(false);
@@ -1046,7 +1045,6 @@ export default function App() {
     setAutoPause(false);
     autoPauseRef.current = false;
     lastTapRef.current = performance.now();
-    healthAtTapRef.current = game.current.health;
     resumeGame();
   };
   const restartAfterAuto = () => {
@@ -1768,7 +1766,6 @@ export default function App() {
     autoPauseRef.current = false;
     setAutoPause(false);
     lastTapRef.current = performance.now();
-    healthAtTapRef.current = 100;
     setGameState('playing');
     if (window.parent) window.parent.postMessage({ type: 'ODESAPLAY_GAME_STARTED' }, window.location.origin);
   };
@@ -1863,7 +1860,6 @@ export default function App() {
           if (gameStateRef.current !== 'playing' || pausedRef.current || airPausedRef.current || alertCardRef.current) return;
           if (g.health <= 0) return;
           lastTapRef.current = performance.now();
-          healthAtTapRef.current = g.health;
           const p = local(e);
           if (e.pointerType !== 'touch') mouseModeRef.current = true;
           // The pause strip is the bottom right quarter: wide enough to find in
@@ -3246,22 +3242,27 @@ export default function App() {
             if (game.current.wave !== lastWave) {
               lastWave = game.current.wave;
               eng.prebakeSky(lastWave);
-              // A new level is a fresh hand: the idle clock and the health the
-              // player last saw both restart with the wave. Without this the
-              // question fired the moment wave two began, because the last tap
-              // belonged to wave one.
+              // A new level is a fresh hand: the idle clock restarts with the
+              // wave. Without this the question fired the moment wave two
+              // began, because the last tap belonged to wave one.
               lastTapRef.current = performance.now();
-              healthAtTapRef.current = game.current.health;
             }
             const pausedNow = pausedRef.current || airPausedRef.current || alertCardRef.current;
-            // A hand that left the phone: no tap for a while while health is
-            // falling is not a run going well. Pause and ask. Never during the
-            // wave card: gameplay has not started yet.
+            // A hand that left the phone is only worth interrupting when it is
+            // about to cost something: a live threat about a second from the
+            // city line, with no tap for five seconds. The old test waited for
+            // health to fall, which asked the question after the hit instead of
+            // before it.
             if (!pausedNow && !autoPauseRef.current && gameStateRef.current === 'playing'
               && game.current.waveFlashTimer <= 0 && !breathOnRef.current) {
               const idle = performance.now() - lastTapRef.current;
               const g0 = game.current;
-              if (idle > 5000 && g0.health > 0 && g0.health < healthAtTapRef.current) {
+              const cityY = engineH - 60;
+              const aboutToHit = g0.enemies.some(e => {
+                if (SPOTTER_KINDS.has(e.kind) || e.vy <= 0 || e.y >= cityY) return false;
+                return (cityY - e.y) / e.vy <= 1.1;
+              });
+              if (idle > 5000 && g0.health > 0 && aboutToHit) {
                 autoPauseRef.current = true;
                 setAutoPause(true);
                 pauseGame();

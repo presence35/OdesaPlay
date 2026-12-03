@@ -1049,13 +1049,19 @@ export class Sky {
 
     const LANDMARKS = [opera, stairs, bridge, tower, dome, fortress];
     let sinceLandmark = 9;
+    // The Opera House is the one silhouette every Odesa skyline opens with;
+    // the other five take turns after it. Randomly drawing all six equally
+    // meant a player could finish a run without ever seeing the front door.
+    let operaPending = true;
 
     let cx = -10;
     while (cx < w + 10) {
-      if (sinceLandmark >= 3 && cx > 26 && rnd() < 0.55) {
+      if (sinceLandmark >= 3 && cx > 26 && (operaPending || rnd() < 0.55)) {
         const bw = Math.min(96, 58 + rnd() * 36);
         if (cx + bw < w - 8) {
-          LANDMARKS[Math.floor(rnd() * LANDMARKS.length)](cx, bw);
+          const pick = operaPending ? opera : LANDMARKS[Math.floor(rnd() * LANDMARKS.length)];
+          pick(cx, bw);
+          operaPending = false;
           cx += bw + 8 + rnd() * 16;
           sinceLandmark = 0;
           continue;
