@@ -20,9 +20,10 @@ declare const __APP_VERSION__: string;
 declare const __BUILD_ID__: string;
 const APP_VERSION = `v${__APP_VERSION__}`;
 
-// The footer strip is the pause control. A finger has to hold it, so the taps
-// of a firefight (which land on the health bar) never stop the game.
+// The footer's right quarter is the pause control. A finger has to hold it, so
+// the taps of a firefight (which land on the health bar) never stop the game.
 const FOOTER_PAUSE_H = 62;
+const FOOTER_PAUSE_X = 0.75;
 const FOOTER_HOLD_MS = 240;
 
 // Same-origin host keeps a short console trail; the iframe writes into it.
@@ -1835,10 +1836,11 @@ export default function App() {
           if (g.health <= 0) return;
           const p = local(e);
           if (e.pointerType !== 'touch') mouseModeRef.current = true;
-          // The footer strip is the pause control. A mouse click there is
-          // deliberate; a finger must hold, because in a firefight the bar is
-          // just another part of the sky being tapped.
-          if (p.y >= engineH - FOOTER_PAUSE_H) {
+          // The pause strip is the bottom right quarter: wide enough to find in
+          // a panic, and far enough from where the low drones are shot at. A
+          // mouse click there is deliberate; a finger must hold, because in a
+          // firefight the bar is just another part of the sky being tapped.
+          if (p.y >= engineH - FOOTER_PAUSE_H && p.x >= engineW * FOOTER_PAUSE_X) {
             if (e.pointerType !== 'touch') { pauseGame(); return; }
             footerPressRef.current = { id: e.pointerId, x: p.x, y: p.y };
             setFooterHold(true);
@@ -3655,18 +3657,16 @@ export default function App() {
           )}
           {gameState === 'playing' && !paused && (
             <div aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-[64px] z-50 flex items-end justify-end px-2">
-              <span className="flex w-[78px] flex-col items-end">
-                <span className={`font-black leading-none tracking-[0.3em] transition-colors duration-150 ${
-                  footerHold ? 'text-cyan-200' : 'text-slate-400/45'
-                } text-[13px]`}>
-                  II
-                </span>
-                <span className="mt-0.5 block h-[2px] w-full overflow-hidden rounded-full bg-slate-700/30">
-                  <span className={`block h-full rounded-full bg-cyan-300 ${
-                    footerHold ? 'w-full transition-[width] duration-[260ms] ease-linear' : 'w-0 transition-[width] duration-100'
-                  }`} />
-                </span>
+              className="pointer-events-none absolute bottom-1 right-2 z-50 flex w-[70px] flex-col items-end">
+              <span className={`font-black leading-none tracking-[0.2em] transition-colors duration-150 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${
+                footerHold ? 'text-cyan-200' : 'text-slate-400/55'
+              } text-[12px]`}>
+                II
+              </span>
+              <span className="mt-1 block h-[2px] w-full overflow-hidden rounded-full bg-slate-700/40">
+                <span className={`block h-full rounded-full bg-cyan-300 ${
+                  footerHold ? 'w-full transition-[width] duration-[260ms] ease-linear' : 'w-0 transition-[width] duration-100'
+                }`} />
               </span>
             </div>
           )}
