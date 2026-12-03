@@ -89,12 +89,21 @@ void main() {
   if (uBlackout < 0.5) {
     float t = clamp((uWave - 1.0) / 20.0, 0.0, 1.0);
     float c = cos(uBand.x), s = sin(uBand.x);
-    vec2 bp = vec2(p.x * c - p.y * s, p.x * s + p.y * c + uBand.y);
+    // Low-frequency warp: without it the band's edges are two straight lines,
+    // and at this brightness they read as a scratch across the sky.
+    float warp = (fbm(p * 1.7 + 4.7, uSeed + 5.0, 3) - 0.5) * 0.26;
+    vec2 bp = vec2(p.x * c - p.y * s, p.x * s + p.y * c + uBand.y + warp);
     float band = exp(-(bp.y * bp.y) / (2.0 * uBand.z * uBand.z));
     float dust = fbm(bp * 4.5 + 3.2, uSeed + 11.0, 4);
     float fine = fbm(bp * 10.0, uSeed + 37.0, 3);
-    vec3 bandCol = mix(vec3(0.24, 0.42, 0.82), vec3(0.58, 0.45, 0.80), fine);
-    col += bandCol * band * (0.04 + t * 0.14) * (0.45 + 0.9 * dust);
+    // A galaxy is warm at the core and cold at the rim. The old two-colour mix
+    // was blue on purple, which is why the whole thing read as grey.
+    vec3 edgeCol = vec3(0.38, 0.60, 0.98);
+    vec3 midCol = vec3(0.88, 0.58, 0.72);
+    vec3 coreCol = vec3(1.00, 0.80, 0.54);
+    vec3 bandCol = mix(edgeCol, midCol, smoothstep(0.10, 0.62, dust));
+    bandCol = mix(bandCol, coreCol, smoothstep(0.45, 0.95, fine) * 0.65);
+    col += bandCol * band * (0.05 + t * 0.16) * (0.45 + 0.9 * dust);
 
     vec4 gems = bandGems(bp, uSeed + 3.0);
     col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.15, 0.85, band));
@@ -792,14 +801,26 @@ export class Sky {
     const maxLimb = Math.min(w, h) * 0.3;
     for (const poly of CONSTELLATION_LINES) {
       // Two stars and one line is an asterism, not a figure: on screen it reads
-      // as a scratch. Three or more points is the smallest thing that looks
-      // deliberate.
-      if (poly.length < 3) continue;
+      // as a scratch. Three in a row (a belt) is worse - it reads as three
+      // random dots. Keep a closed loop, or four or more vertices.
+      const closed = poly.length > 3
+        && poly[0][0] === poly[poly.length - 1][0]
+        && poly[0][1] === poly[poly.length - 1][1];
+      if (poly.length < 4 && !closed) continue;
       const projected = poly.map(([ra, dec]) => projectSkyStereographic(ra, dec, lst, w, h));
       if (projected.some(p => !p)) continue;
       const pts = projected as { x: number; y: number }[];
       const inside = pts.every(p => p.x > w * 0.05 && p.x < w * 0.95 && p.y > h * 0.05 && p.y < h * 0.84);
       if (!inside) continue;
+      // A figure too small to recognise is a scratch too.
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      if (Math.hypot(maxX - minX, maxY - minY) < Math.min(w, h) * 0.14) continue;
       let tooLong = false;
       for (let i = 0; i < pts.length - 1; i++) {
         if (Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) > maxLimb) { tooLong = true; break; }
@@ -1091,6 +1112,7 @@ export class Sky {
     spawnPulses: SpawnPulseView[] | undefined,
     blasts: BlastView[],
     groundHits: GroundHitView[] = [],
+    wave = 1,
   ) {
     if (!this.normalTarget) return;
     const gl = this.gl;
@@ -1101,7 +1123,7 @@ export class Sky {
 
     const px = (portalPos?.x ?? w * 0.5) / Math.max(1, w);
     const py = (portalPos?.y ?? h * 0.4) / Math.max(1, h);
-    const portalRadius = (Math.min(w * 0.70, h * 0.42) * 0.115) / Math.max(1, h);
+    const portalRadius = (Math.min(w * 0.70, h * 0.42) * (0.10 + Math.min(1, Math.max(0, (wave - 1) / 20)) * 0.105)) / Math.max(1, h);
 
     const palettes: PortalPalette[] = ['cyan', 'amber', 'violet'];
     const pal = PORTAL_COLORS[palettes[Math.floor(this.eventSeed / 7) % 3]];

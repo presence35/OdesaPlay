@@ -1,4 +1,4 @@
-// Real satellites over Ukraine, from Celestrak's two-line elements.
+﻿// Real satellites over Ukraine, from Celestrak's two-line elements.
 //
 // The sky is Odesa's, so a satellite only earns a flyover when its sub-point is
 // inside the country. Every other minute the game is silent: a fake pass would
@@ -13,9 +13,6 @@ const STATIONS_URL = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=stations
 const STARLINK_URL = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=tle';
 const CACHE_MS = 24 * 60 * 60 * 1000;
 const RETRY_MS = 5 * 60 * 1000;
-// Celestrak rate-limits bursts, and a two-day-old TLE still lands within a few
-// tens of km - the country test shrugs that off. Stale beats a blank sky.
-const STALE_MS = 3 * CACHE_MS;
 
 const MU = 398600.4418; // km^3 / s^2
 const EARTH_R = 6378.137; // km
@@ -55,7 +52,6 @@ interface NamedOrb { name: string; orb: Orb }
 
 const J2000_SEC = Date.UTC(2000, 0, 1, 12) / 1000;
 const STAR_CACHE = 'odesaplay:starlink:v2';
-const STAR_CACHE_OLD = 'odesaplay:starlink:v1';
 
 let stations: NamedOrb[] | null = null;
 let stationsLoading: Promise<void> | null = null;
@@ -104,21 +100,13 @@ const packOrbs = (list: Orb[]) => list.map(o => o.join(',')).join(';');
 function readStarCache(maxAge = CACHE_MS): Orb[] | null {
   try {
     const raw = localStorage.getItem(STAR_CACHE);
-    if (raw) {
-      const parsed = JSON.parse(raw) as { at?: number; packed?: string };
-      if (!parsed.at || typeof parsed.packed !== 'string' || Date.now() - parsed.at > maxAge) return null;
-      const list = parsed.packed
-        .split(';')
-        .map(row => row.split(',').map(Number) as unknown as Orb);
-      return list.length ? list : null;
-    }
-    // One-time migration: the first cache held the TLEs themselves. Take them,
-    // re-pack, and the old megabyte is deleted by writeStarCache.
-    const legacy = readCache(STAR_CACHE_OLD, maxAge);
-    if (!legacy) return null;
-    const list = legacy.map(toOrb);
-    writeStarCache(list);
-    return list;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: number; packed?: string };
+    if (!parsed.at || typeof parsed.packed !== 'string' || Date.now() - parsed.at > maxAge) return null;
+    const list = parsed.packed
+      .split(';')
+      .map(row => row.split(',').map(Number) as unknown as Orb);
+    return list.length ? list : null;
   } catch {
     return null;
   }
@@ -127,8 +115,6 @@ function readStarCache(maxAge = CACHE_MS): Orb[] | null {
 function writeStarCache(list: Orb[]) {
   try {
     localStorage.setItem(STAR_CACHE, JSON.stringify({ at: Date.now(), packed: packOrbs(list) }));
-    // The previous cache held the TLEs themselves: a megabyte for a caption.
-    localStorage.removeItem(STAR_CACHE_OLD);
   } catch {
     // Private mode or a full quota: the pass is a garnish, not the game.
   }
@@ -157,7 +143,10 @@ export function ensureSatellites(): Promise<void> {
     stations = list.map(t => ({ name: shortName(t.name), orb: toOrb(t) }));
   })()
     .catch(() => {
-      const stale = readCache('odesaplay:tles:v1', STALE_MS);
+      // The cache is the fallback, not a nicety: a TLE a week old still puts a
+      // satellite inside the country box. The sky is only bare when there is
+      // nothing cached at all.
+      const stale = readCache('odesaplay:tles:v1', Infinity);
       if (stale) stations = stale.map(t => ({ name: shortName(t.name), orb: toOrb(t) }));
       else stationsFailedAt = Date.now();
     })
@@ -179,7 +168,7 @@ export function ensureStarlink(): Promise<void> {
     writeStarCache(starlink);
   })()
     .catch(() => {
-      const stale = readStarCache(STALE_MS);
+      const stale = readStarCache(Infinity);
       if (stale) starlink = stale;
       else starlinkFailedAt = Date.now();
     })
@@ -262,7 +251,7 @@ function subPoint(o: Orb, ms: number): { lat: number; lon: number } {
   };
 }
 
-/** "ISS (ZARYA)" → "ISS": the captions are eleven characters wide at most. */
+/** "ISS (ZARYA)" â†’ "ISS": the captions are eleven characters wide at most. */
 function shortName(name: string): string {
   return name.split('(')[0].trim().toUpperCase() || 'SAT';
 }
@@ -282,7 +271,7 @@ export function satelliteOverUkraine(now = Date.now()): SatPass | null {
  * How many Starlinks are above Ukraine right now. Thousands of them mean the
  * shell crosses several times a day, and in the first weeks after a launch they
  * fly as a train - which is the sight worth showing. Counted, not named: the
- * caption says "STARLINK ×6", so the names were never kept.
+ * caption says "STARLINK Ã—6", so the names were never kept.
  */
 export function starlinkCountOverUkraine(now = Date.now(), limit = 6): number {
   if (!starlink) return 0;
@@ -296,3 +285,4 @@ export function starlinkCountOverUkraine(now = Date.now(), limit = 6): number {
   }
   return n;
 }
+

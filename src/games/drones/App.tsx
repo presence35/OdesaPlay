@@ -10,12 +10,20 @@ import EndStats from './EndStats';
 import BreathBreak from './BreathBreak';
 import { setObserver } from './engine/bake/nebula';
 import { loadComfort, saveComfort } from './skill';
-import { armReminder, clearReminder, readReminder, reminderClock, reminderDue, scheduleReminder } from './reminder';
+import { armReminder, clearReminder, readReminder, reminderDue } from './reminder';
 import { cachedCity, cachedLocation, resolveCity } from './city';
 import { threatUrl } from './threatArt';
 
-// Shown unobtrusively on the intro so a shared build is identifiable.
-const APP_VERSION = 'v1.4.37';
+// Injected by vite.config: the version the player sees is package.json's, and
+// every build carries its own id so a stale tab can ask for the new one.
+declare const __APP_VERSION__: string;
+declare const __BUILD_ID__: string;
+const APP_VERSION = `v${__APP_VERSION__}`;
+
+// The footer strip is the pause control. A finger has to hold it, so the taps
+// of a firefight (which land on the health bar) never stop the game.
+const FOOTER_PAUSE_H = 62;
+const FOOTER_HOLD_MS = 240;
 
 // Same-origin host keeps a short console trail; the iframe writes into it.
 const logHost = (message: string) => {
@@ -78,6 +86,23 @@ const SatGlyph = ({ width = 36, tint = '#dbeafe' }: { width?: number; tint?: str
     </g>
   </svg>
 );
+
+// The sky is generated, not downloaded: the constellations are the real ones
+// for tonight over Odesa, the satellites are real passes, the stars are seeded
+// by the wave. The wait is short, but the line says what is being built.
+const SKY_LINES = {
+  en: ['reticulating the sky', 'finding your constellations', 'locating satellites over Ukraine', 'counting tonight’s stars'],
+  uk: ['перепрошиваю небо', 'шукаю твої сузір’я', 'ловлю супутники над Україною', 'рахую сьогоднішні зорі'],
+};
+const LoadingSky = ({ lang }: { lang: string }) => {
+  const lines = lang === 'uk' ? SKY_LINES.uk : SKY_LINES.en;
+  const [line, setLine] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setLine(v => (v + 1) % lines.length), 1300);
+    return () => clearInterval(id);
+  }, [lines.length]);
+  return <LoadingTrident text={`${lines[line]}…`} />;
+};
 
 type GameState = 'menu' | 'playing' | 'gameover' | 'win';
 interface ArcadeScore { i: string; s: number; w?: number }
@@ -715,6 +740,58 @@ export default function App() {
     };
   }, []);
 
+  // Ask the server whether a newer build is live. version.json is written by
+  // the build itself and is not cached by the service worker, so this is the
+  // one honest answer to "can I update".
+  // A newer build on the server. The tab asks version.json; a different build
+  // id than the one compiled in means the deploy happened while we sat here.
+  const [updateTo, setUpdateTo] = useState<string | null>(null);
+  const [updateTapped, setUpdateTapped] = useState(false);
+  const [versionRoll, setVersionRoll] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      try {
+        const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = await res.json() as { v?: string; id?: string };
+        if (!alive || !json?.id || json.id === __BUILD_ID__) return;
+        setUpdateTo(json.v ? `v${json.v}` : APP_VERSION);
+      } catch {}
+    };
+    const timer = setTimeout(check, 3500);
+    const poll = setInterval(check, 60000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  // Tapping NEW counts the patch number up to the new build, then reloads.
+  useEffect(() => {
+    if (!updateTapped || !updateTo) return;
+    const target = Number(updateTo.split('.').pop());
+    const from = Number(APP_VERSION.split('.').pop());
+    if (!Number.isFinite(target) || !Number.isFinite(from) || target <= from) {
+      const t = setTimeout(() => location.reload(), 320);
+      return () => clearTimeout(t);
+    }
+    let n = from;
+    const id = setInterval(() => {
+      n += 1;
+      setVersionRoll(n);
+      if (n >= target) {
+        clearInterval(id);
+        setTimeout(() => location.reload(), 450);
+      }
+    }, 110);
+    return () => clearInterval(id);
+  }, [updateTapped, updateTo]);
+
   const [isMuted, setIsMuted] = useState(false);
   const [sfxOn, setSfxOn] = useState(true);
   const [musicOn, setMusicOn] = useState(true);
@@ -736,10 +813,9 @@ export default function App() {
   // and difficulty. One card was carrying both and read as a cockpit.
   const [setupOpen, setSetupOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
-  // "Busy now?" — a local reminder instead of a nag. The due time is kept in
-  // localStorage so a closed tab still greets the player next time.
-  const [reminderPick, setReminderPick] = useState(false);
-  const [reminderNote, setReminderNote] = useState<{ kind: 'set' | 'blocked'; clock: string } | null>(null);
+  // "Busy now?" was for the first send to friends; the game belongs to whoever
+  // opens it now, so the reminder picker is gone. A reminder armed in an older
+  // visit still surfaces when it comes due.
   const [reminderPending, setReminderPending] = useState(() => readReminder());
   // The all-clear names the player's own city when the network says which.
   const [city, setCity] = useState(() => cachedCity());
@@ -849,26 +925,19 @@ export default function App() {
     strikeOverTimerRef.current = setTimeout(() => setStrikeOver(null), 2300);
   };
   const [pauseFading, setPauseFading] = useState(false);
-  const [pauseHidden, setPauseHidden] = useState(false);
-  const pauseHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const notePointerNearPause = (x: number, y: number, w: number, h: number) => {
-    // Firing near the corner hides the control; merely moving the pointer never
-    // does, or a mouse user could not reach it. Centre matches right-2/bottom-3
-    // and the 40px button.
-    const cx = w - 8 - 20;
-    const cy = h - 12 - 20;
-    if (Math.hypot(x - cx, y - cy) > 150) return;
-    setPauseHidden(true);
-    if (pauseHideTimerRef.current) clearTimeout(pauseHideTimerRef.current);
-    // Out of the way between shots, back almost immediately: 1.8s felt like
-    // the control had gone missing.
-    pauseHideTimerRef.current = setTimeout(() => setPauseHidden(false), 420);
-  };
+  // The footer is the pause control: the whole strip, not a corner. A touch
+  // there pauses only if it is held, so the taps of a firefight stay shots.
+  const [footerHold, setFooterHold] = useState(false);
+  const footerPressRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  const footerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [fullscreenToast, setFullscreenToast] = useState(false);
   const fullscreenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set when the end card has sat untouched: the CTA asks for the tap.
   const [idleCta, setIdleCta] = useState(false);
   const pausedRef = useRef(false);
+  // Set when a pause starts, so the release of the pausing tap is not read as
+  // "tap anywhere to resume".
+  const pauseGuardRef = useRef(0);
   const resumeAtRef = useRef(0);
   const resumeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The truck reuses the shooter's car engine sample when it drives in.
@@ -910,6 +979,9 @@ export default function App() {
     if (resumeFallbackRef.current) clearTimeout(resumeFallbackRef.current);
     resumeFallbackRef.current = null;
     resumeAtRef.current = 0;
+    // The gesture that paused is still landing. Without this the release of
+    // that same tap arrives on the fresh pause card and resumes instantly.
+    pauseGuardRef.current = performance.now() + 550;
     setPauseFading(false);
     pausedRef.current = true;
     setPaused(true);
@@ -919,9 +991,6 @@ export default function App() {
 
   // Resuming always takes a deliberate tap, space press or host resume call.
   const beginResume = () => {
-    // Coming back from pause, the control should be discoverable again.
-    if (pauseHideTimerRef.current) clearTimeout(pauseHideTimerRef.current);
-    setPauseHidden(false);
     resumeAtRef.current = performance.now() + 420;
     // The ticker normally clears this, but a frozen GPU loop must not trap the
     // player in a paused state where the pause button never comes back.
@@ -1340,8 +1409,8 @@ export default function App() {
     stars: Array.from({ length: 60 }, () => ({
       x: Math.random(), y: Math.random(), size: Math.random() * 1.5 + 0.5, alpha: Math.random() * 0.8 + 0.2
     })),
-    truckX: 0, truckTargetX: 0, truckSpin: 0, truckVX: 0, truckPitch: 0, truckPitchV: 0,
-    truckMoveAt: 0, pendingTruckX: 0, pendingTruckTarget: 0, waveKills: 0, waveTargets: 1,
+    truckX: 0, truckTargetX: 0, truckSpin: 0, truckVX: 0, truckPitch: 0, truckPitchV: 0, truckFace: 1 as 1 | -1,
+    truckMoveAt: 0, pendingTruckX: 0, pendingTruckTarget: 0, pendingTruckFace: 1 as 1 | -1, waveKills: 0, waveTargets: 1,
     slowMoRemaining: 0, migFlash: 0, bombDropDone: false,
     migAssists: 0,
     // A tapping burst opens a minute of relief that fades out on its own.
@@ -1480,14 +1549,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const pickReminder = async (minutes: number) => {
-    const res = await scheduleReminder(minutes, true);
-    const r = readReminder();
-    setReminderPick(false);
-    setReminderPending(r);
-    setReminderNote({ kind: res, clock: r ? reminderClock(r) : '' });
-  };
-
   useEffect(() => {
     game.current.muted = isMuted;
     game.current.currentLang = lang;
@@ -1553,13 +1614,16 @@ export default function App() {
   );
 
   // Each wave the truck picks a new parking spot. The entry side is always the
-  // far side, so it never creeps in for a token 1px.
+  // far side, so it never creeps in for a token 1px, and that side is also the
+  // direction the rig faces for the whole wave: it drives forward, never turns
+  // on the spot.
   const rollTruckSpot = () => {
     const parentW = containerRef.current?.clientWidth || 430;
     const range = Math.max(36, (parentW - TRUCK_BODY_W) / 2 - 12);
     const target = (Math.random() * 2 - 1) * range;
+    const face: 1 | -1 = target >= 0 ? 1 : -1;
     const start = target >= 0 ? -(parentW + 180) : parentW + 180;
-    return { x: start, target };
+    return { x: start, target, face };
   };
 
   const beginRun = () => {
@@ -1572,7 +1636,6 @@ export default function App() {
     // Playing cancels any reminder: the thing it was reminding about happened.
     clearReminder();
     setReminderPending(null);
-    setReminderNote(null);
     setStrikeOver(null);
     setFakeOut(false);
     setPowerWarn(0);
@@ -1646,8 +1709,8 @@ export default function App() {
       seenDisrupt: { blackout: false, starlink: false },
       pendingDisruptKind: null, pendingDisruptAt: 0,
       truckX: truckSpot.x, truckTargetX: truckSpot.target, truckSpin: 0,
-      truckVX: 0, truckPitch: 0, truckPitchV: 0,
-      truckMoveAt: 0, pendingTruckX: 0, pendingTruckTarget: 0,
+      truckVX: 0, truckPitch: 0, truckPitchV: 0, truckFace: truckSpot.face,
+      truckMoveAt: 0, pendingTruckX: 0, pendingTruckTarget: 0, pendingTruckFace: 1 as 1 | -1,
       waveKills: 0, waveTargets: manifest.length,
       slowMoRemaining: 0, migFlash: 0, bombDropDone: false,
       migAssists: 0,
@@ -1750,8 +1813,24 @@ export default function App() {
           if (gameStateRef.current !== 'playing' || pausedRef.current || airPausedRef.current || alertCardRef.current) return;
           if (g.health <= 0) return;
           const p = local(e);
-          notePointerNearPause(p.x, p.y, engineW, engineH);
           if (e.pointerType !== 'touch') mouseModeRef.current = true;
+          // The footer strip is the pause control. A mouse click there is
+          // deliberate; a finger must hold, because in a firefight the bar is
+          // just another part of the sky being tapped.
+          if (p.y >= engineH - FOOTER_PAUSE_H) {
+            if (e.pointerType !== 'touch') { pauseGame(); return; }
+            footerPressRef.current = { id: e.pointerId, x: p.x, y: p.y };
+            setFooterHold(true);
+            if (footerTimerRef.current) clearTimeout(footerTimerRef.current);
+            footerTimerRef.current = setTimeout(() => {
+              footerTimerRef.current = null;
+              const held = footerPressRef.current;
+              footerPressRef.current = null;
+              setFooterHold(false);
+              if (held && !pausedRef.current) pauseGame();
+            }, FOOTER_HOLD_MS);
+            return;
+          }
           if (e.pointerType === 'touch') {
             touchPointsRef.current.add(e.pointerId);
             pointerPointsRef.current.set(e.pointerId, p.y);
@@ -1766,6 +1845,20 @@ export default function App() {
           fireMissile(aim.x, aim.y);
         };
         const clear = (e: PointerEvent) => {
+          // Letting go of a footer press that never became a pause is a shot,
+          // exactly as if it had been fired on the way down.
+          const press = footerPressRef.current;
+          if (press && press.id === e.pointerId) {
+            footerPressRef.current = null;
+            if (footerTimerRef.current) { clearTimeout(footerTimerRef.current); footerTimerRef.current = null; }
+            setFooterHold(false);
+            const g = game.current;
+            if (gameStateRef.current === 'playing' && !pausedRef.current && g.health > 0) {
+              pointerRef.current.x = press.x;
+              pointerRef.current.y = press.y;
+              if (g.waveFlashTimer <= 69) fireMissile(press.x, press.y);
+            }
+          }
           touchPointsRef.current.delete(e.pointerId);
           pointerPointsRef.current.delete(e.pointerId);
         };
@@ -2101,6 +2194,7 @@ export default function App() {
           g.truckMoveAt = 0;
           g.truckX = g.pendingTruckX;
           g.truckTargetX = g.pendingTruckTarget;
+          g.truckFace = g.pendingTruckFace;
           playTruckEngine(truckEngineRef.current, g.muted);
         }
 
@@ -2419,6 +2513,7 @@ export default function App() {
                 g.truckMoveAt = breathEndsAt;
                 g.pendingTruckX = spot.x;
                 g.pendingTruckTarget = spot.target;
+                g.pendingTruckFace = spot.face;
                 if (breathDelayRef.current) clearTimeout(breathDelayRef.current);
                 if (breathTimerRef.current) clearTimeout(breathTimerRef.current);
                 // The card reads first, then the breath: two overlays at once
@@ -2434,6 +2529,7 @@ export default function App() {
               } else {
                 g.truckX = spot.x;
                 g.truckTargetX = spot.target;
+                g.truckFace = spot.face;
                 playTruckEngine(truckEngineRef.current, g.muted);
               }
               g.threatKind = fresh.length ? fresh[0] : null;
@@ -3004,7 +3100,7 @@ export default function App() {
             migBanner: g.migFlash > 250,
             migFlash: g.migFlash,
           },
-          truck: { x: g.truckX, spin: g.truckSpin, gunAngle: 0, visible: true, pitch: g.truckPitch },
+          truck: { x: g.truckX, spin: g.truckSpin, gunAngle: 0, visible: true, pitch: g.truckPitch, face: g.truckFace },
           groundHits: g.groundHits,
           enemies, missiles, particles, blasts, texts,
           aim: gameStateRef.current === 'playing' && !isPaused && pointerRef.current.active
@@ -3107,7 +3203,7 @@ export default function App() {
 
     return () => {
       isDestroyed = true;
-      if (pauseHideTimerRef.current) clearTimeout(pauseHideTimerRef.current);
+      if (footerTimerRef.current) clearTimeout(footerTimerRef.current);
       if (announceTimerRef.current) clearTimeout(announceTimerRef.current);
       if (strikeOverTimerRef.current) clearTimeout(strikeOverTimerRef.current);
       if (fakeOutTimerRef.current) clearTimeout(fakeOutTimerRef.current);
@@ -3182,8 +3278,12 @@ export default function App() {
                     run. Nobody minds a slow ramp if they were told about it. */}
                 {!setupOpen && (
                   <>
-                    <p className="mt-1 text-[11px] leading-snug text-slate-300">{t.pitch}</p>
-                    <p className="mt-1 font-mono text-[9px] font-bold uppercase tracking-widest text-slate-500">{t.runLength}</p>
+                    <p className="mt-1 text-[13px] leading-snug text-slate-300">{t.pitch}</p>
+                    <p className="mt-2 text-[13px] leading-snug text-slate-400">{t.briefStory}</p>
+                    <p className="mt-1.5 text-[12px] leading-snug text-slate-400">
+                      {t.briefBright} {t.briefSound}
+                    </p>
+                    <p className="mt-2 font-mono text-[9px] font-bold uppercase tracking-widest text-slate-500">{t.runLength}</p>
                   </>
                 )}
                 {reminderDue(reminderPending) && (
@@ -3380,40 +3480,6 @@ export default function App() {
                     </div>
                   </div>
                 )}
-                {/* Busy now? Set it aside instead of forcing the choice. The
-                    permission prompt only appears on this tap, never on load. */}
-                {!setupOpen && (
-                <div className="mt-2">
-                  {!reminderPick && !reminderNote && (
-                    <button onClick={() => setReminderPick(true)}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-900/60 py-1.5 font-mono text-[9px] font-bold uppercase tracking-widest text-slate-400 hover:border-slate-500 hover:text-slate-200 active:scale-[0.99]">
-                      {t.busyNow} · {t.remindMe}
-                    </button>
-                  )}
-                  {reminderPick && (
-                    <div className="rounded-lg border border-cyan-500/40 bg-cyan-950/30 p-2">
-                      <div className="mb-1.5 font-mono text-[9px] font-bold uppercase tracking-widest text-cyan-300">{t.remindMe}</div>
-                      <div className="flex gap-1.5">
-                        {[[10, '10 min'], [60, '1 h'], [240, '4 h']].map(([m, label]) => (
-                          <button key={m} onClick={() => void pickReminder(m as number)}
-                            className="flex-1 rounded-md border border-cyan-400/50 bg-slate-900 py-1.5 font-mono text-[10px] font-black uppercase tracking-wider text-cyan-200 active:scale-95">
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {reminderNote && (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-900/60 px-2 py-1.5">
-                      <span className="font-mono text-[9px] font-bold uppercase tracking-widest text-slate-400">
-                        {reminderNote.kind === 'blocked' ? t.reminderBlocked : `${t.reminderSet} ${reminderNote.clock}`}
-                      </span>
-                      <button onClick={() => { setReminderNote(null); setReminderPick(true); }}
-                        className="shrink-0 font-mono text-[9px] font-bold uppercase tracking-widest text-cyan-300">{t.remindMe}</button>
-                    </div>
-                  )}
-                </div>
-                )}
                 {setupOpen && (
                 <button onClick={() => setStatsOpen(true)}
                   className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-600 bg-slate-800/70 py-2 font-mono text-[10px] font-black uppercase tracking-widest text-cyan-300 transition-colors hover:border-cyan-400 hover:text-cyan-200 active:scale-[0.99]">
@@ -3480,7 +3546,22 @@ export default function App() {
                       <span className="font-mono text-[8px] font-bold uppercase tracking-widest text-slate-500">Made by</span>
                       <span className="brand-gradient brand-glow text-sm font-extrabold tracking-tight">Presaince</span>
                     </a>
-                    <span className="font-mono text-[8px] text-slate-500">{APP_VERSION}</span>
+                    {updateTo ? (
+                      <button onClick={() => setUpdateTapped(true)} aria-label="update available"
+                        className="flex items-center gap-1 rounded-md border border-cyan-400/60 bg-cyan-500/10 px-1.5 py-0.5 active:scale-95">
+                        <motion.span
+                          animate={{ opacity: [1, 0.35, 1] }}
+                          transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
+                          className="font-mono text-[8px] font-black uppercase tracking-widest text-cyan-300">
+                          new
+                        </motion.span>
+                        <span className="font-mono text-[10px] font-bold tabular-nums text-cyan-100">
+                          {versionRoll === null ? APP_VERSION : APP_VERSION.replace(/\d+$/, String(versionRoll))}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="font-mono text-[10px] font-bold tabular-nums text-slate-400">{APP_VERSION}</span>
+                    )}
                   </div>
                   {alertSeen >= 2 && (
                     <button onClick={toggleAlertPref} aria-pressed={alertPref}
@@ -3519,20 +3600,32 @@ export default function App() {
             </div>
           )}
           {gameState === 'playing' && !paused && (
-            <button aria-label="pause" onClick={e => { e.stopPropagation(); pauseGame(); }}
-              className={`absolute right-2 bottom-3 z-50 w-10 h-10 rounded-lg bg-slate-900/25 border border-cyan-500/20 text-cyan-200/35 font-black text-sm transition-all duration-200 active:scale-95 hover:bg-slate-900/45 hover:text-cyan-100/70 active:bg-slate-900/70 active:text-cyan-100 ${
-                pauseHidden ? 'pointer-events-none scale-90 opacity-0' : 'scale-100 opacity-100'
-              }`}>
-              II
-            </button>
+            <div aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-[64px] z-50 flex items-end justify-end px-2">
+              <span className="flex w-[78px] flex-col items-end">
+                <span className={`font-mono text-[9px] font-black uppercase tracking-[0.3em] transition-colors duration-150 ${
+                  footerHold ? 'text-cyan-200' : 'text-slate-400/40'
+                }`}>
+                  {t.pauseWord}
+                </span>
+                <span className="mt-0.5 block h-[2px] w-full overflow-hidden rounded-full bg-slate-700/30">
+                  <span className={`block h-full rounded-full bg-cyan-300 ${
+                    footerHold ? 'w-full transition-[width] duration-[260ms] ease-linear' : 'w-0 transition-[width] duration-100'
+                  }`} />
+                </span>
+              </span>
+            </div>
           )}
           {breathOn && gameState === 'playing' && (
-            <BreathBreak label={t.breathOut} guide={t.breathGuide} onDone={endBreath} />
+            <BreathBreak inhale={t.breathIn} exhale={t.breathOut} onDone={endBreath} />
           )}
           {paused && (
             <div
               onPointerDown={peekDown}
-              onPointerUp={e => { if (!peekUp()) resumeByTap(); else e.preventDefault(); }}
+              onPointerUp={e => {
+                if (performance.now() < pauseGuardRef.current) { e.preventDefault(); return; }
+                if (!peekUp()) resumeByTap(); else e.preventDefault();
+              }}
               onPointerCancel={() => { peekUp(); }}
               onContextMenu={e => e.preventDefault()}
               className={`absolute inset-0 z-[60] flex items-center justify-center pointer-events-auto cursor-pointer select-none touch-none transition-opacity duration-200 ${
@@ -3908,7 +4001,7 @@ export default function App() {
           the main thread, so the screen has to say so instead of going dark. */}
       {starting && (
         <div className="absolute inset-0 z-[110] bg-slate-950/95">
-          <LoadingTrident text={lang === 'uk' ? 'Готуємо небо…' : 'Raising the sky…'} />
+          <LoadingSky lang={lang} />
         </div>
       )}
       {recovering && slowRecovery && (

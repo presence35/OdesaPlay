@@ -1,12 +1,33 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import fs from 'fs';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+// The version the player sees comes from package.json, and each build stamps a
+// different id. version.json sits next to the bundle, so a tab that has been
+// open since the last deploy can ask whether a newer one is live.
+const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'));
+const BUILD_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss(), VitePWA({
+    define: {
+      __APP_VERSION__: JSON.stringify(String(pkg.version)),
+      __BUILD_ID__: JSON.stringify(BUILD_ID),
+    },
+    plugins: [react(), tailwindcss(), {
+      name: 'write-version',
+      closeBundle() {
+        try {
+          fs.writeFileSync(
+            path.resolve(__dirname, 'dist', 'version.json'),
+            JSON.stringify({ v: String(pkg.version), id: BUILD_ID }),
+          );
+        } catch {}
+      },
+    }, VitePWA({
       registerType: 'autoUpdate',
       strategies: 'injectManifest',
       srcDir: 'src',
@@ -31,7 +52,7 @@ export default defineConfig(() => {
         ],
       },
       injectManifest: {
-        globPatterns: ['**/*.{js,css,html,svg,png,mp3}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,mp3}', 'games/drones/audio/*.ogg'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
       },
     })],

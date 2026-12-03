@@ -87,7 +87,10 @@ export interface FrameView {
   dt: number;
   wave: number;
   hud: HudView;
-  truck: { x: number; spin: number; gunAngle: number; visible: boolean; pitch?: number };
+  // `face` is the direction the rig is pointed: +1 right, -1 left. The game
+  // sets it when the truck is told where to go, so the body never spins on the
+  // spot while a stop settles.
+  truck: { x: number; spin: number; gunAngle: number; visible: boolean; pitch?: number; face?: 1 | -1 };
   enemies: EnemyView[];
   missiles: MissileView[];
   particles: ParticleView[];

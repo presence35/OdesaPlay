@@ -91,6 +91,8 @@ export class Engine {
   private barLand = new Array(40).fill(0);
   /** How much gas each health cell holds, 0-1. The truck's exhaust feeds it. */
   private barFill = new Array(40).fill(0);
+  /** Gas velocity per cell, so a landing puff sloshes instead of snapping. */
+  private barVel = new Array(40).fill(0);
   private exhaustFlip = false;
   private truckEmitAcc = 0;
   private shocks: ShockwaveState[] = [];
@@ -343,6 +345,7 @@ export class Engine {
     this.puffs.length = 0;
     this.barLand.fill(0);
     this.barFill.fill(0);
+    this.barVel.fill(0);
   }
 
   sync(view: FrameView) {
@@ -413,7 +416,7 @@ export class Engine {
     this.sky.draw(
       w, h, this.dpr, view.now, view.blackout, this.post.isHdr,
       view.portalPos, view.spawnPulses, view.blasts,
-      view.groundHits ?? [],
+      view.groundHits ?? [], view.wave,
     );
 
     this.alpha.begin();
@@ -430,10 +433,10 @@ export class Engine {
       this.truckBounceVel += (-110 * this.truckBounce - 13 * this.truckBounceVel) * dtSec;
       this.truckBounce = Math.min(18, this.truckBounce + this.truckBounceVel * dtSec);
       if (this.truckBounce < 0) { this.truckBounce = 0; this.truckBounceVel *= -0.35; }
-      // Direction is sampled with hysteresis: at rest the truck keeps the side
-      // it last drove to instead of flickering as the finger settles.
-      if (this.truckVx > 60) this.truckFacing = 1;
-      else if (this.truckVx < -60) this.truckFacing = -1;
+      // The rig faces where the game sent it, not where velocity happens to
+      // point: a stop that settles a pixel backwards used to mirror the whole
+      // truck for a frame, which read as turning around on a dime.
+      if (view.truck.face) this.truckFacing = view.truck.face;
       this.lastTruckX = view.truck.x;
       this.lastTruckVx = this.truckVx;
       this.updatePuffs(view);
@@ -589,14 +592,48 @@ export class Engine {
         const block = Math.max(0, Math.min(blocks - 1, Math.floor((p.x / Math.max(1, this.w)) * blocks)));
         const row = p.tint === 0xffd60a ? 1 : 0;
         const slot = row * blocks + block;
-        this.barLand[slot] = view.now;
-        // The landing puff is gas joining that square: it tops the cell up.
-        this.barFill[slot] = Math.min(1, this.barFill[slot] + 0.35);
+        const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
+        // Only squares health allows take gas. The rest of the bar stays empty
+        // even though the pipe keeps smoking over it.
+        if (block < lit) {
+          this.barLand[slot] = view.now;
+          this.barFill[slot] = Math.min(1.04, this.barFill[slot] + p.size * 0.03);
+          this.barVel[slot] += 2.4;
+        }
         this.puffs.splice(i, 1);
       }
     }
     this.emitTruckExhaust(view, dtSec);
     this.emitJetPlumes(view, dtSec);
+    this.updateBarGas(view, dtSec);
+  }
+
+  /**
+   * Gas moves while it is in the bar: it spreads along a row toward emptier
+   * squares and drains out of any square health no longer allows. That is what
+   * fills the strip one square at a time from the pipe outward, instead of
+   * lighting all of it at once.
+   */
+  private updateBarGas(view: FrameView, dtSec: number) {
+    const blocks = 20;
+    const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
+    for (let row = 0; row < 2; row++) {
+      const base = row * blocks;
+      for (let i = lit; i < blocks; i++) {
+        const idx = base + i;
+        if (this.barFill[idx] > 0) this.barFill[idx] = Math.max(0, this.barFill[idx] - 1.6 * dtSec);
+      }
+      for (let i = 0; i < blocks - 1; i++) {
+        // Never push gas into a square health has taken away.
+        if (i + 1 >= lit) break;
+        const a = base + i;
+        const b = a + 1;
+        const d = (this.barFill[a] - this.barFill[b]) * Math.min(1, 3.2 * dtSec);
+        if (d === 0) continue;
+        this.barFill[a] -= d;
+        this.barFill[b] += d;
+      }
+    }
   }
 
   /** Diesel at the pipe: soot, not flame — grey from the first frame. */
@@ -604,11 +641,20 @@ export class Engine {
     const box = this.truckBox(view);
     if (!box) return;
     const speed = Math.abs(this.truckVx);
-    if (speed < 55) { this.truckEmitAcc = 0; return; }
-    const facing = this.truckFacing;
+    // The exhaust is the health display: the truck pours until every square
+    // health allows holds gas, then goes quiet. Driving only makes it denser.
+    const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * 20);
+    let deficit = 0;
+    for (let i = 0; i < lit; i++) {
+      deficit += Math.max(0, 0.94 - this.barFill[i]) + Math.max(0, 0.94 - this.barFill[20 + i]);
+    }
+    if (deficit < 0.4 && speed < 55) { this.truckEmitAcc = 0; return; }
     // Metered in time, not frames, so a 60 Hz and a 144 Hz screen lay down the
     // same trail instead of one three times as dense.
-    this.truckEmitAcc += dtSec * Math.min(1.6, speed / 180);
+    this.truckEmitAcc += dtSec * (deficit >= 0.4
+      ? Math.min(1.1, 0.5 + deficit * 0.02)
+      : Math.min(1.6, speed / 180));
+    const facing = this.truckFacing;
     while (this.truckEmitAcc > 0.016) {
       this.truckEmitAcc -= 0.016;
       const r = Math.random();
@@ -1009,46 +1055,55 @@ export class Engine {
     const lit = Math.round(Math.max(0, Math.min(1, hud.health / 100)) * blocks);
     const barY = h - 60;
     this.alpha.push({ tex: this.white, x: w / 2, y: barY + 30, w, h: 60, color: 0x0f172a, alpha: 0.45 });
-    // Each cell is an empty box until the truck's gas fills it. The gas is
-    // drawn as a soft blob inside the frame, breathing, flaring when a puff
-    // lands in it. Health sets how many boxes have gas; the exhaust is the gas.
+    // The bar is a row of empty boxes. Nothing in them is coloured until the
+    // truck's exhaust falls in: the gas is the only colour the bar has, and
+    // health decides how many boxes are allowed to hold any.
     const dtSec = Math.min(0.05, Math.max(0, view.dt) / 1000);
     for (let i = 0; i < blocks; i++) {
       const on = i < lit;
       const x = i * (bw + gap) + bw / 2;
       for (let row = 0; row < 2; row++) {
         const idx = row * blocks + i;
-        const target = on ? 1 : 0;
-        const cur = this.barFill[idx];
-        const rate = target > cur ? 0.9 : 2.4;
-        this.barFill[idx] = cur + Math.sign(target - cur)
-          * Math.min(Math.abs(target - cur), rate * dtSec);
-        const gas = this.barFill[idx];
-        const pulse = on ? Math.max(0, 1 - (view.now - this.barLand[idx]) / 450) : 0;
-        const breathe = 0.5 + 0.5 * Math.sin(view.now * 0.0021 + i * 0.6 + row * 1.7);
+        // The fill is gas that arrived, not a target being approached: only the
+        // pipe puts anything in these boxes. barVel just wobbles the surface.
+        const gas = Math.min(1, this.barFill[idx]);
+        this.barVel[idx] *= Math.pow(0.03, dtSec);
+        const pulse = Math.max(0, 1 - (view.now - this.barLand[idx]) / 420);
+        const breathe = 0.5 + 0.5 * Math.sin(view.now * 0.0023 + i * 0.7 + row * 1.9);
         const y = barY + (row === 0 ? 16 : 44);
-        const frame = row === 0 ? 0x0057b7 : 0xffdd00;
-        const gasCol = row === 0 ? 0x3b82f6 : 0xffe14d;
-        const edge = 0.18 + 0.22 * gas;
-        const b = 1.2;
-        // Empty: four hairline edges, nothing inside.
+        const frame = 0x94a3b8;
+        const gasCol = row === 0 ? 0x4f8ff0 : 0xffd94a;
+        const b = 1.1;
+        // Empty: four grey hairlines, barely there, and no hue at all.
+        const edge = gas > 0.02 ? 0.14 : 0.045;
         this.alpha.push({ tex: this.white, x, y: y - 12.4, w: bw, h: b, color: frame, alpha: edge });
         this.alpha.push({ tex: this.white, x, y: y + 12.4, w: bw, h: b, color: frame, alpha: edge });
         this.alpha.push({ tex: this.white, x: x - bw / 2 + b / 2, y, w: b, h: 26, color: frame, alpha: edge });
         this.alpha.push({ tex: this.white, x: x + bw / 2 - b / 2, y, w: b, h: 26, color: frame, alpha: edge });
-        // The exhaust is the fill: a soft body of gas that covers the square,
-        // swelling past its edges for a moment when a puff lands in it.
-        if (gas > 0.02) {
-          const swell = 0.96 + 0.04 * gas + 0.12 * pulse + 0.015 * breathe;
-          // A flat body edge to edge, then a soft core: the square reads as
-          // full of gas, not as a lamp in a box.
-          this.alpha.push({ tex: this.white, x, y, w: bw - 2.5, h: 23.5, color: gasCol, alpha: (0.30 + 0.24 * gas + 0.14 * pulse) * Math.min(1, gas * 1.8) });
+        // The gas itself: a level rising from the floor of the square, with a
+        // bright surface that wobbles where a puff just landed.
+        if (gas > 0.01) {
+          const wob = this.barVel[idx] * 0.6 + breathe * 0.3;
+          const hgt = 23.2 * gas;
+          const cy = y + 12.4 - hgt / 2 - wob * 0.3;
           this.alpha.push({
-            tex: this.glow, x, y,
-            w: (bw - 1.5) * swell, h: 24.5 * swell,
+            tex: this.white, x, y: cy,
+            w: bw - 2.4, h: hgt,
             color: gasCol,
-            alpha: (0.30 + 0.2 * gas + 0.2 * pulse) * Math.min(1, gas * 1.8),
-            hdr: this.post.isHdr ? 1.2 : 1,
+            alpha: (0.34 + 0.2 * gas + 0.18 * pulse) * Math.min(1, gas * 2.2),
+          });
+          this.alpha.push({
+            tex: this.glow, x, y: cy,
+            w: (bw - 1.5) * (0.99 + 0.02 * breathe), h: hgt + 3,
+            color: gasCol,
+            alpha: (0.16 + 0.16 * gas + 0.16 * pulse) * Math.min(1, gas * 2.2),
+            hdr: this.post.isHdr ? 1.15 : 1,
+          });
+          this.alpha.push({
+            tex: this.white, x, y: y + 12.4 - hgt - wob * 0.5,
+            w: bw - 2.4, h: 1.3,
+            color: row === 0 ? 0xcfe4ff : 0xfff3b8,
+            alpha: (0.35 + 0.35 * gas) * Math.min(1, gas * 2),
           });
         }
       }

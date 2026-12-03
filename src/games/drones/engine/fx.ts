@@ -316,12 +316,13 @@ export class Fx {
   }
 
   drawReticle(batch: SpriteBatch, x: number, y: number, _active: boolean) {
-    const s = 12;
-    batch.push({ tex: this.white, x: x - s / 2 - 3, y, w: s, h: 2, color: 0x67e8f9, alpha: 0.9 });
-    batch.push({ tex: this.white, x: x + s / 2 + 3, y, w: s, h: 2, color: 0x67e8f9, alpha: 0.9 });
-    batch.push({ tex: this.white, x, y: y - s / 2 - 3, w: 2, h: s, color: 0x67e8f9, alpha: 0.9 });
-    batch.push({ tex: this.white, x, y: y + s / 2 + 3, w: 2, h: s, color: 0x67e8f9, alpha: 0.9 });
-    batch.push({ tex: this.white, x, y, w: 2.5, h: 2.5, color: 0xffffff, alpha: 0.95 });
+    // 19px across: small enough to sit on a drone, big enough to find.
+    const s = 7;
+    batch.push({ tex: this.white, x: x - s / 2 - 2.5, y, w: s, h: 1.5, color: 0x67e8f9, alpha: 0.9 });
+    batch.push({ tex: this.white, x: x + s / 2 + 2.5, y, w: s, h: 1.5, color: 0x67e8f9, alpha: 0.9 });
+    batch.push({ tex: this.white, x, y: y - s / 2 - 2.5, w: 1.5, h: s, color: 0x67e8f9, alpha: 0.9 });
+    batch.push({ tex: this.white, x, y: y + s / 2 + 2.5, w: 1.5, h: s, color: 0x67e8f9, alpha: 0.9 });
+    batch.push({ tex: this.white, x, y, w: 1.6, h: 1.6, color: 0xffffff, alpha: 0.95 });
   }
 
   drawHelper(batch: SpriteBatch, x: number, y: number, now: number) {
