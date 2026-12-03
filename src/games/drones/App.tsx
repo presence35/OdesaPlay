@@ -883,6 +883,12 @@ export default function App() {
     }
   };
   const [paused, setPaused] = useState(false);
+  // If the player has stopped tapping while the truck is being hit, the game
+  // stops itself and asks whether they are still there.
+  const [autoPause, setAutoPause] = useState(false);
+  const autoPauseRef = useRef(false);
+  const lastTapRef = useRef(0);
+  const healthAtTapRef = useRef(100);
   // Hold the pause card and it steps aside: some people pause precisely to
   // look at the sky. Let go and it is a pause screen again, not a resume.
   const [peeking, setPeeking] = useState(false);
@@ -1046,6 +1052,20 @@ export default function App() {
   };
   // Touch devices have no Space key, so the overlay is always tappable.
   const resumeByTap = () => resumeGame();
+
+  // The auto-pause asks one question; these are its two answers.
+  const continueAfterAuto = () => {
+    setAutoPause(false);
+    autoPauseRef.current = false;
+    lastTapRef.current = performance.now();
+    healthAtTapRef.current = game.current.health;
+    resumeGame();
+  };
+  const restartAfterAuto = () => {
+    setAutoPause(false);
+    autoPauseRef.current = false;
+    startGame();
+  };
 
   // Quitting shows the end card so the run can be reviewed. This puts the same
   // run back where it was — no reset, no new game, no lost score.
@@ -1754,6 +1774,11 @@ export default function App() {
     setAlertOpen(false);
     endBreath();
     pausedRef.current = false;
+    // A fresh run is watching: the idle check starts from zero.
+    autoPauseRef.current = false;
+    setAutoPause(false);
+    lastTapRef.current = performance.now();
+    healthAtTapRef.current = 100;
     setGameState('playing');
     if (window.parent) window.parent.postMessage({ type: 'ODESAPLAY_GAME_STARTED' }, window.location.origin);
   };
@@ -1847,6 +1872,8 @@ export default function App() {
           if (e.pointerType !== 'touch' && ((e.button !== 0 && e.button !== 2) || !e.isPrimary)) return;
           if (gameStateRef.current !== 'playing' || pausedRef.current || airPausedRef.current || alertCardRef.current) return;
           if (g.health <= 0) return;
+          lastTapRef.current = performance.now();
+          healthAtTapRef.current = g.health;
           const p = local(e);
           if (e.pointerType !== 'touch') mouseModeRef.current = true;
           // The pause strip is the bottom right quarter: wide enough to find in
@@ -3177,6 +3204,17 @@ export default function App() {
               eng.prebakeSky(lastWave);
             }
             const pausedNow = pausedRef.current || airPausedRef.current || alertCardRef.current;
+            // A hand that left the phone: no tap for a while while health is
+            // falling is not a run going well. Pause and ask.
+            if (!pausedNow && !autoPauseRef.current && gameStateRef.current === 'playing') {
+              const idle = performance.now() - lastTapRef.current;
+              const g0 = game.current;
+              if (idle > 5000 && g0.health > 0 && g0.health < healthAtTapRef.current) {
+                autoPauseRef.current = true;
+                setAutoPause(true);
+                pauseGame();
+              }
+            }
             // While the card is held aside the sky is drawn every frame with a
             // stopped clock: the portal turns, the stars twinkle, nothing moves
             // in the game.
@@ -3665,7 +3703,7 @@ export default function App() {
             <BreathBreak inhale={t.breathIn} inhaleSub={t.breathInSub}
               exhale={t.breathOut} exhaleSub={t.breathOutSub} onDone={endBreath} />
           )}
-          {paused && (
+          {paused && !autoPause && (
             <div
               onPointerDown={peekDown}
               onPointerUp={e => {
@@ -3697,6 +3735,26 @@ export default function App() {
                 )}
                 <div className="mt-3 font-mono text-[9px] font-bold uppercase tracking-widest text-slate-500/80">
                   {t.peekHold}
+                </div>
+              </div>
+            </div>
+          )}
+          {paused && autoPause && (
+            <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950/88 p-6">
+              <div className="w-full max-w-[300px] rounded-2xl border border-amber-400/50 bg-slate-900 p-4 text-center shadow-2xl">
+                <div className="font-mono text-[11px] font-black uppercase tracking-widest text-amber-300">
+                  {t.autoPauseTitle}
+                </div>
+                <p className="mt-2 text-[12px] leading-snug text-slate-300">{t.autoPauseBody}</p>
+                <div className="mt-3 flex flex-col gap-2">
+                  <button onClick={continueAfterAuto}
+                    className="rounded-lg bg-[#0057b7] py-2 font-mono text-[11px] font-black uppercase tracking-widest text-white active:scale-95">
+                    {t.autoPauseContinue}
+                  </button>
+                  <button onClick={restartAfterAuto}
+                    className="rounded-lg border border-slate-600 py-2 font-mono text-[11px] font-black uppercase tracking-widest text-slate-300 active:scale-95">
+                    {t.autoPauseRestart}
+                  </button>
                 </div>
               </div>
             </div>

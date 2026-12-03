@@ -888,6 +888,9 @@ export class Engine {
     // one-sided sprites (body, driver, wheels, turret) flip with it, so the
     // cab, the driver and the gun all stay where the art put them.
     const flip = this.truckFacing < 0;
+    // A blackout is a city with the lights off: the rig goes to a fifth of its
+    // brightness, so the toast is the only thing still lit.
+    const dim = 1 - 0.79 * view.blackout;
     const rigX = (x: number) => left + (flip ? body.w - x : x) * TRUCK_SCALE;
     const mirrored = flip ? { u0: 1, u1: 0 } : {};
 
@@ -899,6 +902,7 @@ export class Engine {
         y: top + DRIVER_AT.y * TRUCK_SCALE + by + oy,
         w: DRIVER_SIZE.w * TRUCK_SCALE,
         h: DRIVER_SIZE.h * TRUCK_SCALE,
+        alpha: dim,
         ...mirrored,
       });
     }
@@ -909,6 +913,7 @@ export class Engine {
       y: top + th / 2 + by + oy,
       w: tw, h: th,
       rot: view.truck.pitch ?? 0,
+      alpha: dim,
       ...mirrored,
     });
 
@@ -924,6 +929,7 @@ export class Engine {
         w: wheel.w * TRUCK_SCALE,
         h: wheel.h * TRUCK_SCALE,
         rot: flip ? -view.truck.spin : view.truck.spin,
+        alpha: dim,
         ...mirrored,
       });
     });
@@ -951,6 +957,7 @@ export class Engine {
       w: gun.w * GUN_SCALE,
       h: gun.h * GUN_SCALE,
       rot: this.gunRot,
+      alpha: dim,
       ...mirrored,
     });
   }
@@ -1032,6 +1039,9 @@ export class Engine {
 
   private drawHud(view: FrameView, w: number, h: number) {
     const hud = view.hud;
+    // A blackout takes the interface with it: no score, no wave, no ammo, no
+    // health. The footer strip is the only thing left, and that is the point.
+    if (view.blackout > 0.55) return;
     this.alpha.push({ tex: this.white, x: 29.5, y: 22, w: 27, h: 6, color: 0xffffff });
     this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 6, color: 0x0039a6 });
     this.alpha.push({ tex: this.white, x: 29.5, y: 34, w: 27, h: 6, color: 0xd52b1e });
