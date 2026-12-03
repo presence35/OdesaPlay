@@ -955,6 +955,9 @@ export default function App() {
   const [footerHold, setFooterHold] = useState(false);
   // A finger held still anywhere on the sky also pauses, after a moment.
   const holdPauseRef = useRef<{ id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // The pointer that paused by holding is still down. Its release lands on the
+  // fresh pause card and must not count as the tap that resumes.
+  const holdPausedIdRef = useRef<number | null>(null);
   const [fullscreenToast, setFullscreenToast] = useState(false);
   const fullscreenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set when the end card has sat untouched: the CTA asks for the tap.
@@ -1016,6 +1019,7 @@ export default function App() {
 
   // Resuming always takes a deliberate tap, space press or host resume call.
   const beginResume = () => {
+    holdPausedIdRef.current = null;
     resumeAtRef.current = performance.now() + 420;
     // The ticker normally clears this, but a frozen GPU loop must not trap the
     // player in a paused state where the pause button never comes back.
@@ -1882,14 +1886,21 @@ export default function App() {
             const high = Array.from(touchPointsRef.current).every(id =>
               (pointerPointsRef.current.get(id) ?? 0) < engineH * 0.3);
             cheatRef.current.pointers(gameNow(), touchPointsRef.current.size, high);
-            // A still finger is a pause request after 450 ms; a tap is a shot
-            // and a drag is an aim, so neither of those is affected.
+          }
+          // A still pointer is a pause request after 450 ms; a tap is a shot
+          // and a drag is an aim, so neither of those is affected. The mouse
+          // gets the same rule: it only ever paused in the footer, which made
+          // the two inputs feel like two different games.
+          if (e.pointerType === 'touch' || e.button === 0) {
             if (holdPauseRef.current) clearTimeout(holdPauseRef.current.timer);
             holdPauseRef.current = {
               id: e.pointerId, x: p.x, y: p.y,
               timer: setTimeout(() => {
                 holdPauseRef.current = null;
-                if (!pausedRef.current) pauseGame();
+                if (!pausedRef.current) {
+                  holdPausedIdRef.current = e.pointerId;
+                  pauseGame();
+                }
               }, 450),
             };
           }
@@ -3772,10 +3783,16 @@ export default function App() {
             <div
               onPointerDown={peekDown}
               onPointerUp={e => {
+                // The release of the hold that paused is not a resume tap.
+                if (holdPausedIdRef.current !== null && e.pointerId === holdPausedIdRef.current) {
+                  holdPausedIdRef.current = null;
+                  e.preventDefault();
+                  return;
+                }
                 if (performance.now() < pauseGuardRef.current) { e.preventDefault(); return; }
                 if (!peekUp()) resumeByTap(); else e.preventDefault();
               }}
-              onPointerCancel={() => { peekUp(); }}
+              onPointerCancel={() => { holdPausedIdRef.current = null; peekUp(); }}
               onContextMenu={e => e.preventDefault()}
               className={`absolute inset-0 z-[60] flex items-center justify-center pointer-events-auto cursor-pointer select-none touch-none transition-opacity duration-200 ${
                 peeking ? 'bg-transparent opacity-0 backdrop-blur-0' : 'bg-black/60 backdrop-blur-sm'
