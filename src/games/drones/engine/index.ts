@@ -1058,46 +1058,11 @@ export class Engine {
     this.alpha.push({ tex: this.white, x: 29.5, y: 22, w: 27, h: 18, color: 0x334155, alpha: 0.15 });
     this.label(String(hud.score), 50, 26, 24, 0xffffff, 1, 'left');
 
-    const railW = Math.min(210, Math.max(130, w * 0.46));
-    const railX = (w - railW) / 2;
-    const hard = hud.mode === 'hard';
-    const onColor = hard ? 0xfb7185 : 0x86efac;
-    const prog = Math.max(0, Math.min(1, hud.waveKills / Math.max(1, hud.waveTargets)));
-    const waveText = `${this.config.waveLabel} ${hud.wave}`;
-    const waveCol = hard ? 0xf87171 : 0x86efac;
-    const a = this.text.get(waveText, 12, waveCol);
-    const b = this.text.get('/ 21', 9, 0x94a3b8);
-    const total = a.w + 3 + b.w;
-    this.alpha.push({ tex: a.tex, x: w / 2 - total / 2 + a.w / 2, y: 12, w: a.w, h: a.h, alpha: 1 });
-    this.alpha.push({ tex: b.tex, x: w / 2 - total / 2 + a.w + 3 + b.w / 2, y: 13, w: b.w, h: b.h, alpha: 1 });
-    const trackY = 27, trackH = 3;
-    this.alpha.push({ tex: this.white, x: railX + railW / 2, y: trackY, w: railW, h: trackH, color: 0x1e293b, alpha: 0.9 });
-    this.alpha.push({
-      tex: this.white,
-      x: railX + (railW * prog) / 2,
-      y: trackY,
-      w: Math.max(2, railW * prog),
-      h: trackH,
-      color: prog >= 1 ? 0x4ade80 : onColor,
-      alpha: 1,
-    });
-
-    const ammo = Math.floor(hud.ammo);
-    const ammoColor = ammo <= 5 ? 0xef4444 : 0xffdd00;
-    this.label(String(ammo), w - 16, 26, 24, ammoColor, 1, 'right');
-    const bullet = this.tex('bullet');
-    if (bullet) {
-      const s = 28 / bullet.h;
-      this.alpha.push({
-        tex: bullet.tex,
-        x: w - 16 - (String(ammo).length * 14) - 16,
-        y: 26,
-        w: bullet.w * s,
-        h: bullet.h * s,
-      });
-    }
-    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, w - 16, 48, 14, 0xef4444, 1, 'right');
-    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, w - 16, 48, 11, 0xfca5a5, 1, 'right');
+    // The wave number, the wave rail and the ammo count are gone: nobody reads
+    // that strip, and the wave announces itself on a card anyway. Only the two
+    // labels that matter - low ammo, out of ammo - still appear.
+    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, w - 16, 26, 14, 0xef4444, 1, 'right');
+    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, w - 16, 26, 11, 0xfca5a5, 1, 'right');
 
     this.drawWaveCard(view, w, h);
     if (hud.hint) {

@@ -964,6 +964,8 @@ export default function App() {
   const [pauseFading, setPauseFading] = useState(false);
   // The footer's right quarter is the pause control. It reacts on press.
   const [footerHold, setFooterHold] = useState(false);
+  // A finger held still anywhere on the sky also pauses, after a moment.
+  const holdPauseRef = useRef<{ id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const [fullscreenToast, setFullscreenToast] = useState(false);
   const fullscreenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set when the end card has sat untouched: the CTA asks for the tap.
@@ -1893,6 +1895,16 @@ export default function App() {
             const high = Array.from(touchPointsRef.current).every(id =>
               (pointerPointsRef.current.get(id) ?? 0) < engineH * 0.3);
             cheatRef.current.pointers(gameNow(), touchPointsRef.current.size, high);
+            // A still finger is a pause request after 450 ms; a tap is a shot
+            // and a drag is an aim, so neither of those is affected.
+            if (holdPauseRef.current) clearTimeout(holdPauseRef.current.timer);
+            holdPauseRef.current = {
+              id: e.pointerId, x: p.x, y: p.y,
+              timer: setTimeout(() => {
+                holdPauseRef.current = null;
+                if (!pausedRef.current) pauseGame();
+              }, 450),
+            };
           }
           pointerRef.current.x = p.x;
           pointerRef.current.y = p.y;
@@ -1902,12 +1914,23 @@ export default function App() {
         };
         const clear = (e: PointerEvent) => {
           setFooterHold(false);
+          if (holdPauseRef.current && holdPauseRef.current.id === e.pointerId) {
+            clearTimeout(holdPauseRef.current.timer);
+            holdPauseRef.current = null;
+          }
           touchPointsRef.current.delete(e.pointerId);
           pointerPointsRef.current.delete(e.pointerId);
         };
         const move = (e: PointerEvent) => {
           if (e.pointerType !== 'touch') mouseModeRef.current = true;
           const p = local(e);
+          // Dragging is aiming, not pausing: a finger that travels is no longer
+          // a hold.
+          if (holdPauseRef.current && holdPauseRef.current.id === e.pointerId
+            && Math.hypot(p.x - holdPauseRef.current.x, p.y - holdPauseRef.current.y) > 14) {
+            clearTimeout(holdPauseRef.current.timer);
+            holdPauseRef.current = null;
+          }
           pointerRef.current.x = p.x;
           pointerRef.current.y = p.y;
           pointerRef.current.active = true;
@@ -1953,6 +1976,7 @@ export default function App() {
           canvas.removeEventListener('contextmenu', context);
           canvas.removeEventListener('wheel', wheel);
           canvas.removeEventListener('mousedown', side);
+          if (holdPauseRef.current) { clearTimeout(holdPauseRef.current.timer); holdPauseRef.current = null; }
         };
       } catch (err) {
         logHost(`engine init failed: ${String(err)}`);
