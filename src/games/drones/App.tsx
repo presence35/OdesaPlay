@@ -13,6 +13,7 @@ import { loadComfort, saveComfort } from './skill';
 import { armReminder, clearReminder, readReminder, reminderDue } from './reminder';
 import { cachedCity, cachedLocation, resolveCity } from './city';
 import { threatUrl } from './threatArt';
+import PMark from './PMark';
 
 // Injected by vite.config: the version the player sees is package.json's, and
 // every build carries its own id so a stale tab can ask for the new one.
@@ -84,23 +85,6 @@ const SatGlyph = ({ width = 36, tint = '#dbeafe' }: { width?: number; tint?: str
       <ellipse cx="20" cy="19" rx="2.7" ry="1.35" fill={tint} fillOpacity="0.5" strokeOpacity="0.95" />
       <path d="M20 17.8v0.9" strokeOpacity="0.95" strokeWidth="0.8" />
     </g>
-  </svg>
-);
-
-// The Presaince mark, exactly the favicon's P on its dark tile. It stands at
-// the head of the instructions, because the P is the one speaking.
-const BrandP = ({ className = '' }: { className?: string }) => (
-  <svg viewBox="0 0 32 32" role="img" aria-label="Presaince" className={className}>
-    <defs>
-      <linearGradient id="brandP" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#f8fafc" />
-        <stop offset="52%" stopColor="#a5e4f5" />
-        <stop offset="100%" stopColor="#4cc2e8" />
-      </linearGradient>
-    </defs>
-    <rect width="32" height="32" rx="7" fill="#101014" />
-    <path d="M11.5 23.5V8.5h5.2a4.1 4.1 0 0 1 0 8.2h-5.2" fill="none"
-      stroke="url(#brandP)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -3398,7 +3382,9 @@ export default function App() {
                     run. Nobody minds a slow ramp if they were told about it. */}
                 {!setupOpen && (
                   <div className="mt-2 flex items-start gap-2.5 text-left">
-                    <BrandP className="mt-0.5 h-8 w-8 shrink-0" />
+                    {/* The P is the speaker: the brand's circular, breathing
+                        mark, not a square tile redrawn from memory. */}
+                    <PMark size={36} tilt className="mt-0.5 shrink-0" />
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <p className="text-[13px] font-semibold leading-snug text-slate-200">{t.briefHook}</p>
                       <p className="text-[12px] leading-snug text-slate-400">{t.briefWhat}</p>

@@ -1,0 +1,53 @@
+/* The Presaince P, the way the portfolio draws it: a 44px circle with an 18.5px
+   letter (letter = 42% of the disc), the dark tile behind it, an accent hairline
+   and a soft cyan glow. The size is a token so one screen can shrink the mark
+   without changing the mark. Rest is one slow breath every eight seconds. */
+.p-mark {
+  inline-size: var(--p-size, 44px);
+  block-size: var(--p-size, 44px);
+  font-size: calc(var(--p-size, 44px) * 0.42);
+  border-radius: 9999px;
+  border: 1px solid rgba(76, 194, 232, 0.4);
+  background: #101014;
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  line-height: 1;
+  perspective: 180px;
+  box-shadow: 0 0 18px -6px rgba(76, 194, 232, 0.9);
+  transition: transform 0.18s ease-out;
+  touch-action: none;
+  user-select: none;
+  will-change: transform;
+}
+
+@keyframes p-breathe {
+  0%,
+  72%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 16px -7px rgba(76, 194, 232, 0.9);
+  }
+  82% {
+    transform: scale(1.045);
+    box-shadow: 0 0 26px -4px rgba(76, 194, 232, 0.9);
+  }
+  91% {
+    transform: scale(1);
+    box-shadow: 0 0 16px -7px rgba(76, 194, 232, 0.9);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .p-mark {
+    animation: p-breathe 8s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p-mark {
+    transition: none;
+  }
+}
