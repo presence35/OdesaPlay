@@ -24,7 +24,6 @@ const APP_VERSION = `v${__APP_VERSION__}`;
 // the taps of a firefight (which land on the health bar) never stop the game.
 const FOOTER_PAUSE_H = 62;
 const FOOTER_PAUSE_X = 0.75;
-const FOOTER_HOLD_MS = 240;
 
 // Same-origin host keeps a short console trail; the iframe writes into it.
 const logHost = (message: string) => {
@@ -954,11 +953,8 @@ export default function App() {
     strikeOverTimerRef.current = setTimeout(() => setStrikeOver(null), 2300);
   };
   const [pauseFading, setPauseFading] = useState(false);
-  // The footer is the pause control: the whole strip, not a corner. A touch
-  // there pauses only if it is held, so the taps of a firefight stay shots.
+  // The footer's right quarter is the pause control. It reacts on press.
   const [footerHold, setFooterHold] = useState(false);
-  const footerPressRef = useRef<{ id: number; x: number; y: number } | null>(null);
-  const footerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [fullscreenToast, setFullscreenToast] = useState(false);
   const fullscreenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set when the end card has sat untouched: the CTA asks for the tap.
@@ -1851,21 +1847,12 @@ export default function App() {
           const p = local(e);
           if (e.pointerType !== 'touch') mouseModeRef.current = true;
           // The pause strip is the bottom right quarter: wide enough to find in
-          // a panic, and far enough from where the low drones are shot at. A
-          // mouse click there is deliberate; a finger must hold, because in a
-          // firefight the bar is just another part of the sky being tapped.
+          // a panic, far enough from where the low drones are shot at that a
+          // tap there is never a shot. It reacts on the way down - a pause that
+          // needs a hold is a pause that arrives too late.
           if (p.y >= engineH - FOOTER_PAUSE_H && p.x >= engineW * FOOTER_PAUSE_X) {
-            if (e.pointerType !== 'touch') { pauseGame(); return; }
-            footerPressRef.current = { id: e.pointerId, x: p.x, y: p.y };
             setFooterHold(true);
-            if (footerTimerRef.current) clearTimeout(footerTimerRef.current);
-            footerTimerRef.current = setTimeout(() => {
-              footerTimerRef.current = null;
-              const held = footerPressRef.current;
-              footerPressRef.current = null;
-              setFooterHold(false);
-              if (held && !pausedRef.current) pauseGame();
-            }, FOOTER_HOLD_MS);
+            pauseGame();
             return;
           }
           if (e.pointerType === 'touch') {
@@ -1882,20 +1869,7 @@ export default function App() {
           fireMissile(aim.x, aim.y);
         };
         const clear = (e: PointerEvent) => {
-          // Letting go of a footer press that never became a pause is a shot,
-          // exactly as if it had been fired on the way down.
-          const press = footerPressRef.current;
-          if (press && press.id === e.pointerId) {
-            footerPressRef.current = null;
-            if (footerTimerRef.current) { clearTimeout(footerTimerRef.current); footerTimerRef.current = null; }
-            setFooterHold(false);
-            const g = game.current;
-            if (gameStateRef.current === 'playing' && !pausedRef.current && g.health > 0) {
-              pointerRef.current.x = press.x;
-              pointerRef.current.y = press.y;
-              if (g.waveFlashTimer <= 69) fireMissile(press.x, press.y);
-            }
-          }
+          setFooterHold(false);
           touchPointsRef.current.delete(e.pointerId);
           pointerPointsRef.current.delete(e.pointerId);
         };
@@ -3245,7 +3219,6 @@ export default function App() {
 
     return () => {
       isDestroyed = true;
-      if (footerTimerRef.current) clearTimeout(footerTimerRef.current);
       if (announceTimerRef.current) clearTimeout(announceTimerRef.current);
       if (strikeOverTimerRef.current) clearTimeout(strikeOverTimerRef.current);
       if (fakeOutTimerRef.current) clearTimeout(fakeOutTimerRef.current);
@@ -3672,15 +3645,10 @@ export default function App() {
           {gameState === 'playing' && !paused && (
             <div aria-hidden="true"
               className="pointer-events-none absolute bottom-1 right-2 z-50 flex w-[70px] flex-col items-end">
-              <span className={`font-black leading-none tracking-[0.2em] transition-colors duration-150 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${
+              <span className={`font-black leading-none tracking-[0.2em] transition-colors duration-75 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${
                 footerHold ? 'text-cyan-200' : 'text-slate-400/55'
               } text-[12px]`}>
                 II
-              </span>
-              <span className="mt-1 block h-[2px] w-full overflow-hidden rounded-full bg-slate-700/40">
-                <span className={`block h-full rounded-full bg-cyan-300 ${
-                  footerHold ? 'w-full transition-[width] duration-[260ms] ease-linear' : 'w-0 transition-[width] duration-100'
-                }`} />
               </span>
             </div>
           )}
