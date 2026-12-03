@@ -18,14 +18,16 @@ export default defineConfig(() => {
       __BUILD_ID__: JSON.stringify(BUILD_ID),
     },
     plugins: [react(), tailwindcss(), {
-      name: 'write-version',
-      closeBundle() {
-        try {
-          fs.writeFileSync(
-            path.resolve(__dirname, 'dist', 'version.json'),
-            JSON.stringify({ v: String(pkg.version), id: BUILD_ID }),
-          );
-        } catch {}
+      name: 'stamp-version',
+      // The version and the build id go into the HTML head. A tab that has
+      // been open since the last deploy re-reads that page and learns both,
+      // without a separate file for the CDN to cache behind our back.
+      transformIndexHtml(html: string) {
+        return html.replace(
+          '</head>',
+          `<meta name="app-version" content="${pkg.version}">\n`
+          + `    <meta name="app-build" content="${BUILD_ID}">\n  </head>`,
+        );
       },
     }, VitePWA({
       registerType: 'autoUpdate',

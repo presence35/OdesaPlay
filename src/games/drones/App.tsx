@@ -740,11 +740,9 @@ export default function App() {
     };
   }, []);
 
-  // Ask the server whether a newer build is live. version.json is written by
-  // the build itself and is not cached by the service worker, so this is the
-  // one honest answer to "can I update".
-  // A newer build on the server. The tab asks version.json; a different build
-  // id than the one compiled in means the deploy happened while we sat here.
+  // A newer build on the server. The page's own HTML carries the version and
+  // the build id; a cache-busting query makes the CDN answer with what is
+  // deployed now rather than what it cached an hour ago.
   const [updateTo, setUpdateTo] = useState<string | null>(null);
   const [updateTapped, setUpdateTapped] = useState(false);
   const [versionRoll, setVersionRoll] = useState<number | null>(null);
@@ -752,15 +750,17 @@ export default function App() {
     let alive = true;
     const check = async () => {
       try {
-        const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+        const res = await fetch(`${location.pathname}?_=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
-        const json = await res.json() as { v?: string; id?: string };
-        if (!alive || !json?.id || json.id === __BUILD_ID__) return;
-        setUpdateTo(json.v ? `v${json.v}` : APP_VERSION);
+        const html = await res.text();
+        const build = /name="app-build" content="([^"]+)"/.exec(html)?.[1];
+        if (!alive || !build || build === __BUILD_ID__) return;
+        const version = /name="app-version" content="([^"]+)"/.exec(html)?.[1];
+        setUpdateTo(version ? `v${version}` : APP_VERSION);
       } catch {}
     };
-    const timer = setTimeout(check, 3500);
-    const poll = setInterval(check, 60000);
+    const timer = setTimeout(check, 5000);
+    const poll = setInterval(check, 180000);
     const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {

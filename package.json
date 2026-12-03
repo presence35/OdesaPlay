@@ -1,7 +1,7 @@
 {
   "name": "OdesaPlay",
   "private": true,
-  "version": "1.4.38",
+  "version": "1.4.40",
   "engines": {
     "node": ">=21.7.3"
   },
@@ -9,7 +9,7 @@
     "dev": "concurrently -n vite,server \"vite\" \"node server.js\"",
     "dev:server": "vite build && node server.js",
     "dev:vite": "vite",
-    "build": "node -e \"require('fs').existsSync('node_modules/vite')?require('child_process').execSync('vite build',{cwd:process.cwd(),stdio:'inherit'}):console.log('Vite not found — using pre-built dist')\"",
+    "build": "node -e \"require('fs').existsSync('node_modules/vite')?require('child_process').execSync('vite build',{cwd:process.cwd(),stdio:'inherit'}):console.log('Vite not found â€” using pre-built dist')\"",
     "preview": "vite preview",
     "reset": "node -e \"require('fs').rmSync('node_modules',{recursive:true,force:true})\"",
     "clean": "rm -rf dist",
@@ -54,3 +54,4 @@
     "vite-plugin-pwa": "^1.3.0"
   }
 }
+
