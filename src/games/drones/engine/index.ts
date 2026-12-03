@@ -353,6 +353,11 @@ export class Engine {
     const gl = this.gl;
     if (this.container.clientWidth !== this.w || this.container.clientHeight !== this.h) this.resize();
     if (this.canvas.width !== Math.round(this.w * this.dpr)) this.resize();
+    // The frame baseline: one place sets the viewport and scissor for everything
+    // that follows. A bake or a post pass can leave any state it likes; nothing
+    // else has to know about it.
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.disable(gl.SCISSOR_TEST);
 
     const paused = !!view.paused;
     // The portal shader is the heaviest pass in the game and only runs during a

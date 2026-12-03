@@ -698,6 +698,9 @@ export class Sky {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // Hand the viewport back at full size: the bake is an errand in the middle
+    // of a frame, not a change of canvas.
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.enable(gl.BLEND);
     return target;
   }
@@ -1116,6 +1119,11 @@ export class Sky {
   ) {
     if (!this.normalTarget) return;
     const gl = this.gl;
+    // A fullscreen pass owns the viewport. The wave bake leaves it at the
+    // texture's size, and drawing the sky into that rect is exactly the hard
+    // edge that used to appear after every wave change.
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.disable(gl.SCISSOR_TEST);
     const aspect = w / Math.max(1, h);
     const eventAlpha = this.fade * this.fade * (3 - 2 * this.fade);
     const portalFade = this.event === 'starlink' ? eventAlpha : 0;
