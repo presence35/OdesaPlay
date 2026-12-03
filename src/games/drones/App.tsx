@@ -2686,13 +2686,16 @@ export default function App() {
               // threat only arrives as it finishes fading.
               const cardMs = fresh.length ? 3200 : 1600;
               g.nextSpawn = timeMs + cardMs;
-              // A breath is for a player who is actually drowning, not for
-              // every wave that cost a hit: 40 damage, under 60 health, and at
-              // least four waves since the last one. Otherwise it interrupted a
-              // run that was never in trouble.
+              // A breath belongs to the end of a level that actually bit. The
+              // old test also demanded health under 60, so a brutal wave that
+              // happened to leave you at 64 got no breath and a mild one at 58
+              // did — the one thing the player felt was randomness. Now the
+              // wave's own damage decides, scaled by how late it is, and a
+              // three-wave cooldown keeps it rare.
               const hurt = g.damageTaken - g.damageAtWaveStart;
               g.damageAtWaveStart = g.damageTaken;
-              const wantsBreath = hurt >= 40 && g.health <= 60 && g.wave - g.lastBreathWave >= 4;
+              const breathLine = 30 + g.wave * 1.5;
+              const wantsBreath = hurt >= breathLine && g.wave - g.lastBreathWave >= 3;
               if (wantsBreath) {
                 g.lastBreathWave = g.wave;
                 const breathEndsAt = timeMs + cardMs + 4200;
