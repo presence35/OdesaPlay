@@ -36,6 +36,13 @@ export default function BreathBreak({ inhale, inhaleSub, exhale, exhaleSub, onDo
       // killed the one moment of calm in the run.
       className="absolute inset-0 z-[72] flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-sm"
     >
+      <div className="font-mono text-2xl font-black uppercase tracking-[0.22em]" style={{ color: emerald }}>
+        {out ? exhale : inhale}
+      </div>
+      <div className="mb-8 mt-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-400">
+        {out ? exhaleSub : inhaleSub}
+      </div>
+
       <div className="relative flex h-[210px] w-[210px] items-center justify-center">
         <div
           className="absolute h-[200px] w-[200px] rounded-full border"
@@ -66,13 +73,6 @@ export default function BreathBreak({ inhale, inhaleSub, exhale, exhaleSub, onDo
             boxShadow: '0 0 60px rgba(52,211,153,0.35)',
           }}
         />
-      </div>
-
-      <div className="mt-8 font-mono text-2xl font-black uppercase tracking-[0.22em]" style={{ color: emerald }}>
-        {out ? exhale : inhale}
-      </div>
-      <div className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-400">
-        {out ? exhaleSub : inhaleSub}
       </div>
     </div>
   );
