@@ -2305,10 +2305,15 @@ export default function App() {
               throttled ? 3 : pressing ? 5 : 4,
               (surge && g.wave > 1 ? (zone >= 2.6 ? 4 : 3) : 1) * (pressing ? 2 : 1) * (throttled ? 1.5 : 1),
             );
+            // A swarm card promises four at once, so its four are one spawn,
+            // not four turns of the queue.
+            let swarmRun = 0;
+            for (let s = g.manifestIndex; s < g.manifest.length && g.manifest[s].kind === 'swarm'; s++) swarmRun++;
+            const group = Math.max(groupSize, Math.min(4, swarmRun));
             const waveRamp = 1 + (g.wave - 1) * 0.06;
             const anchorX = Math.random() * (w - 120) + 60;
 
-            for (let k = 0; k < groupSize && g.manifestIndex < g.manifest.length; k++) {
+            for (let k = 0; k < group && g.manifestIndex < g.manifest.length; k++) {
               const spec = g.manifest[g.manifestIndex++];
               const width = 30 * spec.scale; const height = 30 * spec.scale;
               // Pressure and music used to stack into a near-stall on some
@@ -2330,7 +2335,7 @@ export default function App() {
 
               if (surge && spec.kind !== 'aviation' && spec.kind !== 'diver') {
                 // Perfect formation: even spacing, no sideways drift, one phase.
-                x = clamp(anchorX + (k - (groupSize - 1) / 2) * (width + 4), width / 2, w - width / 2);
+                x = clamp(anchorX + (k - (group - 1) / 2) * (width + 4), width / 2, w - width / 2);
                 vx = 0;
               } else if (spec.kind === 'weaver' || spec.kind === 'fpv') {
                 x = width + Math.random() * Math.max(1, w - width * 2);
@@ -3603,10 +3608,10 @@ export default function App() {
             <div aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 bottom-[64px] z-50 flex items-end justify-end px-2">
               <span className="flex w-[78px] flex-col items-end">
-                <span className={`font-mono text-[9px] font-black uppercase tracking-[0.3em] transition-colors duration-150 ${
-                  footerHold ? 'text-cyan-200' : 'text-slate-400/40'
-                }`}>
-                  {t.pauseWord}
+                <span className={`font-black leading-none tracking-[0.3em] transition-colors duration-150 ${
+                  footerHold ? 'text-cyan-200' : 'text-slate-400/45'
+                } text-[13px]`}>
+                  II
                 </span>
                 <span className="mt-0.5 block h-[2px] w-full overflow-hidden rounded-full bg-slate-700/30">
                   <span className={`block h-full rounded-full bg-cyan-300 ${

@@ -205,7 +205,7 @@ export default function EndStats({
     { label: t.statTime, value: `${Math.floor(stats.seconds / 60)}:${String(stats.seconds % 60).padStart(2, '0')}`, sub: '' },
     { label: t.statLeaks, value: String(stats.leaks), sub: '' },
   ];
-  const kinds = Object.keys(scopeKinds).filter(k => scopeKinds[k]?.seen);
+  const kinds = Object.keys(scopeKinds).filter(k => scopeKinds[k]?.seen && k in labels);
   const since = runs.length ? fmtDate(runs[0].at) : '';
   const lastEight = scope.slice(-8).reverse();
 

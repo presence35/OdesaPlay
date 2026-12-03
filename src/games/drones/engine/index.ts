@@ -586,21 +586,24 @@ export class Engine {
       p.x += p.vx * dtSec;
       p.y += p.vy * dtSec;
       p.rot += p.spin * dtSec;
-      // The truck's own smoke is the health bar: when it reaches the strip it
-      // stops being a puff and lights the cell it fell into.
-      if (p.tint !== undefined && p.y >= barTop) {
-        const block = Math.max(0, Math.min(blocks - 1, Math.floor((p.x / Math.max(1, this.w)) * blocks)));
-        const row = p.tint === 0xffd60a ? 1 : 0;
-        const slot = row * blocks + block;
-        const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
-        // Only squares health allows take gas. The rest of the bar stays empty
-        // even though the pipe keeps smoking over it.
-        if (block < lit) {
-          this.barLand[slot] = view.now;
-          this.barFill[slot] = Math.min(1.04, this.barFill[slot] + p.size * 0.03);
-          this.barVel[slot] += 2.4;
+      // The truck's own smoke is the health bar: when it reaches its row it
+      // stops being a puff and becomes gas in that square.
+      if (p.tint !== undefined) {
+        const row = p.tint === 0xfde047 ? 1 : 0;
+        const rowTop = this.h - 60 + (row === 0 ? 16 : 44) - 12;
+        if (p.y >= rowTop) {
+          const block = Math.max(0, Math.min(blocks - 1, Math.floor((p.x / Math.max(1, this.w)) * blocks)));
+          const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
+          // Gas always lands somewhere health allows: past the edge of the bar
+          // it feeds the nearest square that can still hold any.
+          if (lit > 0) {
+            const slot = row * blocks + Math.min(block, lit - 1);
+            this.barLand[slot] = view.now;
+            this.barFill[slot] = Math.min(1.04, this.barFill[slot] + p.size * 0.03);
+            this.barVel[slot] += 2.4;
+          }
+          this.puffs.splice(i, 1);
         }
-        this.puffs.splice(i, 1);
       }
     }
     this.emitTruckExhaust(view, dtSec);
@@ -640,6 +643,9 @@ export class Engine {
   private emitTruckExhaust(view: FrameView, dtSec: number) {
     const box = this.truckBox(view);
     if (!box) return;
+    // A pipe that is off screen cannot drop gas into the bar: without this the
+    // strip used to fill from the edge before the truck had even driven in.
+    if (box.left + box.tw < 10 || box.left > this.w - 10) return;
     const speed = Math.abs(this.truckVx);
     // The exhaust is the health display: the truck pours until every square
     // health allows holds gas, then goes quiet. Driving only makes it denser.
@@ -658,25 +664,28 @@ export class Engine {
     while (this.truckEmitAcc > 0.016) {
       this.truckEmitAcc -= 0.016;
       const r = Math.random();
-      const life = 0.45 + r * 0.35;
+      const life = 0.55 + r * 0.35;
       // Strictly alternating blue and yellow: a random mix clumps into an
       // orange streak.
       this.exhaustFlip = !this.exhaustFlip;
       this.pushPuff({
-        x: box.left + (facing > 0 ? 3 : box.tw - 3),
-        y: box.top + box.th * 0.72 - this.truckBounce,
-        vx: -facing * (14 + r * 26),
-        vy: 30 + r * 30,
+        x: box.left + (facing > 0 ? 6 : box.tw - 6),
+        // Out of the pipe and up a little: the gas needs a real fall to read as
+        // falling into the bar rather than appearing on it.
+        y: box.top + box.th * 0.58 - this.truckBounce,
+        vx: -facing * (55 + r * 95),
+        vy: -20 + r * 30,
         life, max: life,
-        size: 5 + r * 6,
+        size: 6 + r * 6,
         grow: 1.7,
         rot: Math.random() * Math.PI * 2,
         spin: (Math.random() - 0.5) * 2.4,
         drag: 0.94,
-        lift: 120,
-        soot: 0.5 + r * 0.35,
-        heat: 0.18,
-        tint: this.exhaustFlip ? 0xffd60a : 0x2f7fe0,
+        // Heavy enough to fall the height of the truck and land in the bar.
+        lift: 640,
+        soot: 0.2,
+        heat: 0,
+        tint: this.exhaustFlip ? 0xfde047 : 0x3b82f6,
         stretch: 1.0 + Math.min(0.25, speed / 900),
       });
     }
@@ -738,20 +747,39 @@ export class Engine {
   }
 
   private pushPuffSmoke(ox: number, oy: number) {
+    const hdr = this.post.isHdr;
     for (const p of this.puffs) {
       const age = 1 - Math.max(0, p.life) / p.max;
       const a = Math.max(0, p.life) / p.max;
+      const size = p.size * (1 + age * (p.grow - 1));
+      // The bar's gas is not smoke: it is lit colour falling. The smoke atlas
+      // is a dark cloud, so tinting it just made a brown smudge.
+      if (p.tint !== undefined) {
+        this.alpha.push({
+          tex: this.white,
+          x: p.x + ox, y: p.y + oy,
+          w: size * 0.5, h: size * 0.5,
+          color: p.tint,
+          alpha: a * 0.85,
+        });
+        this.add.push({
+          tex: this.glow,
+          x: p.x + ox, y: p.y + oy,
+          w: size * 1.7, h: size * 1.7,
+          color: p.tint,
+          alpha: a * 0.5,
+          hdr: hdr ? 1.6 : 1,
+        });
+        continue;
+      }
       const frame = Math.min(3, Math.floor(age * 4));
       const col = frame % 4;
       const row = Math.floor(frame / 4);
-      const size = p.size * (1 + age * (p.grow - 1));
       // Hot at birth, soot by the end: the plume leaves a grey line once the
       // white core has burnt out.
       const cold = lerpHex(0x9aa3ad, 0x2f343a, p.soot);
-      const color = p.tint !== undefined
-        ? lerpHex(p.tint, cold, age * 0.55)
-        : p.heat > 0.02 ? lerpHex(0xffd9a2, cold, Math.min(1, age * 3.2)) : cold;
-      const alpha = a * (0.16 + 0.5 * p.soot) * (p.heat > 0.02 || p.tint !== undefined ? 1 : 0.7);
+      const color = p.heat > 0.02 ? lerpHex(0xffd9a2, cold, Math.min(1, age * 3.2)) : cold;
+      const alpha = a * (0.16 + 0.5 * p.soot) * (p.heat > 0.02 ? 1 : 0.7);
       if (alpha <= 0.004) continue;
       this.alpha.push({
         tex: this.smokeAtlas,
