@@ -927,6 +927,8 @@ export default function App() {
   const airPausedRef = useRef(false);
   // The breath beat between waves: state, timer, and the frame it started.
   const [breathOn, setBreathOn] = useState(false);
+  const breathOnRef = useRef(false);
+  useEffect(() => { breathOnRef.current = breathOn; }, [breathOn]);
   const breathTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const breathDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endBreath = () => {
@@ -3244,11 +3246,19 @@ export default function App() {
             if (game.current.wave !== lastWave) {
               lastWave = game.current.wave;
               eng.prebakeSky(lastWave);
+              // A new level is a fresh hand: the idle clock and the health the
+              // player last saw both restart with the wave. Without this the
+              // question fired the moment wave two began, because the last tap
+              // belonged to wave one.
+              lastTapRef.current = performance.now();
+              healthAtTapRef.current = game.current.health;
             }
             const pausedNow = pausedRef.current || airPausedRef.current || alertCardRef.current;
             // A hand that left the phone: no tap for a while while health is
-            // falling is not a run going well. Pause and ask.
-            if (!pausedNow && !autoPauseRef.current && gameStateRef.current === 'playing') {
+            // falling is not a run going well. Pause and ask. Never during the
+            // wave card: gameplay has not started yet.
+            if (!pausedNow && !autoPauseRef.current && gameStateRef.current === 'playing'
+              && game.current.waveFlashTimer <= 0 && !breathOnRef.current) {
               const idle = performance.now() - lastTapRef.current;
               const g0 = game.current;
               if (idle > 5000 && g0.health > 0 && g0.health < healthAtTapRef.current) {
