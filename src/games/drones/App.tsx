@@ -70,8 +70,7 @@ const StarlinkMark = ({ className = '' }: { className?: string }) => (
 // A satellite the eye can name. To scale it would be one pixel and the sky
 // would look empty; the game already hangs missiles in the air, so a drawn
 // body and two panels are the honest cartoon of the thing.
-const SatGlyph = ({ width = 36, tint = '#dbeafe' }: { width?: number; tint?: string }) => (
-  <svg width={width} height={width * 0.55} viewBox="0 0 40 22" fill="none" aria-hidden="true"
+const SatGlyph = ({ width = 36, tint = '#dbeafe' }: { width?: number; tint?: string }) => (  <svg width={width} height={width * 0.55} viewBox="0 0 40 22" fill="none" aria-hidden="true"
     className="block drop-shadow-[0_0_10px_rgba(191,219,254,0.55)]">
     <g stroke={tint} strokeWidth="0.9" strokeLinejoin="round">
       {/* Two wings, four cells each: the shape that says "satellite" at 36 px. */}
@@ -86,6 +85,17 @@ const SatGlyph = ({ width = 36, tint = '#dbeafe' }: { width?: number; tint?: str
       <path d="M20 17.8v0.9" strokeOpacity="0.95" strokeWidth="0.8" />
     </g>
   </svg>
+);
+
+// The sky labels say where a pass is with the flag, not with a caption: less
+// text over the scene, and the same tricolour the HUD already carries.
+const UaFlag = ({ className = '' }: { className?: string }) => (
+  <span aria-hidden="true"
+    className={`inline-flex h-[9px] w-[14px] shrink-0 flex-col overflow-hidden rounded-[1px] ${className}`}
+    style={{ verticalAlign: '-1px' }}>
+    <span className="h-1/2 w-full bg-[#0057b7]" />
+    <span className="h-1/2 w-full bg-[#ffd700]" />
+  </span>
 );
 
 // The sky is generated, not downloaded: the constellations are the real ones
@@ -4000,8 +4010,9 @@ export default function App() {
                 transition={{ duration: 5.2, repeat: Infinity, ease: 'easeInOut' }}>
                 <SatGlyph width={36} />
               </motion.span>
-              <span className="absolute left-1 top-full mt-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
-                STARLINK{starTrain > 1 ? ` ×${starTrain}` : ''} · {t.overUkraine}
+              <span className="absolute left-1 top-full mt-1 flex items-center gap-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
+                STARLINK{starTrain > 1 ? ` ×${starTrain}` : ''}
+                <UaFlag />
               </span>
             </motion.div>
           )}
@@ -4019,8 +4030,9 @@ export default function App() {
                 transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}>
                 <SatGlyph width={40} tint="#fef3c7" />
               </motion.span>
-              <span className="absolute left-1 top-full mt-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
-                {satPass} · {t.overUkraine}
+              <span className="absolute left-1 top-full mt-1 flex items-center gap-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
+                {satPass}
+                <UaFlag />
               </span>
             </motion.div>
           )}
