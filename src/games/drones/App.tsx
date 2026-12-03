@@ -231,6 +231,61 @@ const difficultyFor = (stress: number, skill: number) => {
   };
 };
 
+type Copy = (typeof TRANSLATIONS)['en'];
+
+/**
+ * The two sliders that decide the sky. One component on purpose: it belongs on
+ * the way in and on the end screen, so a lost run can be re-tuned where the loss
+ * is still fresh instead of going back to the menu to find the same controls.
+ */
+function DifficultySettings({ t, stress, skill, onStress, onSkill, className = '' }: {
+  t: Copy;
+  stress: number;
+  skill: number;
+  onStress: (v: number) => void;
+  onSkill: (v: number) => void;
+  className?: string;
+}) {
+  const difficulty = difficultyFor(stress, skill);
+  return (
+    <div className={`w-full rounded-xl border border-slate-700/70 bg-slate-900/45 px-3 pb-2 pt-2 ${className}`}>
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <span className="font-mono text-[9px] font-black uppercase tracking-widest text-slate-200">{t.difficulty}</span>
+        <span className="font-mono text-[9px] font-black uppercase tracking-widest text-cyan-300">
+          {difficulty.mode === 'easy' ? t.diffShore : difficulty.mode === 'hard' ? t.diffStorm : t.diffSea}
+        </span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-[78px] shrink-0 whitespace-nowrap text-left font-mono text-[9px] font-bold uppercase tracking-widest text-slate-400">{t.yourStress}</span>
+        <input type="range" min={0} max={100} step={20} value={stress}
+          onChange={e => onStress(Number(e.target.value))}
+          aria-label={t.yourStress}
+          className="dslider min-w-0 flex-1" />
+        <span className="w-6 shrink-0 text-right font-mono text-[9px] font-black tabular-nums text-slate-400">{stress}</span>
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        <span className="w-[78px] shrink-0 whitespace-nowrap text-left font-mono text-[9px] font-bold uppercase tracking-widest text-slate-400">{t.yourSkill}</span>
+        <input type="range" min={0} max={100} step={20} value={skill}
+          onChange={e => onSkill(Number(e.target.value))}
+          aria-label={t.yourSkill}
+          className="dslider min-w-0 flex-1" />
+        <span className="w-6 shrink-0 text-right font-mono text-[9px] font-black tabular-nums text-slate-400">{skill}</span>
+      </div>
+      <div className="mt-1 text-right font-mono text-[8px] uppercase leading-relaxed tracking-widest">
+        <span className="text-slate-500">
+          {' '}
+          {[
+            difficulty.mode === 'hard' ? t.bulletStop : t.bulletFly,
+            `${t.ammoWord} ×${difficulty.ammo.toFixed(2)}`,
+            difficulty.grade <= 0.2 ? t.tempoSlow : difficulty.grade >= 0.8 ? t.tempoFast : t.tempoNormal,
+            ...(difficulty.mode === 'hard' ? [t.cheatOn] : []),
+          ].join(' · ')}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 type EnergyMap = { step: number; runs: number[][]; zones?: number[] };
 // energy.json is keyed by source file name, while the host publishes the
 // TrackKey from useAudio. Without this map every lookup returned undefined and
@@ -3470,41 +3525,7 @@ export default function App() {
                   </div>
                 )}
                 {setupOpen && (
-                  <div className="mt-4 w-full rounded-xl border border-slate-700/70 bg-slate-900/45 px-3 pb-2 pt-2">
-                    <div className="mb-1.5 flex items-baseline justify-between gap-2">
-                      <span className="font-mono text-[9px] font-black uppercase tracking-widest text-slate-200">{t.difficulty}</span>
-                      <span className="font-mono text-[9px] font-black uppercase tracking-widest text-cyan-300">
-                        {difficulty.mode === 'easy' ? t.diffShore : difficulty.mode === 'hard' ? t.diffStorm : t.diffSea}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="w-[78px] shrink-0 whitespace-nowrap text-left font-mono text-[9px] font-bold uppercase tracking-widest text-slate-400">{t.yourStress}</span>
-                      <input type="range" min={0} max={100} step={20} value={stress}
-                        onChange={e => setStress(Number(e.target.value))}
-                        aria-label={t.yourStress}
-                        className="dslider min-w-0 flex-1" />
-                      <span className="w-6 shrink-0 text-right font-mono text-[9px] font-black tabular-nums text-slate-400">{stress}</span>
-                    </div>
-                    <div className="mt-1 flex items-center gap-2">
-                      <span className="w-[78px] shrink-0 whitespace-nowrap text-left font-mono text-[9px] font-bold uppercase tracking-widest text-slate-400">{t.yourSkill}</span>
-                      <input type="range" min={0} max={100} step={20} value={skill}
-                        onChange={e => setSkill(Number(e.target.value))}
-                        aria-label={t.yourSkill}
-                        className="dslider min-w-0 flex-1" />
-                      <span className="w-6 shrink-0 text-right font-mono text-[9px] font-black tabular-nums text-slate-400">{skill}</span>
-                    </div>
-                    <div className="mt-1 text-right font-mono text-[8px] uppercase leading-relaxed tracking-widest">
-                      <span className="text-slate-500">
-                        {' '}
-                        {[
-                          difficulty.mode === 'hard' ? t.bulletStop : t.bulletFly,
-                          `${t.ammoWord} ×${difficulty.ammo.toFixed(2)}`,
-                          difficulty.grade <= 0.2 ? t.tempoSlow : difficulty.grade >= 0.8 ? t.tempoFast : t.tempoNormal,
-                          ...(difficulty.mode === 'hard' ? [t.cheatOn] : []),
-                        ].join(' · ')}
-                      </span>
-                    </div>
-                  </div>
+                  <DifficultySettings className="mt-4" t={t} stress={stress} skill={skill} onStress={setStress} onSkill={setSkill} />
                 )}
                 {setupOpen && (
                 <div className="w-full mb-5 mt-4">
@@ -4137,6 +4158,7 @@ export default function App() {
               footer={undefined}
             >
               <div className="mt-2 flex w-[min(86vw,340px)] flex-col items-center gap-3">
+                <DifficultySettings t={t} stress={stress} skill={skill} onStress={setStress} onSkill={setSkill} />
                 <div className="flex flex-col items-center gap-0.5">
                   <div className="text-[8px] font-bold uppercase tracking-widest text-slate-400">
                     {t.initialsHint}
