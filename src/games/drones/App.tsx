@@ -113,9 +113,11 @@ const SKY_LINES = {
 };
 const LoadingSky = ({ lang }: { lang: string }) => {
   const lines = lang === 'uk' ? SKY_LINES.uk : SKY_LINES.en;
-  const [line, setLine] = useState(0);
+  // Start somewhere in the list and move every 700 ms: a load that finishes in
+  // two seconds should not spend both of them on one line.
+  const [line, setLine] = useState(() => Math.floor(Math.random() * lines.length));
   useEffect(() => {
-    const id = setInterval(() => setLine(v => (v + 1) % lines.length), 1300);
+    const id = setInterval(() => setLine(v => (v + 1) % lines.length), 700);
     return () => clearInterval(id);
   }, [lines.length]);
   return <LoadingTrident text={`${lines[line]}…`} />;

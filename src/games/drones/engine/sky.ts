@@ -32,12 +32,17 @@ float vnoise(vec2 p, float seed) {
 }
 float fbm(vec2 p, float seed, int octaves) {
   float sum = 0.0, amp = 0.5, freq = 1.0, norm = 0.0;
+  // Each octave samples a rotated, shifted lattice. Without it every octave
+  // lines up with the axes and the sum reads as a mosaic of soft squares -
+  // which is what the late waves were showing.
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
   for (int i = 0; i < 6; i++) {
     if (i >= octaves) break;
     sum += vnoise(p * freq, seed + float(i) * 23.7) * amp;
     norm += amp;
     amp *= 0.5;
     freq *= 2.03;
+    p = rot * p + vec2(3.7, 1.9);
   }
   return sum / max(norm, 0.0001);
 }
@@ -108,8 +113,12 @@ void main() {
     vec4 gems = bandGems(bp, uSeed + 3.0);
     col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.15, 0.85, band));
 
-    // Subtle colored cosmic clouds scaling across waves.
-    float cloudField = fbm(p * 3.1 + vec2(uWave * 0.37, 1.7), uSeed + 71.0, 4);
+    // Subtle colored cosmic clouds scaling across waves. Warped and one octave
+    // deeper: an unwarped fbm at this size reads as a grid of soft squares,
+    // which is exactly what the late waves were showing.
+    vec2 cloudWarp = vec2(fbm(p * 1.9 + 11.3, uSeed + 5.0, 3),
+                          fbm(p * 1.9 + 27.1, uSeed + 8.0, 3)) - 0.5;
+    float cloudField = fbm((p + cloudWarp * 0.42) * 3.1 + vec2(uWave * 0.37, 1.7), uSeed + 71.0, 5);
     float cloudMask = smoothstep(0.45, 0.82, cloudField) * (1.0 - smoothstep(0.68, 0.92, uv.y));
     vec3 cloudHue = mix(vec3(0.18, 0.42, 0.82), vec3(0.62, 0.36, 0.78), fbm(p * 1.8, uSeed + 109.0, 3));
     col += cloudHue * cloudMask * (0.03 + t * 0.085);

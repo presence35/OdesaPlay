@@ -239,7 +239,6 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
             {children}
           </div>
         </div>
-        {details && <div className="mt-2 flex w-full flex-col items-center">{details}</div>}
         {/* The run's one action, in the middle of the screen and lit: blue over
             yellow, the same flag treatment as the intro, so ending a run reads
             as the game asking again rather than a bar to dismiss. */}
@@ -266,15 +265,18 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
             <span>{t.playAgain}</span>
           </span>
         </button>
+        {/* Stats sit under the action, not over it: the CTA is the only thing
+            that should compete for the tap here. */}
+        {details && <div className="mt-3 flex w-full flex-col items-center">{details}</div>}
         {shareText && (
-          <div className="relative mt-3 flex flex-col items-center">
+          <div className="relative mt-3 flex w-full flex-col items-end pr-1">
             <button onClick={() => setShareOpen(v => !v)}
               aria-label="Share score" className="p-2 rounded-full border border-[var(--border-accent)] text-[var(--text-accent)] hover:bg-[var(--accent-subtle-bg)]">
               <Share2 className="w-5 h-5" />
             </button>
             {shareOpen && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="absolute bottom-full left-1/2 z-[120] mb-2 flex w-[268px] -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3 shadow-2xl">
+                className="absolute bottom-full right-0 z-[120] mb-2 flex w-[268px] flex-col items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3 shadow-2xl">
                 {sharePng ? (
                   <img src={sharePng} alt="Share card" className="w-full max-h-[42vh] rounded-lg object-contain" />
                 ) : (
