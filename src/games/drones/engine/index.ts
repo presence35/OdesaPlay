@@ -988,7 +988,10 @@ export class Engine {
         u0: e.flip ? 1 : 0,
         u1: e.flip ? 0 : 1,
         color: e.tint,
-        alpha: e.alpha * (1 - 0.72 * view.blackout),
+        // A blackout is the city losing power, not the player losing the sky:
+        // drones keep their own lights. Dimming them here left a dark screen
+        // with nothing on it for the length of the event.
+        alpha: e.alpha,
       });
     }
   }
@@ -1006,7 +1009,7 @@ export class Engine {
           w: bullet.w * 0.22,
           h: bullet.h * 0.22,
           rot: Math.atan2(m.vy, m.vx) + Math.PI / 2,
-          alpha: m.alpha * (1 - 0.72 * view.blackout),
+          alpha: m.alpha,
         });
       } else if (m.hits > 0) {
         this.add.push({

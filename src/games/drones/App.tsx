@@ -2081,8 +2081,11 @@ export default function App() {
         const hard = g.mode === 'hard';
         // Blind: no clock anywhere. Four seconds early, up to twenty-one deep
         // in the run, and storm runs to the full range.
-        const maxDur = 4200 + (g.wave / 21) * 16800 * (hard ? 1 : 0.65);
-        const duration = 4200 + Math.random() * Math.max(0, maxDur - 4200);
+        // A blackout is a beat, not a level. Four seconds in the dark, six by
+        // the end of the run; the old ramp ran to fifteen, and with the second
+        // drop that was half a minute of a screen with nothing on it.
+        const maxDur = 3400 + (g.wave / 21) * 2800 * (hard ? 1 : 0.65);
+        const duration = 3200 + Math.random() * Math.max(0, maxDur - 3200);
 
         if (g.disruptKind && timeMs >= g.disruptUntil) {
           const finished = g.disruptKind;
@@ -2110,9 +2113,9 @@ export default function App() {
         if (g.fakeBlackoutAt > 0 && timeMs >= g.fakeBlackoutAt) {
           g.fakeBlackoutAt = 0;
           g.disruptKind = 'blackout';
-          g.disruptDur = 11000 + Math.random() * 7000;
+          g.disruptDur = 4000 + Math.random() * 2000;
           g.disruptUntil = timeMs + g.disruptDur;
-          g.disruptSpawnAt = timeMs + 2600;
+          g.disruptSpawnAt = timeMs + 1200;
           setDisruptTotal(g.disruptDur);
           setDisruptionKind('blackout');
           // "…or not" lands on the dark, not before it.
@@ -2183,7 +2186,7 @@ export default function App() {
             g.disruptKind = held;
             g.disruptUntil = timeMs + duration;
             g.disruptDur = duration;
-            g.disruptSpawnAt = timeMs + 3000;
+            g.disruptSpawnAt = timeMs + 1400;
             if (g.manifestIndex >= g.manifest.length - 2) {
               g.manifest.push(...buildManifest(g.wave, g.pressure, tier).slice(0, 4));
               g.waveTargets = g.manifest.length;
@@ -2367,7 +2370,7 @@ export default function App() {
 
         if (timeMs > g.nextSpawn) {
           if (g.disruptKind && timeMs < g.disruptSpawnAt) {
-            // The reveal: hold the attack for three seconds.
+            // The reveal: hold the attack for a beat, not a third of the show.
             g.nextSpawn = timeMs + 300;
           } else if (timeMs < g.calmUntil) {
             // The false calm after the all-clear.
