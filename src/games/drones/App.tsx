@@ -516,8 +516,15 @@ const playSound = (type: 'shoot' | 'explosion' | 'hit', muted?: boolean, volMult
 
 // The truck's arrival uses the shooter's car engine sample, kept separate from
 // the oscillator SFX so the host can pause it with the other <audio> sounds.
+// The truck's drive-in sound waits for the sky: on the first run the engine is
+// still building behind the loading screen, and a diesel rumble over
+// "reticulating the sky" is the one sound that gives the stage away.
+let stageReady = false;
+let pendingTruckSound = false;
+
 const playTruckEngine = (audio: HTMLAudioElement | null, muted?: boolean) => {
   if (!audio || muted || !_soundEnabled) return;
+  if (!stageReady) { pendingTruckSound = true; return; }
   try {
     audio.pause();
     audio.currentTime = 0;
@@ -1820,6 +1827,13 @@ export default function App() {
         engine.prebakeSky(game.current.wave);
         startingRef.current = false;
         setStarting(false);
+        // The stage exists now: anything the run asked for while the loader was
+        // up (the truck's engine) can be heard.
+        stageReady = true;
+        if (pendingTruckSound) {
+          pendingTruckSound = false;
+          playTruckEngine(truckEngineRef.current, game.current.muted);
+        }
 
         const canvas = engine.canvas;
         const local = (e: PointerEvent | MouseEvent) => {
