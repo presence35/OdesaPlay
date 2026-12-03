@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { QRCodeCanvas } from 'qrcode.react';
-import { Share2, Copy, Check, Download } from 'lucide-react';
+import { Share2, Copy, Check, Download, Play, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 interface GameEndScreenProps {
@@ -24,6 +24,15 @@ interface GameEndScreenProps {
   shareWave?: number;
   shareInitials?: string;
   shareNote?: string;
+  details?: ReactNode;
+  brandInHeader?: boolean;
+  wideFooter?: boolean;
+  /** Nobody pressed play for a while: the CTA starts asking for the tap. */
+  flashCta?: boolean;
+  /** Ukrainian-flag primary action: the site's own games ask again in flag colours. */
+  flagCta?: boolean;
+  /** The action has been pressed and the next screen is still building. */
+  busy?: boolean;
 }
 
 const wrap = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number) => {
@@ -119,7 +128,7 @@ const composeCard = async (opts: {
   return c.toDataURL('image/png');
 };
 
-export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, secondaryLabel, onSecondary, footer, scoreSuffix, scoreLabel, shareText, shareUrl, shareImageSrc, shareWave, shareInitials, shareNote }: GameEndScreenProps) {
+export default function GameEndScreen({ score, won, imageSrc, title, subtitle, onPlayAgain, onQuit, t, children, details, brandInHeader, wideFooter, secondaryLabel, onSecondary, footer, scoreSuffix, scoreLabel, shareText, shareUrl, shareImageSrc, shareWave, shareInitials, shareNote, flashCta, flagCta, busy }: GameEndScreenProps) {
   const isWin = won;
   const [ready, setReady] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -188,7 +197,7 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
         isWin
           ? 'bg-gradient-to-b from-[var(--accent-bg)] via-[var(--accent-bg)] to-[var(--bg-secondary)]'
           : 'bg-[var(--bg-primary)]'
-      } flex flex-col items-center justify-center p-6 landscape:p-3 text-center text-[var(--text-primary)]`}
+      } flex flex-col items-center overflow-hidden text-center text-[var(--text-primary)]`}
     >
       {isWin && (
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -205,7 +214,8 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
           ))}
         </div>
       )}
-      <div className="relative z-10 flex flex-col items-center">
+      <div className="relative z-10 flex min-h-0 w-full flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-2 pt-6 landscape:px-3 landscape:pt-3">
         {(isWin ? title.win : title.lose) && (
           <h2 className={`text-4xl sm:text-6xl font-black mb-2 landscape:text-3xl landscape:mb-1 ${
             isWin ? 'text-[var(--text-primary)] drop-shadow-[0_6px_6px_rgba(0,0,0,0.4)]' : 'text-[var(--text-error)] drop-shadow-lg'
@@ -229,8 +239,35 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
             {children}
           </div>
         </div>
+        {details && <div className="mt-2 flex w-full flex-col items-center">{details}</div>}
+        {/* The run's one action, in the middle of the screen and lit: blue over
+            yellow, the same flag treatment as the intro, so ending a run reads
+            as the game asking again rather than a bar to dismiss. */}
+        <button
+          onClick={onPlayAgain}
+          disabled={busy}
+          aria-busy={busy}
+          className={`group relative mx-auto mt-4 flex w-full max-w-[340px] shrink-0 items-center justify-center overflow-hidden rounded-xl px-6 py-3.5 text-lg font-black uppercase tracking-wide transition-transform hover:scale-[1.02] active:scale-95 disabled:cursor-wait disabled:hover:scale-100 landscape:py-2 landscape:text-base ${
+            flagCta
+              ? `border-2 border-[#0057b7]/70 hover:border-[#FFDD00]/80 ${flashCta && !busy ? 'defend-flash' : 'defend-glow'}`
+              : `bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] shadow-2xl hover:brightness-110 ${flashCta && !busy ? 'cta-flash' : ''}`
+          }`}
+        >
+          {flagCta && (
+            <span className="absolute inset-0 z-0 flex flex-col" aria-hidden="true">
+              <span className="bg-[#0057b7]" style={{ flex: '1 1 55%' }} />
+              <span className="bg-[#FFDD00]" style={{ flex: '1 1 45%' }} />
+            </span>
+          )}
+          <span className={`relative z-10 flex items-center justify-center gap-3 ${flagCta ? 'text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]' : ''}`}>
+            {busy
+              ? <Loader2 className="h-6 w-6 animate-spin" />
+              : flagCta && <Play className="h-6 w-6 fill-current" />}
+            <span>{t.playAgain}</span>
+          </span>
+        </button>
         {shareText && (
-          <div className="relative mt-4 flex flex-col items-center">
+          <div className="relative mt-3 flex flex-col items-center">
             <button onClick={() => setShareOpen(v => !v)}
               aria-label="Share score" className="p-2 rounded-full border border-[var(--border-accent)] text-[var(--text-accent)] hover:bg-[var(--accent-subtle-bg)]">
               <Share2 className="w-5 h-5" />
@@ -263,39 +300,48 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
             )}
           </div>
         )}
-        <div className="mt-6 flex flex-col items-center gap-2 landscape:gap-1 landscape:mt-3">
-          <button
-            onClick={onPlayAgain}
-            className={`px-8 py-3 rounded-2xl font-black text-xl landscape:px-5 landscape:py-2 landscape:text-base transition-[transform,shadow,filter] duration-200 active:scale-95 shadow-2xl hover:scale-105 transform-gpu bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] hover:brightness-110`}
-          >
-            {t.playAgain}
-          </button>
-          {secondaryLabel && onSecondary && (
-            <button
-              onClick={onSecondary}
-              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-sm landscape:text-xs font-bold uppercase tracking-widest transition-colors"
-            >
-              {secondaryLabel}
-            </button>
-          )}
-          {onQuit && (
-            <button
-              onClick={onQuit}
-              className="text-[var(--text-error)]/60 hover:text-[var(--text-error)] text-xs font-bold uppercase tracking-widest transition-colors mt-1 landscape:mt-0"
-            >
-              {t.quit || 'Quit'}
-            </button>
+        </div>
+        {/* Footer keeps the way out and the credit; the run's action is in the
+            middle now. */}
+        <div className="relative z-20 shrink-0 border-t border-white/10 bg-black/25 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-sm">
+          <div className="flex items-center justify-center gap-5">
+            {secondaryLabel && onSecondary && (
+              <button
+                onClick={onSecondary}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs font-bold uppercase tracking-widest transition-colors"
+              >
+                {secondaryLabel}
+              </button>
+            )}
+            {onQuit && (
+              <button
+                onClick={onQuit}
+                className="text-[var(--text-error)]/60 hover:text-[var(--text-error)] text-xs font-bold uppercase tracking-widest transition-colors"
+              >
+                {t.quit || 'Quit'}
+              </button>
+            )}
+          </div>
+          {footer && wideFooter && <div className="mt-2 flex justify-center">{footer}</div>}
+          {brandInHeader && (
+            <a href="https://odesaplay.com.ua/other_apps/portfolio/" target="_blank" rel="noopener noreferrer"
+              aria-label="Open Presaince portfolio"
+              className="mt-1.5 flex items-baseline justify-center gap-1 whitespace-nowrap leading-none text-[9px] font-bold uppercase tracking-widest text-slate-400">
+              <span>Made by</span>
+              <span className="brand-gradient brand-glow text-base font-extrabold tracking-tight normal-case leading-none">Presaince</span>
+            </a>
           )}
         </div>
       </div>
-      {/* Promo left, brand pinned to the very bottom right corner. */}
-      {footer && <div className="absolute bottom-2 left-3 z-10 max-w-[70%]">{footer}</div>}
-      <a href="https://odesaplay.com.ua/other_apps/portfolio/" target="_blank" rel="noopener noreferrer"
-        aria-label="Open Presaince portfolio"
-        className="absolute bottom-2 right-3 z-10 flex items-baseline gap-1 whitespace-nowrap leading-none text-[9px] font-bold uppercase tracking-widest text-slate-400">
-        <span>Made by</span>
-        <span className="brand-gradient brand-glow text-lg font-extrabold tracking-tight normal-case leading-none">Presaince</span>
-      </a>
+      {footer && !wideFooter && <div className="absolute bottom-2 left-3 z-10 max-w-[70%]">{footer}</div>}
+      {!brandInHeader && (
+        <a href="https://odesaplay.com.ua/other_apps/portfolio/" target="_blank" rel="noopener noreferrer"
+          aria-label="Open Presaince portfolio"
+          className="absolute bottom-2 right-3 z-10 flex items-baseline gap-1 whitespace-nowrap leading-none text-[9px] font-bold uppercase tracking-widest text-slate-400">
+          <span>Made by</span>
+          <span className="brand-gradient brand-glow text-lg font-extrabold tracking-tight normal-case leading-none">Presaince</span>
+        </a>
+      )}
 
       {/* Off-screen QR source for the composed PNG. */}
       <div style={{ position: 'fixed', left: -10000, top: 0 }} aria-hidden="true">

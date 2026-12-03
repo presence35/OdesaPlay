@@ -1,4 +1,4 @@
-export type QualityTier = 'top' | 'high' | 'medium' | 'low';
+export type QualityTier = 'ultra' | 'top' | 'mid' | 'low';
 export type SkyEventKind = 'starlink' | 'blackout';
 
 export interface EnemyView {
@@ -7,7 +7,7 @@ export interface EnemyView {
   x: number;
   y: number;
   angle: number;
-  /** Mirror horizontally instead of rotating: a side-on jet stays upright. */
+  /** Mirror horizontally instead of rotating so side-on jets stay upright. */
   flip?: boolean;
   scale: number;
   alpha: number;
@@ -45,6 +45,12 @@ export interface BlastView {
   retro?: boolean;
 }
 
+export interface SpawnPulseView {
+  x: number;
+  y: number;
+  born: number;
+}
+
 export interface TextView {
   text: string;
   x: number;
@@ -63,7 +69,7 @@ export interface HudView {
   mode: 'easy' | 'normal' | 'hard';
   waveKills: number;
   waveTargets: number;
-  waveFlash: number; // 0..1, card visibility
+  waveFlash: number;
   waveTitle: string;
   waveSub: string;
   hint: string;
@@ -94,9 +100,18 @@ export interface FrameView {
   blackout: number;
   migFlash: number;
   event: SkyEventKind | null;
-  /** A footer message is on screen that is not a sky event (DTEK warning). */
+  portalPos?: { x: number; y: number } | null;
+  spawnPulses?: SpawnPulseView[];
+  /** Ground impacts on the city line: they shake the skyline and light it. */
+  groundHits?: GroundHitView[];
   banner?: boolean;
-  eventFade: number; // 0..1
+  eventFade: number;
+  paused?: boolean;
+}
+
+export interface GroundHitView {
+  x: number;
+  born: number;
 }
 
 export interface EngineConfig {

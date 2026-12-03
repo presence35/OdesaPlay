@@ -1,13 +1,17 @@
 import { SpriteBatch } from './batch';
 import { createProgram, createTexture, whiteTexture, SPRITE_FS, SPRITE_VS } from './gl';
-import { loadImage, TextureStore } from './assets';
+import { loadImage, TextureStore, type TextureEntry } from './assets';
 import { TextCache } from './text';
-import { PostFX } from './post';
+import { PostFX, type ShockwaveState } from './post';
 import { Sky } from './sky';
-import { Fx, paletteFor } from './fx';
-import { bakeExplosionAtlas, bakeGlow, retroizeAtlas } from './bake/explosions';
-import { bakeRing, bakeSmokeAtlas } from './bake/smoke';
+import { Fx } from './fx';
+import { bakeGlow } from './bake/explosions';
+import { bakeRing } from './bake/smoke';
+import { bakeGpuAtlases } from './bake/gpuAtlases';
 import { bakeDriver, bakePixel, bakeTruckArmor, bakeTruckRetro } from './bake/truck';
+import { bakeMoonDisc, moonView } from './bake/moon';
+// NASA LRO albedo map (public domain): the real face, not a guess.
+const MOON_MAP_URL = '/games/drones/moon-map.jpg';
 import { threatUrl } from '../threatArt';
 import { detectTier, QualityGovernor, tierSettings, type QualitySettings } from './quality';
 import type { EngineConfig, FrameView, QualityTier, SkyEventKind } from './types';
@@ -16,14 +20,45 @@ const TRUCK_SCALE = 0.21;
 const TRUCK_BOTTOM_GAP = 60;
 const TRUCK_IMG_H = 265;
 const GUN_SCALE = 0.10;
-// The pintle sits on the bed rail, not at the middle of the gun art.
 const GUN_ANCHOR = { x: 88, y: 246 };
 const GUN_BASE_ANGLE = Math.atan2(20 - GUN_ANCHOR.y, 238 - GUN_ANCHOR.x);
-// Source-space mount point on the bed (truck-body is 534 x 265).
 const GUN_BED = { x: 140, y: 96 };
 const DRIVER_AT = { x: 293, y: 86 };
 const DRIVER_SIZE = { w: 78, h: 90 };
 const WHEEL_CENTERS = [{ x: 129, y: 217 }, { x: 450, y: 214 }];
+
+const HEAVY_SHOCK_KINDS = new Set(['aviation', 'ballistic', 'cruise', 'kab', 'tank']);
+
+/**
+ * One exhaust particle. A puff is smoke and heat at once: `soot` darkens it,
+ * `heat` makes it glow additively for the first part of its life. That is what
+ * a jet plume needs — a hot core that becomes a grey trail — and it is also
+ * what makes the truck's diesel exhaust read as something leaving a pipe.
+ */
+interface Puff {
+  x: number; y: number; vx: number; vy: number;
+  life: number; max: number;
+  size: number; grow: number;
+  rot: number; spin: number;
+  drag: number; lift: number;
+  soot: number; heat: number;
+  stretch: number;
+  /** Overrides the smoke and glow hue: the truck burns blue and yellow. */
+  tint?: number;
+}
+
+const PUFF_LIMIT = 340;
+// The local flash at the city line: longer than a spark, shorter than the fire.
+const GROUND_FLASH_MS = 520;
+
+const lerpHex = (a: number, b: number, t: number) => {
+  const k = Math.max(0, Math.min(1, t));
+  const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  return (Math.round(ar + (br - ar) * k) << 16)
+    | (Math.round(ag + (bg - ag) * k) << 8)
+    | Math.round(ab + (bb - ab) * k);
+};
 
 export class Engine {
   readonly canvas: HTMLCanvasElement;
@@ -38,12 +73,29 @@ export class Engine {
   private lastTruckX = 0;
   private lastTruckVx = 0;
   private truckVx = 0;
+  // The truck art faces right. Driven left, the whole rig is mirrored rather
+  // than shown reversing down the road.
+  private truckFacing: 1 | -1 = 1;
   private truckBounce = 0;
   private truckBounceVel = 0;
-  private exhaust: { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number }[] = [];
-  private shock = { x: 0.5, y: 0.5, r: 0, s: 0 };
+  private puffs: Puff[] = [];
+  private moonTex: TextureEntry | null = null;
+  private moonMap: HTMLImageElement | null = null;
+  private moonHasMap = false;
+  private moonAt = 0;
+  private moonAlt = -90;
+  private moonAz = 0;
+  private moonIllum = 0;
+  private moonTier: 0 | 1 | 2 = 2;
+  /** When the last truck puff landed in each health cell (20 blue + 20 yellow). */
+  private barLand = new Array(40).fill(0);
+  /** How much gas each health cell holds, 0-1. The truck's exhaust feeds it. */
+  private barFill = new Array(40).fill(0);
+  private exhaustFlip = false;
+  private truckEmitAcc = 0;
+  private shocks: ShockwaveState[] = [];
+  private seenShockIds = new Set<number>();
   private flash = 0;
-  private lastMigBlast = -1;
   private alpha: SpriteBatch;
   private add: SpriteBatch;
   private worldText: SpriteBatch;
@@ -68,6 +120,7 @@ export class Engine {
   private h = 1;
   private gunRot = 0;
   private destroyed = false;
+  private contextLost = false;
   private iconPack = 'russian';
 
   private constructor(
@@ -88,22 +141,29 @@ export class Engine {
     this.store = new TextureStore(gl);
     this.white = whiteTexture(gl);
     const tier = detectTier(gl);
-    this.quality = tierSettings(tier);
-    this.governor = new QualityGovernor(tier, () => performance.now());
+    this.quality = tierSettings(tier, gl);
+    this.governor = new QualityGovernor(tier, () => performance.now(), tier);
     this.text = new TextCache(gl, Math.max(3, this.quality.dpr));
-    this.post = new PostFX(gl, 1, 1);
-    this.sky = new Sky(this.store, this.quality, () => {});
-    const baseAtlas = bakeExplosionAtlas(this.quality.explosionCell);
-    this.explosionAtlas = createTexture(gl, baseAtlas);
-    this.explosionAtlasRetro = createTexture(gl, retroizeAtlas(baseAtlas));
-    this.smokeAtlas = createTexture(gl, bakeSmokeAtlas(this.quality.explosionCell));
+    this.post = new PostFX(gl, 1, 1, this.quality.hdr, this.quality.bloomLevels);
+    this.sky = new Sky(gl, this.quality, () => {});
+    const atlases = bakeGpuAtlases(gl, this.quality.explosionCell);
+    this.explosionAtlas = atlases.fire;
+    this.explosionAtlasRetro = atlases.fireRetro;
+    this.smokeAtlas = atlases.smoke;
     this.glow = createTexture(gl, bakeGlow(128), true, true);
     this.ringTex = createTexture(gl, bakeRing(160), true, true);
     this.fx = new Fx(this.explosionAtlas, this.explosionAtlasRetro, this.smokeAtlas, this.glow, this.ringTex, this.white);
     this.threatFamily = config.threatArt;
+
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
+      this.contextLost = true;
       window.dispatchEvent(new CustomEvent('odesa:gpu-crash'));
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      if (this.destroyed) return;
+      this.contextLost = false;
+      this.rebuildAfterContextRestore();
     });
     this.resize();
   }
@@ -134,6 +194,32 @@ export class Engine {
     return engine;
   }
 
+  private async rebuildAfterContextRestore() {
+    const gl = this.gl;
+    this.spriteProg = createProgram(gl, SPRITE_VS, SPRITE_FS);
+    this.uRes = gl.getUniformLocation(this.spriteProg, 'uRes');
+    this.uTex = gl.getUniformLocation(this.spriteProg, 'uTex');
+    this.uCam = gl.getUniformLocation(this.spriteProg, 'uCam');
+    this.uOrigin = gl.getUniformLocation(this.spriteProg, 'uOrigin');
+    this.alpha = new SpriteBatch(gl);
+    this.add = new SpriteBatch(gl);
+    this.worldText = new SpriteBatch(gl);
+    this.store = new TextureStore(gl);
+    this.white = whiteTexture(gl);
+    this.text = new TextCache(gl, Math.max(3, this.quality.dpr));
+    this.post = new PostFX(gl, this.canvas.width, this.canvas.height, this.quality.hdr, this.quality.bloomLevels);
+    this.sky = new Sky(gl, this.quality, () => {});
+    const atlases = bakeGpuAtlases(gl, this.quality.explosionCell);
+    this.explosionAtlas = atlases.fire;
+    this.explosionAtlasRetro = atlases.fireRetro;
+    this.smokeAtlas = atlases.smoke;
+    this.glow = createTexture(gl, bakeGlow(128), true, true);
+    this.ringTex = createTexture(gl, bakeRing(160), true, true);
+    this.fx = new Fx(this.explosionAtlas, this.explosionAtlasRetro, this.smokeAtlas, this.glow, this.ringTex, this.white);
+    await this.loadBase();
+    await this.setIconPack(this.iconPack);
+  }
+
   private async loadBase() {
     await Promise.all([
       this.store.load('truck', '/games/drones/truck-body.png'),
@@ -146,17 +232,13 @@ export class Engine {
     await this.buildTruckSkins();
     const driver = bakeDriver();
     this.store.set('driver', driver, 96, 112);
-    this.store.set('driver-retro', bakePixel(driver, 3), 96, 112);
+    this.store.set('driver-retro', bakePixel(driver, 3), 96, 112, true);
     try {
       const gun = await loadImage('/games/drones/gun.png');
-      this.store.set('gun-retro', bakePixel(gun, 5), gun.naturalWidth, gun.naturalHeight);
+      this.store.set('gun-retro', bakePixel(gun, 5), gun.naturalWidth, gun.naturalHeight, true);
     } catch {}
   }
 
-  /**
-   * Three truck fins along the campaign. All baked at boot from the same art,
-   * so the draw path never branches beyond a texture key.
-   */
   private async buildTruckSkins() {
     try {
       const [body, wl, wr] = await Promise.all([
@@ -164,13 +246,11 @@ export class Engine {
         loadImage('/games/drones/truck-wheel-l.png'),
         loadImage('/games/drones/truck-wheel-r.png'),
       ]);
-      this.store.set('truck-retro', bakeTruckRetro(body), body.naturalWidth, body.naturalHeight);
+      this.store.set('truck-retro', bakeTruckRetro(body), body.naturalWidth, body.naturalHeight, true);
       this.store.set('truck-armor', bakeTruckArmor(body), body.naturalWidth, body.naturalHeight);
-      this.store.set('wheel-l-retro', bakeTruckRetro(wl), wl.naturalWidth, wl.naturalHeight);
-      this.store.set('wheel-r-retro', bakeTruckRetro(wr), wr.naturalWidth, wr.naturalHeight);
-    } catch {
-      // Missing art keeps the clean body; the game still runs.
-    }
+      this.store.set('wheel-l-retro', bakeTruckRetro(wl), wl.naturalWidth, wl.naturalHeight, true);
+      this.store.set('wheel-r-retro', bakeTruckRetro(wr), wr.naturalWidth, wr.naturalHeight, true);
+    } catch {}
   }
 
   async setIconPack(pack: string) {
@@ -182,20 +262,8 @@ export class Engine {
       if (this.store.get(key) && this.store.get(retroKey)) return;
       try {
         const img = await loadImage(`${threatUrl(pack, f)}`);
-        // The recon render is nose-up; turn it so it descends with the rest.
-        let src: HTMLImageElement | HTMLCanvasElement = img;
-        if (f === 'recon') {
-          const w = img.naturalWidth, h = img.naturalHeight;
-          const c = document.createElement('canvas');
-          c.width = w; c.height = h;
-          const cx = c.getContext('2d')!;
-          cx.translate(w / 2, h / 2);
-          cx.rotate(Math.PI);
-          cx.drawImage(img, -w / 2, -h / 2);
-          src = c;
-        }
-        this.store.set(key, src, img.naturalWidth, img.naturalHeight);
-        this.store.set(retroKey, bakePixel(src, 4), img.naturalWidth, img.naturalHeight);
+        this.store.set(key, img, img.naturalWidth, img.naturalHeight);
+        this.store.set(retroKey, bakePixel(img, 4), img.naturalWidth, img.naturalHeight, true);
       } catch {
         await this.store.load(key, `${threatUrl(pack, f)}`);
       }
@@ -207,24 +275,30 @@ export class Engine {
   }
 
   setQuality(tier: QualityTier) {
-    const next = tierSettings(tier);
+    const next = tierSettings(tier, this.gl);
     if (next.tier === this.quality.tier) return;
-    const oldAtlas = this.explosionAtlas;
-    const oldRetro = this.explosionAtlasRetro;
-    const oldSmoke = this.smokeAtlas;
+    const prevCell = this.quality.explosionCell;
+    const prevDpr = this.quality.dpr;
     this.quality = next;
     this.governor.tier = tier;
     this.sky.setQuality(next);
-    this.text.clear();
-    this.text = new TextCache(this.gl, Math.max(3, this.quality.dpr));
-    const baseAtlas = bakeExplosionAtlas(this.quality.explosionCell);
-    this.explosionAtlas = createTexture(this.gl, baseAtlas);
-    this.explosionAtlasRetro = createTexture(this.gl, retroizeAtlas(baseAtlas));
-    this.smokeAtlas = createTexture(this.gl, bakeSmokeAtlas(this.quality.explosionCell));
-    this.gl.deleteTexture(oldAtlas);
-    this.gl.deleteTexture(oldRetro);
-    this.gl.deleteTexture(oldSmoke);
-    this.fx = new Fx(this.explosionAtlas, this.explosionAtlasRetro, this.smokeAtlas, this.glow, this.ringTex, this.white);
+    if (next.dpr !== prevDpr) {
+      this.text.clear();
+      this.text = new TextCache(this.gl, Math.max(3, next.dpr));
+    }
+    if (next.explosionCell !== prevCell) {
+      const oldAtlas = this.explosionAtlas;
+      const oldRetro = this.explosionAtlasRetro;
+      const oldSmoke = this.smokeAtlas;
+      const atlases = bakeGpuAtlases(this.gl, next.explosionCell);
+      this.explosionAtlas = atlases.fire;
+      this.explosionAtlasRetro = atlases.fireRetro;
+      this.smokeAtlas = atlases.smoke;
+      this.gl.deleteTexture(oldAtlas);
+      this.gl.deleteTexture(oldRetro);
+      this.gl.deleteTexture(oldSmoke);
+      this.fx = new Fx(this.explosionAtlas, this.explosionAtlasRetro, this.smokeAtlas, this.glow, this.ringTex, this.white);
+    }
     this.resize();
   }
 
@@ -240,110 +314,153 @@ export class Engine {
     this.canvas.width = Math.round(cw * dpr);
     this.canvas.height = Math.round(ch * dpr);
     this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    this.post.resize(this.canvas.width, this.canvas.height);
+    this.post.configure(this.canvas.width, this.canvas.height, this.quality.hdr, this.quality.bloomLevels);
   }
 
   prebakeSky(wave: number) {
     this.sky.ensureNormal(this.w, this.h, wave);
-    this.sky.prebake('starlink');
-    this.sky.prebake('blackout');
+    this.sky.prebake('blackout', this.w, this.h);
   }
 
   setEvent(kind: SkyEventKind | null) {
     this.sky.setEvent(kind);
   }
 
-  /** Called when a new run starts: no sky event, flash or camera left over. */
+  /** Called when a new run starts so no sky event, flash, or shockwave carries over. */
   reset() {
     this.sky.reset();
     this.flash = 0;
-    this.shock = { x: 0.5, y: 0.5, r: 0, s: 0 };
+    this.shocks.length = 0;
+    this.seenShockIds.clear();
     this.camZoom = 1;
     this.camTarget = 1;
-    this.lastMigBlast = -1;
     this.truckBounce = 0;
     this.truckBounceVel = 0;
     this.truckVx = 0;
     this.lastTruckX = 0;
     this.lastTruckVx = 0;
-    this.exhaust.length = 0;
+    this.truckFacing = 1;
+    this.puffs.length = 0;
+    this.barLand.fill(0);
+    this.barFill.fill(0);
   }
 
   sync(view: FrameView) {
-    if (this.destroyed) return;
+    if (this.destroyed || this.contextLost) return;
     const gl = this.gl;
     if (this.container.clientWidth !== this.w || this.container.clientHeight !== this.h) this.resize();
     if (this.canvas.width !== Math.round(this.w * this.dpr)) this.resize();
 
-    const next = this.governor.sample(view.dt);
-    if (next) this.setQuality(next);
+    const paused = !!view.paused;
+    // The portal shader is the heaviest pass in the game and only runs during a
+    // Starlink event. Letting it trigger the governor would persist a permanent
+    // downgrade for a temporary cost.
+    if (!paused && view.event !== 'starlink') {
+      const next = this.governor.sample(view.dt);
+      if (next) this.setQuality(next);
+    }
 
     const w = this.w, h = this.h;
-    const shake = view.screenShake;
+    const shake = paused ? 0 : view.screenShake;
     const ox = shake > 0.2 ? (Math.random() - 0.5) * shake : 0;
     const oy = shake > 0.2 ? (Math.random() - 0.5) * shake : 0;
 
-    // The first frame of a MiG blast is the cinematic trigger.
-    const mig = view.blasts.find(b => b.style === 'mig' && view.now - b.born < 90);
-    if (mig && mig.id !== this.lastMigBlast) {
-      this.lastMigBlast = mig.id;
-      this.camTarget = 1.05;
-      this.shock = { x: mig.x / w, y: mig.y / h, r: 0.01, s: 0.32 };
-      this.flash = 0.2;
-    }
-    this.camZoom += (this.camTarget - this.camZoom) * 0.14;
-    this.camTarget += (1 - this.camTarget) * 0.06;
-    this.shock.r += (1.15 - this.shock.r) * 0.09;
-    this.shock.s *= 0.94;
-    if (this.shock.s < 0.02) this.shock.s = 0;
-    this.flash *= 0.82;
-    if (this.flash < 0.01) this.flash = 0;
+    const dtSec = Math.min(0.05, Math.max(0, view.dt) / 1000);
+    const frameScale = dtSec * 60;
+    if (!paused) {
+      // Trigger concurrent refraction shockwaves for heavy blasts and camera punch for MiG kills.
+      if (this.quality.maxShockwaves > 0) {
+        for (const b of view.blasts) {
+          if (this.seenShockIds.has(b.id) || view.now - b.born > 90) continue;
+          const isMig = b.style === 'mig';
+          if (!isMig && !HEAVY_SHOCK_KINDS.has(b.kind)) continue;
+          this.seenShockIds.add(b.id);
+          if (this.seenShockIds.size > 200) this.seenShockIds.clear();
+          if (isMig) {
+            this.camTarget = 1.05;
+            this.flash = 0.2;
+          }
+          this.shocks.push({
+            x: b.x / w,
+            y: b.y / h,
+            r: 0.01,
+            s: isMig ? 0.34 : 0.18,
+          });
+          while (this.shocks.length > this.quality.maxShockwaves) this.shocks.shift();
+        }
+      }
+      const rLerp = 1 - Math.pow(0.91, frameScale);
+      const sDecay = Math.pow(0.935, frameScale);
+      for (let i = this.shocks.length - 1; i >= 0; i--) {
+        const sh = this.shocks[i];
+        sh.r += (1.15 - sh.r) * rLerp;
+        sh.s *= sDecay;
+        if (sh.s < 0.015) this.shocks.splice(i, 1);
+      }
+      this.camZoom += (this.camTarget - this.camZoom) * (1 - Math.pow(0.86, frameScale));
+      this.camTarget += (1 - this.camTarget) * (1 - Math.pow(0.94, frameScale));
+      this.flash *= Math.pow(0.82, frameScale);
+      if (this.flash < 0.01) this.flash = 0;
 
-    this.sky.setEvent(view.event);
-    this.sky.update(view.now, view.wave, w, h, view.dt);
+      this.sky.setEvent(view.event);
+      this.sky.update(view.wave, w, h, view.dt);
+    }
 
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     this.post.begin();
 
-    this.alpha.begin();
-    this.sky.draw(this.alpha, w, h, view.now);
+    this.sky.draw(
+      w, h, this.dpr, view.now, view.blackout, this.post.isHdr,
+      view.portalPos, view.spawnPulses, view.blasts,
+      view.groundHits ?? [],
+    );
 
-    // Ground: the one yellow line the game never loses. Below it the surface is
-    // dark — an amber slab there read as a giant yellow box under the footer
-    // whenever the health flag was hidden for an event.
+    this.alpha.begin();
     this.alpha.push({ tex: this.white, x: w / 2, y: h - 30, w, h: 60, color: 0x070c16, alpha: 0.9 });
     this.alpha.push({ tex: this.white, x: w / 2, y: h - 60, w, h: 2, color: 0xeab308, alpha: 0.9 - 0.35 * view.blackout });
     this.alpha.push({ tex: this.white, x: w / 2, y: h - 58, w, h: 14, color: 0xeab308, alpha: 0.1 - 0.05 * view.blackout });
 
-    const dtSec = Math.min(0.05, view.dt / 1000);
-    this.truckVx = (view.truck.x - this.lastTruckX) / Math.max(0.001, dtSec);
-    if (Math.abs(this.lastTruckVx) > 70 && Math.abs(this.truckVx) < 25) {
-      this.truckBounceVel = -Math.min(26, Math.abs(this.lastTruckVx) * 0.055);
+    if (!paused) {
+      const dtSec = Math.min(0.05, view.dt / 1000);
+      this.truckVx = (view.truck.x - this.lastTruckX) / Math.max(0.001, dtSec);
+      if (Math.abs(this.lastTruckVx) > 70 && Math.abs(this.truckVx) < 25) {
+        this.truckBounceVel = -Math.min(26, Math.abs(this.lastTruckVx) * 0.055);
+      }
+      this.truckBounceVel += (-110 * this.truckBounce - 13 * this.truckBounceVel) * dtSec;
+      this.truckBounce = Math.min(18, this.truckBounce + this.truckBounceVel * dtSec);
+      if (this.truckBounce < 0) { this.truckBounce = 0; this.truckBounceVel *= -0.35; }
+      // Direction is sampled with hysteresis: at rest the truck keeps the side
+      // it last drove to instead of flickering as the finger settles.
+      if (this.truckVx > 60) this.truckFacing = 1;
+      else if (this.truckVx < -60) this.truckFacing = -1;
+      this.lastTruckX = view.truck.x;
+      this.lastTruckVx = this.truckVx;
+      this.updatePuffs(view);
     }
-    this.truckBounceVel += (-110 * this.truckBounce - 13 * this.truckBounceVel) * dtSec;
-    this.truckBounce = Math.min(18, this.truckBounce + this.truckBounceVel * dtSec);
-    if (this.truckBounce < 0) { this.truckBounce = 0; this.truckBounceVel *= -0.35; }
-    this.lastTruckX = view.truck.x;
-    this.lastTruckVx = this.truckVx;
 
+    this.drawMoon(view, w, h);
+    this.pushPuffSmoke(ox, oy);
     this.drawTruck(view, ox, oy);
     this.drawEnemies(view, ox, oy);
-    this.fx.drawSmoke(this.alpha, view.blasts, view.now);
+    this.fx.drawSmoke(this.alpha, view.blasts, view.now, this.quality.frameBlend);
 
     this.add.begin();
+    this.pushPuffHeat(ox, oy);
+    this.drawGroundFlash(view, ox, oy);
     this.drawMissiles(view, ox, oy);
-    this.fx.drawParticles(this.add, view.particles, this.quality.maxParticles);
-    this.fx.drawFire(this.alpha, this.add, view.blasts, view.now, this.quality.explosionCell, 90, view.wave <= 5);
+    this.fx.drawParticles(this.add, view.particles, this.quality.maxParticles, this.post.isHdr);
+    this.fx.drawFire(
+      this.alpha, this.add, view.blasts, view.now,
+      this.quality.explosionCell, 90, view.wave <= 5,
+      this.post.isHdr, this.quality.frameBlend,
+    );
 
-    // World text and the colour overlays sit above fire, still under post.
     this.worldText.begin();
-    this.fx.drawSmokeTop(this.worldText, view.blasts, view.now);
+    this.fx.drawSmokeTop(this.worldText, view.blasts, view.now, this.quality.frameBlend);
     this.drawWorldText(view, ox, oy);
 
     if (view.flashRed > 0.01) {
-      // Damage reads in Ukrainian colours: a blue wash over the sky, yellow
-      // along the ground. A full red screen looked like a failure state.
       this.worldText.push({ tex: this.white, x: w / 2, y: h * 0.25, w, h: h * 0.5, color: 0x0057b7, alpha: view.flashRed * 0.3 });
       this.worldText.push({ tex: this.white, x: w / 2, y: h * 0.75, w, h: h * 0.5, color: 0xffdd00, alpha: view.flashRed * 0.18 });
     }
@@ -359,13 +476,13 @@ export class Engine {
     this.worldText.flush(this.spriteProg, this.uRes, this.uTex, this.uCam, this.uOrigin, w, h, this.camZoom);
 
     const chroma = view.migFlash > 0 ? Math.min(1.4, view.migFlash / 700) : 0;
-    this.post.present(this.quality.bloom, view.now, chroma, this.quality.tier === 'low' ? 0 : 0.045, {
-      shock: this.shock,
+    this.post.present(view.now, chroma, this.quality.tier === 'low' ? 0 : 0.045, {
+      shocks: this.shocks,
       flash: this.flash,
       zoom: this.camZoom,
     });
 
-    // HUD is drawn after post: always sharp, never bloomed.
+    // HUD draws post-composite so typography stays crisp and unbloomed.
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -380,15 +497,292 @@ export class Engine {
     return this.store.get(key);
   }
 
+  /**
+   * The Moon, where it really is over Odesa, in the phase it really has. It is
+   * exaggerated to 36 px — the true half-degree is two pixels — but the shape,
+   * the side that is lit and the presence of it at all are honest.
+   */
+  private drawMoon(view: FrameView, w: number, h: number) {
+    const wall = Date.now();
+    if (!this.moonMap) {
+      const map = new Image();
+      map.onload = () => { this.moonMap = map; };
+      map.src = MOON_MAP_URL;
+    }
+    // The art budget follows the campaign: a lamp for the ramp, the Moon later.
+    const tier: 0 | 1 | 2 = view.wave <= 5 ? 0 : view.wave < 14 ? 1 : 2;
+    const mapReady = !!this.moonMap;
+    if (!this.moonTex || this.moonTier !== tier || this.moonHasMap !== mapReady
+      || wall - this.moonAt > 600000) {
+      const m = moonView(wall, 46.48, 30.73);
+      const size = tier === 0 ? 96 : tier === 1 ? 160 : 256;
+      this.moonTex = this.store.set(
+        'moon', bakeMoonDisc(this.moonMap, m.illum, m.waxing, size, tier), size, size,
+      );
+      this.moonAt = wall;
+      this.moonAlt = m.alt;
+      this.moonAz = m.az;
+      this.moonIllum = m.illum;
+      this.moonTier = tier;
+      this.moonHasMap = mapReady;
+    }
+    const tex = this.moonTex;
+    // Only the new moon is absent. The game sky is a night sky, so a moon that
+    // is technically below the horizon still sits low in it: phase and side are
+    // real, the height is the approximation.
+    if (!tex || this.moonIllum < 0.03) return;
+    const horizon = h - 64;
+    const shownAlt = Math.max(10, this.moonAlt);
+    const lift = Math.pow(Math.min(1, shownAlt / 70), 0.7);
+    const y = Math.min(horizon - lift * (horizon - 92), horizon - 74);
+    const x = w * Math.min(0.93, Math.max(0.07, (this.moonAz - 45) / 270));
+    const d = tier === 0 ? 40 : tier === 1 ? 50 : 60;
+    const a = 1 - 0.72 * view.blackout;
+    const halo = (0.05 + 0.10 * this.moonIllum) * a;
+    const hdr = this.post.isHdr;
+    // Two haloes: a wide haze and a tight rim, both warmer than the disc.
+    this.alpha.push({ tex: this.glow, x, y, w: d * 3.2, h: d * 3.2, color: 0xfff1cf, alpha: halo, hdr: hdr ? 1.5 : 1 });
+    this.alpha.push({ tex: this.glow, x, y, w: d * 1.5, h: d * 1.5, color: 0xfff8e6, alpha: halo * 0.55, hdr: hdr ? 1.9 : 1 });
+    this.alpha.push({ tex: tex.tex, x, y, w: d, h: d, alpha: a });
+  }
+
   private threatTex(kind: string, retro = false) {
     const map = retro ? this.threatKeysRetro : this.threatKeys;
     const key = map.get(kind) ?? this.threatKeys.get(kind);
     return (key ? this.store.get(key) : null) ?? this.store.get('drone');
   }
 
+  private truckBox(view: FrameView) {
+    if (!view.truck.visible) return null;
+    const retro = view.wave <= 5;
+    const plated = view.wave >= 14;
+    const body = this.tex(retro ? 'truck-retro' : plated ? 'truck-armor' : 'truck');
+    if (!body) return null;
+    const tw = body.w * TRUCK_SCALE;
+    const th = body.h * TRUCK_SCALE;
+    return { tw, th, left: this.w / 2 + view.truck.x - tw / 2, top: this.h - TRUCK_BOTTOM_GAP - th };
+  }
+
+  private pushPuff(p: Puff) {
+    if (this.puffs.length >= PUFF_LIMIT) this.puffs.shift();
+    this.puffs.push(p);
+  }
+
+  private updatePuffs(view: FrameView) {
+    const dtSec = Math.min(0.05, Math.max(0, view.dt) / 1000);
+    if (dtSec <= 0) return;
+    const blocks = 20;
+    const barTop = this.h - 62;
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i];
+      p.life -= dtSec;
+      if (p.life <= 0) { this.puffs.splice(i, 1); continue; }
+      const drag = Math.pow(p.drag, dtSec * 60);
+      p.vx *= drag;
+      p.vy = p.vy * drag + p.lift * dtSec;
+      p.x += p.vx * dtSec;
+      p.y += p.vy * dtSec;
+      p.rot += p.spin * dtSec;
+      // The truck's own smoke is the health bar: when it reaches the strip it
+      // stops being a puff and lights the cell it fell into.
+      if (p.tint !== undefined && p.y >= barTop) {
+        const block = Math.max(0, Math.min(blocks - 1, Math.floor((p.x / Math.max(1, this.w)) * blocks)));
+        const row = p.tint === 0xffd60a ? 1 : 0;
+        const slot = row * blocks + block;
+        this.barLand[slot] = view.now;
+        // The landing puff is gas joining that square: it tops the cell up.
+        this.barFill[slot] = Math.min(1, this.barFill[slot] + 0.35);
+        this.puffs.splice(i, 1);
+      }
+    }
+    this.emitTruckExhaust(view, dtSec);
+    this.emitJetPlumes(view, dtSec);
+  }
+
+  /** Diesel at the pipe: soot, not flame — grey from the first frame. */
+  private emitTruckExhaust(view: FrameView, dtSec: number) {
+    const box = this.truckBox(view);
+    if (!box) return;
+    const speed = Math.abs(this.truckVx);
+    if (speed < 55) { this.truckEmitAcc = 0; return; }
+    const facing = this.truckFacing;
+    // Metered in time, not frames, so a 60 Hz and a 144 Hz screen lay down the
+    // same trail instead of one three times as dense.
+    this.truckEmitAcc += dtSec * Math.min(1.6, speed / 180);
+    while (this.truckEmitAcc > 0.016) {
+      this.truckEmitAcc -= 0.016;
+      const r = Math.random();
+      const life = 0.45 + r * 0.35;
+      // Strictly alternating blue and yellow: a random mix clumps into an
+      // orange streak.
+      this.exhaustFlip = !this.exhaustFlip;
+      this.pushPuff({
+        x: box.left + (facing > 0 ? 3 : box.tw - 3),
+        y: box.top + box.th * 0.72 - this.truckBounce,
+        vx: -facing * (14 + r * 26),
+        vy: 30 + r * 30,
+        life, max: life,
+        size: 5 + r * 6,
+        grow: 1.7,
+        rot: Math.random() * Math.PI * 2,
+        spin: (Math.random() - 0.5) * 2.4,
+        drag: 0.94,
+        lift: 120,
+        soot: 0.5 + r * 0.35,
+        heat: 0.18,
+        tint: this.exhaustFlip ? 0xffd60a : 0x2f7fe0,
+        stretch: 1.0 + Math.min(0.25, speed / 900),
+      });
+    }
+  }
+
+  /** A MiG's pass: a hot core, a soot body that survives it, and a contrail. */
+  private emitJetPlumes(view: FrameView, dtSec: number) {
+    for (const e of view.enemies) {
+      if (e.kind !== 'aviation') continue;
+      const dir = e.flip ? 1 : -1;
+      // Drawn length is capped near 40 * scale; the tail sits just inside it.
+      const tail = e.x - dir * Math.min(e.scale, 3.4) * 15;
+      const ty = e.y + 1;
+
+      const count = Math.max(1, Math.round(dtSec * 70));
+      for (let i = 0; i < count; i++) {
+        const r = Math.random();
+        // Short-lived core: the flame belongs at the nozzle, not smeared down
+        // the trail. The grey line behind it is what the eye should follow.
+        const life = 0.3 + r * 0.25;
+        this.pushPuff({
+          x: tail + (Math.random() - 0.5) * 4,
+          y: ty + (Math.random() - 0.5) * 5,
+          vx: -dir * (70 + r * 90),
+          vy: (Math.random() - 0.5) * 24 + 6,
+          life, max: life,
+          size: 4 + r * 3.5,
+          grow: 1.9,
+          rot: dir > 0 ? 0 : Math.PI,
+          spin: (Math.random() - 0.5) * 1.6,
+          drag: 0.88,
+          lift: 2,
+          soot: 0.4 + r * 0.3,
+          heat: 0.6 + r * 0.4,
+          stretch: 1.35,
+        });
+      }
+
+      // One near-still puff per ~90 ms: the pass leaves a line, not a cloud.
+      const contrails = Math.max(1, Math.round(dtSec * 11));
+      for (let i = 0; i < contrails; i++) {
+        const life = 2.4 + Math.random() * 1.2;
+        this.pushPuff({
+          x: tail, y: ty + (Math.random() - 0.5) * 4,
+          vx: -dir * 12, vy: 1 + Math.random() * 4,
+          life, max: life,
+          size: 9 + Math.random() * 5,
+          grow: 2.2,
+          rot: Math.random() * Math.PI,
+          spin: 0,
+          drag: 0.995,
+          lift: 0,
+          soot: 0.08,
+          heat: 0,
+          stretch: 1.15,
+        });
+      }
+    }
+  }
+
+  private pushPuffSmoke(ox: number, oy: number) {
+    for (const p of this.puffs) {
+      const age = 1 - Math.max(0, p.life) / p.max;
+      const a = Math.max(0, p.life) / p.max;
+      const frame = Math.min(3, Math.floor(age * 4));
+      const col = frame % 4;
+      const row = Math.floor(frame / 4);
+      const size = p.size * (1 + age * (p.grow - 1));
+      // Hot at birth, soot by the end: the plume leaves a grey line once the
+      // white core has burnt out.
+      const cold = lerpHex(0x9aa3ad, 0x2f343a, p.soot);
+      const color = p.tint !== undefined
+        ? lerpHex(p.tint, cold, age * 0.55)
+        : p.heat > 0.02 ? lerpHex(0xffd9a2, cold, Math.min(1, age * 3.2)) : cold;
+      const alpha = a * (0.16 + 0.5 * p.soot) * (p.heat > 0.02 || p.tint !== undefined ? 1 : 0.7);
+      if (alpha <= 0.004) continue;
+      this.alpha.push({
+        tex: this.smokeAtlas,
+        x: p.x + ox, y: p.y + oy,
+        w: size * p.stretch, h: size,
+        rot: p.rot,
+        u0: col / 4, v0: row / 4, u1: (col + 1) / 4, v1: (row + 1) / 4,
+        color,
+        alpha,
+      });
+    }
+  }
+
+  private pushPuffHeat(ox: number, oy: number) {
+    const hdr = this.post.isHdr;
+    for (const p of this.puffs) {
+      if (p.heat <= 0.02) continue;
+      const a = Math.pow(Math.max(0, p.life) / p.max, 2.2);
+      const age = 1 - Math.max(0, p.life) / p.max;
+      const size = p.size * (1.05 + age * 0.9);
+      this.add.push({
+        tex: this.glow,
+        x: p.x + ox, y: p.y + oy,
+        w: size * p.stretch, h: size,
+        color: p.tint ?? 0xffb066,
+        alpha: a * 0.34 * p.heat,
+        hdr: hdr ? 2.2 : 1,
+      });
+    }
+  }
+
+  /**
+   * A ground hit: one broad flash sitting on the skyline, a white core, and a
+   * short column up the face of the block. Everything is anchored at the city
+   * line, so the light stays on the buildings instead of washing the frame.
+   */
+  private drawGroundFlash(view: FrameView, ox: number, oy: number) {
+    const hits = view.groundHits;
+    if (!hits || !hits.length) return;
+    const hdr = this.post.isHdr;
+    const w = this.w, h = this.h;
+    for (const g of hits) {
+      const age = view.now - g.born;
+      if (age < 0 || age > GROUND_FLASH_MS) continue;
+      const t = age / GROUND_FLASH_MS;
+      const fade = Math.pow(1 - t, 2.0);
+      const grow = 0.6 + 0.4 * Math.min(1, age / 90);
+      const span = Math.min(w * 0.9, 440) * grow;
+      this.add.push({
+        tex: this.glow,
+        x: g.x + ox, y: h - 62 + oy,
+        w: span * 1.5, h: span * 0.6,
+        color: 0xffb35c,
+        alpha: 0.62 * fade,
+        hdr: hdr ? 2.0 : 1,
+      });
+      this.add.push({
+        tex: this.glow,
+        x: g.x + ox, y: h - 60 + oy,
+        w: span * 0.6, h: span * 0.32,
+        color: 0xfff1d2,
+        alpha: 0.9 * Math.pow(1 - t, 2.8),
+        hdr: hdr ? 2.8 : 1,
+      });
+      this.add.push({
+        tex: this.glow,
+        x: g.x + ox, y: h - 96 + oy,
+        w: span * 0.42, h: span * 0.55,
+        color: 0xffc074,
+        alpha: 0.38 * fade,
+        hdr: hdr ? 1.8 : 1,
+      });
+    }
+  }
+
   private drawTruck(view: FrameView, ox: number, oy: number) {
     if (!view.truck.visible) return;
-    // The truck matures with the campaign: dusty retro, clean, then plated.
     const retro = view.wave <= 5;
     const plated = view.wave >= 14;
     const body = this.tex(retro ? 'truck-retro' : plated ? 'truck-armor' : 'truck');
@@ -400,67 +794,32 @@ export class Engine {
     const top = h - TRUCK_BOTTOM_GAP - th;
     const by = -this.truckBounce;
     const dtSec = Math.min(0.05, view.dt / 1000);
+    // Mirrored rig: every local x is measured from the far edge and the
+    // one-sided sprites (body, driver, wheels, turret) flip with it, so the
+    // cab, the driver and the gun all stay where the art put them.
+    const flip = this.truckFacing < 0;
+    const rigX = (x: number) => left + (flip ? body.w - x : x) * TRUCK_SCALE;
+    const mirrored = flip ? { u0: 1, u1: 0 } : {};
 
-    // Diesel exhaust: only while the truck is actually rolling.
-    for (let i = this.exhaust.length - 1; i >= 0; i--) {
-      const p = this.exhaust[i];
-      p.life -= dtSec;
-      if (p.life <= 0) { this.exhaust.splice(i, 1); continue; }
-      p.x += p.vx * dtSec;
-      p.y += p.vy * dtSec;
-      p.vy -= 6 * dtSec;
-    }
-    if (Math.abs(this.truckVx) > 55 && Math.random() < 0.55) {
-      const dir = Math.sign(this.truckVx) || 1;
-      this.exhaust.push({
-        x: left + (dir > 0 ? 2 : tw - 2),
-        y: top + th * 0.72 + by,
-        vx: -dir * (28 + Math.random() * 34),
-        vy: -8 - Math.random() * 16,
-        life: 0.55 + Math.random() * 0.35,
-        max: 0.9,
-        size: 7 + Math.random() * 7,
-      });
-      if (this.exhaust.length > 40) this.exhaust.shift();
-    }
-    for (const p of this.exhaust) {
-      const a = Math.max(0, p.life / p.max);
-      const frame = Math.min(3, Math.floor((1 - a) * 4));
-      const col = frame % 4;
-      const row = Math.floor(frame / 4);
-      this.alpha.push({
-        tex: this.smokeAtlas,
-        x: p.x + ox,
-        y: p.y + oy,
-        w: p.size * (1.8 - a * 0.6),
-        h: p.size * (1.8 - a * 0.6),
-        u0: col / 4, v0: row / 4, u1: (col + 1) / 4, v1: (row + 1) / 4,
-        color: 0x6b7280,
-        alpha: a * 0.42,
-      });
-    }
-
-    // Driver first: the cab window is a transparent hole in the body art, so a
-    // head and shoulders show through from behind.
     const driver = this.tex(retro ? 'driver-retro' : 'driver');
     if (driver) {
       this.alpha.push({
         tex: driver.tex,
-        x: left + DRIVER_AT.x * TRUCK_SCALE + ox,
+        x: rigX(DRIVER_AT.x) + ox,
         y: top + DRIVER_AT.y * TRUCK_SCALE + by + oy,
         w: DRIVER_SIZE.w * TRUCK_SCALE,
         h: DRIVER_SIZE.h * TRUCK_SCALE,
+        ...mirrored,
       });
     }
 
-    // The body rocks on its suspension: a stop is a deceleration, and a
-    // deceleration is weight moving forward.
     this.alpha.push({
       tex: body.tex,
       x: left + tw / 2 + ox,
       y: top + th / 2 + by + oy,
       w: tw, h: th,
       rot: view.truck.pitch ?? 0,
+      ...mirrored,
     });
 
     const wheels = retro
@@ -470,27 +829,29 @@ export class Engine {
       if (!wheel) return;
       this.alpha.push({
         tex: wheel.tex,
-        x: left + WHEEL_CENTERS[i].x * TRUCK_SCALE + ox,
+        x: rigX(WHEEL_CENTERS[i].x) + ox,
         y: top + WHEEL_CENTERS[i].y * TRUCK_SCALE + by + oy,
         w: wheel.w * TRUCK_SCALE,
         h: wheel.h * TRUCK_SCALE,
-        rot: view.truck.spin,
+        rot: flip ? -view.truck.spin : view.truck.spin,
+        ...mirrored,
       });
     });
 
     const gun = this.tex(retro ? 'gun-retro' : 'gun') ?? this.tex('gun');
     if (!gun) return;
-    // Pintle mount on the bed rail. The sprite rotates around the anchor, not
-    // its own centre, so the tripod stays planted however the barrel swings.
-    const pivotX = left + GUN_BED.x * TRUCK_SCALE;
+    const pivotX = rigX(GUN_BED.x);
     const basePivotY = top + GUN_BED.y * TRUCK_SCALE;
     const pivotY = basePivotY + by;
-    if (view.aim) {
-      const target = Math.atan2(view.aim.y - basePivotY, view.aim.x - pivotX) - GUN_BASE_ANGLE;
+    if (view.aim && !view.paused) {
+      // Mirroring the rig also mirrors the turret's rest angle, so the barrel
+      // keeps pointing at the crosshair on both sides.
+      const base = flip ? Math.PI - GUN_BASE_ANGLE : GUN_BASE_ANGLE;
+      const target = Math.atan2(view.aim.y - basePivotY, view.aim.x - pivotX) - base;
       const d = Math.atan2(Math.sin(target - this.gunRot), Math.cos(target - this.gunRot));
-      this.gunRot += d * 0.25;
+      this.gunRot += d * (1 - Math.pow(0.75, dtSec * 60));
     }
-    const anchorX = (GUN_ANCHOR.x - gun.w / 2) * GUN_SCALE;
+    const anchorX = ((flip ? gun.w - GUN_ANCHOR.x : GUN_ANCHOR.x) - gun.w / 2) * GUN_SCALE;
     const anchorY = (GUN_ANCHOR.y - gun.h / 2) * GUN_SCALE;
     const cs = Math.cos(this.gunRot), sn = Math.sin(this.gunRot);
     this.alpha.push({
@@ -500,6 +861,7 @@ export class Engine {
       w: gun.w * GUN_SCALE,
       h: gun.h * GUN_SCALE,
       rot: this.gunRot,
+      ...mirrored,
     });
   }
 
@@ -508,8 +870,6 @@ export class Engine {
     for (const e of view.enemies) {
       const t = this.threatTex(e.kind, retro);
       if (!t) continue;
-      // The cap keeps a stray scale from filling the screen. A side-view jet is
-      // wide but short, so its longest side needs more room than a drone's.
       const scale = Math.min(e.scale, 3.4) * 40 / Math.max(1, t.w, t.h);
       this.alpha.push({
         tex: t.tex,
@@ -528,6 +888,7 @@ export class Engine {
 
   private drawMissiles(view: FrameView, ox: number, oy: number) {
     const bullet = this.tex('bullet');
+    const hdr = this.post.isHdr;
     for (const m of view.missiles) {
       if (m.state === 'flying') {
         if (!bullet) continue;
@@ -541,8 +902,16 @@ export class Engine {
           alpha: m.alpha * (1 - 0.72 * view.blackout),
         });
       } else if (m.hits > 0) {
-        this.add.push({ tex: this.glow, x: m.x + ox, y: m.y + oy, w: m.radius * 1.6, h: m.radius * 1.6, color: 0xfde047, alpha: 0.22 });
-        this.add.push({ tex: this.glow, x: m.x + ox, y: m.y + oy, w: m.radius * 2, h: m.radius * 2, color: 0xef4444, alpha: 0.14 });
+        this.add.push({
+          tex: this.glow, x: m.x + ox, y: m.y + oy,
+          w: m.radius * 1.6, h: m.radius * 1.6,
+          color: 0xfde047, alpha: 0.22, hdr: hdr ? 1.55 : 1,
+        });
+        this.add.push({
+          tex: this.glow, x: m.x + ox, y: m.y + oy,
+          w: m.radius * 2, h: m.radius * 2,
+          color: 0xef4444, alpha: 0.14, hdr: hdr ? 1.35 : 1,
+        });
       }
     }
   }
@@ -573,21 +942,17 @@ export class Engine {
 
   private drawHud(view: FrameView, w: number, h: number) {
     const hud = view.hud;
-    // RU flag + score.
     this.alpha.push({ tex: this.white, x: 29.5, y: 22, w: 27, h: 6, color: 0xffffff });
     this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 6, color: 0x0039a6 });
     this.alpha.push({ tex: this.white, x: 29.5, y: 34, w: 27, h: 6, color: 0xd52b1e });
     this.alpha.push({ tex: this.white, x: 29.5, y: 22, w: 27, h: 18, color: 0x334155, alpha: 0.15 });
     this.label(String(hud.score), 50, 26, 24, 0xffffff, 1, 'left');
 
-    // Campaign rail. It used to be 21 tick marks plus a second line, which on
-    // a phone reads as a barcode. One wave, one bar, and the total as a number.
     const railW = Math.min(210, Math.max(130, w * 0.46));
     const railX = (w - railW) / 2;
     const hard = hud.mode === 'hard';
     const onColor = hard ? 0xfb7185 : 0x86efac;
     const prog = Math.max(0, Math.min(1, hud.waveKills / Math.max(1, hud.waveTargets)));
-    // Two sizes: the number is what you read mid-wave, the total is context.
     const waveText = `${this.config.waveLabel} ${hud.wave}`;
     const waveCol = hard ? 0xf87171 : 0x86efac;
     const a = this.text.get(waveText, 12, waveCol);
@@ -607,14 +972,11 @@ export class Engine {
       alpha: 1,
     });
 
-    // Ammo.
     const ammo = Math.floor(hud.ammo);
     const ammoColor = ammo <= 5 ? 0xef4444 : 0xffdd00;
     this.label(String(ammo), w - 16, 26, 24, ammoColor, 1, 'right');
     const bullet = this.tex('bullet');
     if (bullet) {
-      // Keep the art's aspect; drawing a 24x116 bullet into a square is what
-      // made the HUD icon look like a stretched smear.
       const s = 28 / bullet.h;
       this.alpha.push({
         tex: bullet.tex,
@@ -630,7 +992,6 @@ export class Engine {
     this.drawWaveCard(view, w, h);
     if (hud.hint) {
       const lines = hud.hint.split('\n');
-      // Above the action, never over the spot the player is aiming at.
       lines.forEach((line, i) => this.label(line, w / 2, h * 0.25 + i * 18, 15, 0xdbeafe, 0.85));
     }
 
@@ -642,22 +1003,57 @@ export class Engine {
       this.label('MiG DOWN', w / 2, h * 0.7, 34, 0xffffff, Math.min(1, p * 2.2));
     }
 
-    // Health strip. Gone entirely while a footer message owns the bottom: a
-    // dimmed Ukrainian bar still reads as a bright yellow slab.
     if (view.event || view.banner) return;
     const blocks = 20, gap = 2;
     const bw = (w - gap * (blocks - 1)) / blocks;
     const lit = Math.round(Math.max(0, Math.min(1, hud.health / 100)) * blocks);
     const barY = h - 60;
-    const footerDim = 1;
-    this.alpha.push({ tex: this.white, x: w / 2, y: barY + 30, w, h: 60, color: 0x0f172a, alpha: 0.45 * footerDim });
+    this.alpha.push({ tex: this.white, x: w / 2, y: barY + 30, w, h: 60, color: 0x0f172a, alpha: 0.45 });
+    // Each cell is an empty box until the truck's gas fills it. The gas is
+    // drawn as a soft blob inside the frame, breathing, flaring when a puff
+    // lands in it. Health sets how many boxes have gas; the exhaust is the gas.
+    const dtSec = Math.min(0.05, Math.max(0, view.dt) / 1000);
     for (let i = 0; i < blocks; i++) {
       const on = i < lit;
       const x = i * (bw + gap) + bw / 2;
-      this.alpha.push({ tex: this.white, x, y: barY + 16, w: bw, h: 26, color: 0x0057b7, alpha: (on ? 0.92 : 0.16) * footerDim });
-      this.alpha.push({ tex: this.white, x, y: barY + 44, w: bw, h: 26, color: 0xffdd00, alpha: (on ? 0.92 : 0.16) * footerDim });
+      for (let row = 0; row < 2; row++) {
+        const idx = row * blocks + i;
+        const target = on ? 1 : 0;
+        const cur = this.barFill[idx];
+        const rate = target > cur ? 0.9 : 2.4;
+        this.barFill[idx] = cur + Math.sign(target - cur)
+          * Math.min(Math.abs(target - cur), rate * dtSec);
+        const gas = this.barFill[idx];
+        const pulse = on ? Math.max(0, 1 - (view.now - this.barLand[idx]) / 450) : 0;
+        const breathe = 0.5 + 0.5 * Math.sin(view.now * 0.0021 + i * 0.6 + row * 1.7);
+        const y = barY + (row === 0 ? 16 : 44);
+        const frame = row === 0 ? 0x0057b7 : 0xffdd00;
+        const gasCol = row === 0 ? 0x3b82f6 : 0xffe14d;
+        const edge = 0.18 + 0.22 * gas;
+        const b = 1.2;
+        // Empty: four hairline edges, nothing inside.
+        this.alpha.push({ tex: this.white, x, y: y - 12.4, w: bw, h: b, color: frame, alpha: edge });
+        this.alpha.push({ tex: this.white, x, y: y + 12.4, w: bw, h: b, color: frame, alpha: edge });
+        this.alpha.push({ tex: this.white, x: x - bw / 2 + b / 2, y, w: b, h: 26, color: frame, alpha: edge });
+        this.alpha.push({ tex: this.white, x: x + bw / 2 - b / 2, y, w: b, h: 26, color: frame, alpha: edge });
+        // The exhaust is the fill: a soft body of gas that covers the square,
+        // swelling past its edges for a moment when a puff lands in it.
+        if (gas > 0.02) {
+          const swell = 0.96 + 0.04 * gas + 0.12 * pulse + 0.015 * breathe;
+          // A flat body edge to edge, then a soft core: the square reads as
+          // full of gas, not as a lamp in a box.
+          this.alpha.push({ tex: this.white, x, y, w: bw - 2.5, h: 23.5, color: gasCol, alpha: (0.30 + 0.24 * gas + 0.14 * pulse) * Math.min(1, gas * 1.8) });
+          this.alpha.push({
+            tex: this.glow, x, y,
+            w: (bw - 1.5) * swell, h: 24.5 * swell,
+            color: gasCol,
+            alpha: (0.30 + 0.2 * gas + 0.2 * pulse) * Math.min(1, gas * 1.8),
+            hdr: this.post.isHdr ? 1.2 : 1,
+          });
+        }
+      }
     }
-    this.alpha.push({ tex: this.white, x: w / 2, y: barY, w, h: 2, color: 0xffffff, alpha: 0.22 * footerDim });
+    this.alpha.push({ tex: this.white, x: w / 2, y: barY, w, h: 2, color: 0xffffff, alpha: 0.22 });
   }
 
   private drawWaveCard(view: FrameView, w: number, h: number) {
@@ -665,12 +1061,11 @@ export class Engine {
     if (hud.waveFlash <= 0.01) return;
     const a = Math.min(1, hud.waveFlash * 2.2);
     const isThreat = !!hud.threatKind;
-    // The new-threat debut is a proper intro card; ordinary waves stay a slim
-    // banner so they never cover the play area.
+    const isMig = hud.threatKind === 'aviation';
     const cw = Math.min(w - 24, isThreat ? 300 : 320);
-    const ch = isThreat ? 168 : 62;
-    // Wave intros land in the middle of the sky: the screen is clear at that
-    // moment, and a centred line reads as a beat, not a HUD strip.
+    // A MiG is a wide side view turned on its end, so it needs the taller card
+    // to exist at any size at all.
+    const ch = isThreat ? (isMig ? 200 : 168) : 62;
     const cy = h * 0.4;
     this.alpha.push({ tex: this.white, x: w / 2, y: cy, w: cw, h: ch, color: 0x020617, alpha: (isThreat ? 0.8 : 0.62) * a });
     this.alpha.push({ tex: this.white, x: w / 2, y: cy - ch / 2, w: cw, h: 1.5, color: 0x67e8f9, alpha: 0.65 * a });
@@ -680,13 +1075,20 @@ export class Engine {
       this.label(hud.waveTitle, w / 2, cy - ch / 2 + 20, 11, 0x67e8f9, a);
       const t = this.threatTex(hud.threatKind!, view.wave <= 5);
       if (t) {
-        // Fit the longest side, but never let a wide sprite (the MiG) come out
-        // as a sliver: its short side gets a floor too.
-        const s = Math.min(
-          Math.max(96 / Math.max(t.w, t.h), 38 / Math.min(t.w, t.h)),
-          260 / t.w,
-        );
-        this.alpha.push({ tex: t.tex, x: w / 2, y: cy - 6, w: t.w * s, h: t.h * s, alpha: a });
+        // Fit the art inside the card, never grow it to fill: the title row and
+        // the caption row are reserved, and the rotated footprint is what has
+        // to fit. The old max() heuristic let a tall missile art run straight
+        // over the title and out of the card.
+        const artW = isMig ? t.h : t.w;
+        const artH = isMig ? t.w : t.h;
+        const s = Math.min((cw - 46) / Math.max(1, artW), (ch - 74) / Math.max(1, artH));
+        this.alpha.push({
+          tex: t.tex, x: w / 2, y: cy, w: t.w * s, h: t.h * s,
+          u0: isMig ? 1 : 0,
+          u1: isMig ? 0 : 1,
+          rot: isMig ? -Math.PI / 2 : 0,
+          alpha: a,
+        });
       }
       const nameSize = hud.waveSub.length > 22 ? 12 : 15;
       this.label(hud.waveSub, w / 2, cy + ch / 2 - 26, nameSize, 0xffffff, a);
@@ -709,6 +1111,7 @@ export class Engine {
     this.text.clear();
     this.gl.deleteTexture(this.white);
     this.gl.deleteTexture(this.explosionAtlas);
+    this.gl.deleteTexture(this.explosionAtlasRetro);
     this.gl.deleteTexture(this.smokeAtlas);
     this.gl.deleteTexture(this.glow);
     this.gl.deleteTexture(this.ringTex);

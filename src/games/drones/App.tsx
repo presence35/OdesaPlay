@@ -1,5 +1,5 @@
 ﻿import React, { useEffect, useRef, useState } from 'react';
-import { Play, Volume2, VolumeX, Music, Zap, BarChart3, X } from 'lucide-react';
+import { Play, Volume2, VolumeX, Music, BarChart3, X, Loader2 } from 'lucide-react';
 import GameEndScreen from '../GameEndScreen';
 import { TRANSLATIONS, Lang } from './translations';
 import { motion, AnimatePresence } from 'motion/react';
@@ -15,7 +15,7 @@ import { cachedCity, cachedLocation, resolveCity } from './city';
 import { threatUrl } from './threatArt';
 
 // Shown unobtrusively on the intro so a shared build is identifiable.
-const APP_VERSION = 'v1.4.23';
+const APP_VERSION = 'v1.4.37';
 
 // Same-origin host keeps a short console trail; the iframe writes into it.
 const logHost = (message: string) => {
@@ -49,19 +49,13 @@ const FINE_POINTER = typeof window !== 'undefined'
 import LoadingTrident from '../../components/LoadingTrident';
 import { paletteFor, styleForKind, blastMs, type Blast } from './blastStyle';
 import { Engine } from './engine';
+import { ensureSatellites, ensureStarlink, satelliteOverUkraine, starlinksOverUkraine } from './satellites';
 
-// The Starlink satellite mark: central bus, two solar wings, small uplink arc.
+// The Starlink mark is the supplied logo's X, cropped by the art pass; drawing
+// a satellite instead was inventing a brand.
 const StarlinkMark = ({ className = '' }: { className?: string }) => (
-  <svg viewBox="0 0 32 22" className={className} aria-hidden="true">
-    <g fill="currentColor">
-      <rect x="1.5" y="7.4" width="11" height="5.2" rx="0.9" transform="rotate(-13 7 10)" />
-      <rect x="19.5" y="7.4" width="11" height="5.2" rx="0.9" transform="rotate(-13 25 10)" />
-      <rect x="13" y="5.6" width="6" height="9.2" rx="1.4" />
-      <rect x="14.2" y="3.6" width="3.6" height="1.2" rx="0.6" opacity="0.8" />
-    </g>
-    <path d="M10.5 3.6c3.4-2.4 8.6-2.4 11 0" stroke="currentColor" strokeWidth="1.1"
-      strokeLinecap="round" fill="none" opacity="0.55" />
-  </svg>
+  <img src="/games/drones/starlink-mark.png" alt="" aria-hidden="true"
+    className={className} style={{ filter: 'invert(1) contrast(1.15)' }} />
 );
 
 type GameState = 'menu' | 'playing' | 'gameover' | 'win';
@@ -92,18 +86,41 @@ const THREAT_ART: Record<DroneKind, string> = {
 const threatArtUrl = (kind: DroneKind, pack: IconPack) =>
   threatUrl(pack, THREAT_ART[kind]);
 
-// A power line letting go: one horizontal arc, seeded so it is the same shape
-// every frame instead of a new scribble on each render.
-const boltPoints = (y: number, seed: number, steps = 14) => {
-  const pts: string[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const x = (i / steps) * 100;
-    const raw = Math.sin(seed * 12.9898 + i * 7.233) * 43758.5453;
-    const j = (raw - Math.floor(raw)) * 2 - 1;
-    const edge = i === 0 || i === steps;
-    pts.push(`${x.toFixed(1)},${(y + (edge ? 0 : j * 3.6)).toFixed(1)}`);
-  }
-  return pts.join(' ');
+// The footer's broken power line: a jagged horizontal bolt, split in two so it
+// reads as snapped cable rather than a drawn squiggle. Vector, so it stays
+// crisp at any density — and alive: the cable flickers and a spark runs along
+// it, so the outage announces itself instead of cutting in.
+const BoltLine = ({ className = '' }: { className?: string }) => {
+  const jitter = (i: number) => {
+    const raw = Math.sin(i * 12.9898 + 4.7) * 43758.5453;
+    return (raw - Math.floor(raw)) * 2 - 1;
+  };
+  const seg = (from: number, to: number) => {
+    const pts: string[] = [];
+    const n = 7;
+    for (let k = 0; k <= n; k++) {
+      const t = from + (to - from) * (k / n);
+      const x = t * 120;
+      const edge = k === 0 || k === n;
+      pts.push(`${x.toFixed(1)},${(12 + (edge ? 0 : jitter(k + from * 17) * 9.5)).toFixed(1)}`);
+    }
+    return pts.join(' ');
+  };
+  return (
+    <svg viewBox="0 0 120 24" preserveAspectRatio="none" className={`bolt-line ${className}`} aria-hidden="true">
+      {[seg(0, 0.47), seg(0.53, 1)].map((pts, i) => (
+        <g key={i}>
+          <polyline className="bolt-glow" points={pts} fill="none" stroke="#ffb020" strokeOpacity={0.4}
+            strokeWidth={5} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          <polyline points={pts} fill="none" stroke="#fffbe6"
+            strokeWidth={1.5} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          <polyline className="bolt-spark" points={pts} fill="none" stroke="#ffe9a8"
+            strokeWidth={2.6} strokeLinejoin="round" strokeDasharray="12 108" strokeDashoffset="0"
+            vectorEffect="non-scaling-stroke" />
+        </g>
+      ))}
+    </svg>
+  );
 };
 
 interface DroneSpec {
@@ -130,6 +147,15 @@ const DRONES: Record<DroneKind, DroneSpec> = {
   diver:    { kind: 'diver',    hp: 1, speed: 2.6, scale: 1.2,  tint: 0xffb38a, score: 3, minWave: 10, heavy: false },
 };
 
+// One roster, three jobs: scouts report, strike drones hunt, heavies carry
+// ordnance. The intro lists them this way so the wave you pick reads as a
+// cast, not a spreadsheet.
+const THREAT_GROUPS: { key: 'scout' | 'strike' | 'heavy'; kinds: DroneKind[] }[] = [
+  { key: 'scout', kinds: ['basic'] },
+  { key: 'strike', kinds: ['swooper', 'weaver', 'fpv', 'diver', 'swarm'] },
+  { key: 'heavy', kinds: ['cruise', 'ballistic', 'kab', 'tank', 'aviation'] },
+];
+
 // Three settings, named for the sea rather than the letter: Берег (shore) is
 // for unwinding, Море (sea) is the real game, Шторм (storm) is for people who
 // want the sky to fight back. Positive pressure means overwhelmed (slower),
@@ -144,8 +170,10 @@ const HARDEST = { pressure: -0.15, ammo: 0.9 };
 const GRADES = 10;
 
 const difficultyFor = (stress: number, skill: number) => {
-  const gap = Math.max(-1, Math.min(1, (skill - stress) / 100));
-  const grade = Math.round(((gap + 1) / 2) * GRADES) / GRADES;
+  // Both sliders push the same way: the run gets harder with how much you say
+  // you can carry and how much you say you've got. Max on both is the storm.
+  const combined = Math.max(0, Math.min(1, (stress + skill) / 200));
+  const grade = Math.round(combined * GRADES) / GRADES;
   return {
     grade,
     mode: (grade >= 0.8 ? 'hard' : grade <= 0.2 ? 'easy' : 'normal') as Mode,
@@ -224,6 +252,13 @@ const tierDelay = (t: number) => 1 + t * 0.18;
 // Slow heavy drones used to drift down from the top for ~30s, giving the player
 // a free look. They now warp in close to the city with a short flash instead.
 const WARP_MS = 300;
+// Three seconds of warning before the sky goes dark — the footer has to read as
+// the grid complaining, not as a jump cut into a black screen.
+const POWER_WARN_MS = 3000;
+// The Starlink outage gets a spoken warning too, but on screen rather than in
+// the footer: a footer chip is what you read after the fact, and by then the
+// feed has already dropped.
+const STARLINK_WARN_MS = 2600;
 const WARP_KINDS = new Set<DroneKind>(['tank']);
 // Ordnance flies true: no banking wobble and no hard-mode weave.
 const STRAIGHT_KINDS = new Set<DroneKind>(['cruise', 'ballistic', 'kab']);
@@ -445,6 +480,40 @@ const triggerHaptic = (type: 'shot' | 'kill' | 'combo' | 'hit' | 'leak') => {
   }
 };
 
+// Oko's feed speaks Ukrainian raion names with the level glued on
+// ("Березівський район: yellow"). The card wants the name and the colour, not
+// the word, and English readers want the name in Latin.
+const ALERT_LEVEL_COLOUR: Record<string, string> = {
+  green: '#34d399',
+  yellow: '#facc15',
+  orange: '#fb923c',
+  red: '#ef4444',
+  blue: '#60a5fa',
+  purple: '#c084fc',
+};
+
+const RAION_EN: Record<string, string> = {
+  'Березівський': 'Berezivka',
+  'Білгород-Дністровський': 'Bilhorod-Dnistrovskyi',
+  'Болградський': 'Bolhrad',
+  'Ізмаїльський': 'Izmail',
+  'Одеський': 'Odesa',
+  'Подільський': 'Podilsk',
+  'Роздільнянський': 'Rozdilna',
+};
+
+function zoneParts(raw: string): { name: string; level: string } {
+  const i = raw.lastIndexOf(':');
+  if (i <= 0) return { name: raw.trim(), level: '' };
+  return { name: raw.slice(0, i).trim(), level: raw.slice(i + 1).trim().toLowerCase() };
+}
+
+function zoneLabel(name: string, lang: string): string {
+  if (lang !== 'en') return name;
+  const stem = name.replace(/\s*район$/i, '').trim();
+  return RAION_EN[stem] ?? stem;
+}
+
 export default function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [gameState, setGameState] = useState<GameState>('menu');
@@ -576,6 +645,55 @@ export default function App() {
     return () => { if (signTimerRef.current) clearTimeout(signTimerRef.current); };
   }, [initials, gameState]);
 
+  // A satellite is over Ukraine for a few minutes at a time, so the game polls
+  // real TLEs and lets one cross the sky when it genuinely is. If the fetch
+  // fails, nothing pretends to be a pass.
+  const [satPass, setSatPass] = useState<string | null>(null);
+  const satShownRef = useRef<string | null>(null);
+  // The Starlink shell: a train of dots, real sub-points, same rule as the ISS.
+  const [starTrain, setStarTrain] = useState(0);
+  const starShownRef = useRef(false);
+  useEffect(() => {
+    let alive = true;
+    let hideTimer: ReturnType<typeof setTimeout> | null = null;
+    let starTimer: ReturnType<typeof setTimeout> | null = null;
+    const tick = () => {
+      const over = satelliteOverUkraine();
+      if (!alive) return;
+      if (!over) { satShownRef.current = null; return; }
+      if (satShownRef.current === over.name) return;
+      satShownRef.current = over.name;
+      setSatPass(over.name);
+      if (hideTimer) clearTimeout(hideTimer);
+      // One crossing per pass: the dot does not loop while the satellite is
+      // still up there.
+      hideTimer = setTimeout(() => { if (alive) setSatPass(null); }, 52000);
+    };
+    const tickStars = () => {
+      const list = starlinksOverUkraine();
+      if (!alive) return;
+      if (!list.length) { starShownRef.current = false; return; }
+      if (starShownRef.current) return;
+      starShownRef.current = true;
+      setStarTrain(list.length);
+      if (starTimer) clearTimeout(starTimer);
+      starTimer = setTimeout(() => { if (alive) setStarTrain(0); }, 48000);
+    };
+    void ensureSatellites().then(() => { if (alive) tick(); });
+    // The Starlink TLEs are a megabyte: fetch them after the stations have
+    // landed so the first pass of the evening never waits on them.
+    void ensureSatellites()
+      .then(() => ensureStarlink())
+      .then(() => { if (alive) tickStars(); });
+    const id = setInterval(() => { tick(); tickStars(); }, 15000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+      if (hideTimer) clearTimeout(hideTimer);
+      if (starTimer) clearTimeout(starTimer);
+    };
+  }, []);
+
   const [isMuted, setIsMuted] = useState(false);
   const [sfxOn, setSfxOn] = useState(true);
   const [musicOn, setMusicOn] = useState(true);
@@ -616,10 +734,14 @@ export default function App() {
   const [disruptAnnounce, setDisruptAnnounce] = useState(false);
   const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const disruptSecondsRef = useRef(0);
-  // DTEK's warning counter, 2 then 1. It is the only clock the game shows, and
-  // only because the outage has not started yet.
-  const [dtekWarn, setDtekWarn] = useState(0);
-  const dtekRef = useRef(0);
+  // The outage announces itself before the lights go: the footer bolts flicker
+  // and a countdown runs, so the blackout never feels like a bug.
+  const [powerWarn, setPowerWarn] = useState(0);
+  const powerWarnRef = useRef(0);
+  // Starlink's own pre-warning: a short card in the play area, because a feed
+  // failure is news the player has to read before the sky changes under them.
+  const [feedWarn, setFeedWarn] = useState(false);
+  const feedWarnRef = useRef(false);
   const setDisruptionKind = (kind: 'starlink' | 'blackout' | null) => {
     if (disruptionRef.current === kind) return;
     disruptionRef.current = kind;
@@ -668,6 +790,9 @@ export default function App() {
   };
   const [airAlert, setAirAlert] = useState<AirAlert | null>(() => readAlert());
   const [alertOpen, setAlertOpen] = useState(false);
+  // The Oko card is a place to read: the run holds still underneath it.
+  const alertCardRef = useRef(false);
+  alertCardRef.current = alertOpen;
   // Real alerts are opt-out, but the switch only appears once the player has
   // actually been interrupted twice — nobody should meet a setting before the
   // thing it controls.
@@ -685,9 +810,12 @@ export default function App() {
   // The breath beat between waves: state, timer, and the frame it started.
   const [breathOn, setBreathOn] = useState(false);
   const breathTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const breathDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endBreath = () => {
     if (breathTimerRef.current) clearTimeout(breathTimerRef.current);
+    if (breathDelayRef.current) clearTimeout(breathDelayRef.current);
     breathTimerRef.current = null;
+    breathDelayRef.current = null;
     setBreathOn(false);
   };
   const [strikeOver, setStrikeOver] = useState<'starlink' | 'blackout' | null>(null);
@@ -724,6 +852,10 @@ export default function App() {
   const resumeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The truck reuses the shooter's car engine sample when it drives in.
   const truckEngineRef = useRef<HTMLAudioElement | null>(null);
+  // The MiG's engine loops while a jet is on screen; the volume is ramped every
+  // frame so it fades in on the pass and out when the sky is clear again.
+  const migEngineRef = useRef<HTMLAudioElement | null>(null);
+  const migOnRef = useRef(false);
 
   // Game time advances only while the game is actually running. Every in-game
   // deadline (spawns, disruptions, wave cards, assists, blasts) uses this clock,
@@ -816,6 +948,15 @@ export default function App() {
   const [recovering, setRecovering] = useState(false);
   const recoveringRef = useRef(false);
   const [engineVersion, setEngineVersion] = useState(0);
+  // Pressed-and-working: the renderer rebuild is synchronous and long enough
+  // that a button with no acknowledgement reads as broken.
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
+  useEffect(() => {
+    if (!starting) return;
+    const t = setTimeout(() => { startingRef.current = false; setStarting(false); }, 9000);
+    return () => clearTimeout(t);
+  }, [starting]);
   // A GPU/texture crash is recoverable: rebuild the whole renderer and its
   // textures instead of leaving a blank canvas behind.
   useEffect(() => {
@@ -860,6 +1001,10 @@ export default function App() {
   const [selectedLevel, setSelectedLevel] = useState(1);
   const railRef = useRef<HTMLDivElement>(null);
   const railDragRef = useRef(false);
+  // What the menu sky should show: updated every render so the canvas follows
+  // the wave rail without re-creating the render loop.
+  const previewWaveRef = useRef(1);
+  previewWaveRef.current = selectedLevel;
   // Advanced-mouse state. All of it is additive: with no tilt, no side buttons
   // and a normal polling rate, controls are exactly the old left-click-only.
   const pointerRef = useRef({ x: 0, y: 0, active: false });
@@ -1045,9 +1190,17 @@ export default function App() {
     audio.preload = 'auto';
     audio.volume = 0.45;
     truckEngineRef.current = audio;
+    const mig = new Audio('/games/drones/audio/mig_engine.ogg');
+    mig.preload = 'auto';
+    mig.loop = true;
+    mig.volume = 0;
+    migEngineRef.current = mig;
     const pauser = {
-      pause: () => audio.pause(),
-      resume: () => { if (!audio.paused && audio.currentTime > 0) audio.play().catch(() => {}); },
+      pause: () => { audio.pause(); mig.pause(); },
+      resume: () => {
+        if (!audio.paused && audio.currentTime > 0) audio.play().catch(() => {});
+        if (migOnRef.current) mig.play().catch(() => {});
+      },
     };
     registerSoundPauser(pauser);
     return () => {
@@ -1055,6 +1208,10 @@ export default function App() {
       audio.pause();
       audio.src = '';
       truckEngineRef.current = null;
+      mig.pause();
+      mig.src = '';
+      migEngineRef.current = null;
+      migOnRef.current = false;
     };
   }, []);
 
@@ -1135,9 +1292,11 @@ export default function App() {
       const game = useRef({
     score: 0, health: 100, ammo: 40, wave: 1, manifest: [] as DroneSpec[], manifestIndex: 0,
     enemies: [] as Enemy[], missiles: [] as Missile[], particles: [] as Particle[],
+    spawnPulses: [] as { x: number; y: number; born: number }[],
     lastTime: 0, nextSpawn: 0, anthemFxAt: 0, missileCount: 0, enemyCount: 0,
     shots: 0, hits: 0, kills: 0, leaks: 0, maxCombo: 0, damageTaken: 0, startedAt: 0,
     damageAtWaveStart: 0,
+    lastBreathWave: -99,
     pressure: 0, perf: [] as PerfEvent[], pressureSeed: 0,
     handicapSum: 0, handicapMs: 0,
     surgeEase: 0, boostEase: 1, zoneEase: 1,
@@ -1156,6 +1315,7 @@ export default function App() {
     seenDisrupt: { blackout: false, starlink: false },
     pendingDisruptKind: null as 'starlink' | 'blackout' | null, pendingDisruptAt: 0,
     floatingTexts: [] as FloatingText[], blasts: [] as Blast[],
+    groundHits: [] as { x: number; born: number }[],
     stars: Array.from({ length: 60 }, () => ({
       x: Math.random(), y: Math.random(), size: Math.random() * 1.5 + 0.5, alpha: Math.random() * 0.8 + 0.2
     })),
@@ -1270,18 +1430,15 @@ export default function App() {
       if (k === 's' || k === 'e') {
         if (g.disruptKind || g.holdKind) return;
         const kind = k === 's' ? 'starlink' : 'blackout';
+        g.holdKind = kind;
+        g.holdUntil = gameNow() + (kind === 'blackout' ? POWER_WARN_MS : STARLINK_WARN_MS);
         if (kind === 'blackout') {
-          g.holdKind = 'blackout';
-          g.holdUntil = gameNow() + 2000;
-          dtekRef.current = 2;
-          setDtekWarn(2);
-          return;
+          powerWarnRef.current = POWER_WARN_MS / 1000;
+          setPowerWarn(POWER_WARN_MS / 1000);
+        } else {
+          feedWarnRef.current = true;
+          setFeedWarn(true);
         }
-        g.disruptKind = kind;
-        g.disruptUntil = gameNow() + 4200 + Math.random() * 16800;
-        g.disruptSpawnAt = gameNow() + 800;
-        setDisruptTotal(8000);
-        setDisruptionKind(kind);
         return;
       }
       // m: a MiG pass, right now.
@@ -1369,12 +1526,9 @@ export default function App() {
 
   // The start screen shows the same oko art that flies in play, not stand-in
   // glyphs — every row's picture now matches its threat type.
-  const threatPic = (kind: DroneKind, unlocked: boolean) => (
-    <img src={threatArtUrl(kind, iconPack)} alt="" className="h-4 w-4 shrink-0 object-contain"
-      style={{
-        opacity: unlocked ? 0.9 : 0.25,
-        transform: kind === 'basic' ? 'rotate(180deg)' : undefined,
-      }} />
+  const threatPic = (kind: DroneKind, unlocked: boolean, size = 'h-4 w-4') => (
+    <img src={threatArtUrl(kind, iconPack)} alt="" className={`${size} shrink-0 object-contain`}
+      style={{ opacity: unlocked ? 0.9 : 0.25 }} />
   );
 
   // Each wave the truck picks a new parking spot. The entry side is always the
@@ -1387,7 +1541,7 @@ export default function App() {
     return { x: start, target };
   };
 
-  const startGame = () => {
+  const beginRun = () => {
     if (resumeFallbackRef.current) clearTimeout(resumeFallbackRef.current);
     resumeFallbackRef.current = null;
     // The menu's song ends the moment the player commits.
@@ -1400,8 +1554,10 @@ export default function App() {
     setReminderNote(null);
     setStrikeOver(null);
     setFakeOut(false);
-    setDtekWarn(0);
-    dtekRef.current = 0;
+    setPowerWarn(0);
+    powerWarnRef.current = 0;
+    setFeedWarn(false);
+    feedWarnRef.current = false;
     initialsTouchedRef.current = false;
     setActiveInitial(null);
     if (signTimerRef.current) clearTimeout(signTimerRef.current);
@@ -1450,11 +1606,12 @@ export default function App() {
     game.current = {
       ...game.current, mode: difficulty.mode, ammoMul: preset.ammo, score: startScore, health: 100,
       ammo: ammoForWave(manifest, tierRef.current, startWave, preset.ammo, anthemRef.current, initialPressure), wave: startWave,
-      manifest, manifestIndex: 0, enemies: [], missiles: [], particles: [],
+      manifest, manifestIndex: 0, enemies: [], missiles: [], particles: [], spawnPulses: [],
       lastTime: now, nextSpawn: now + 1100, anthemFxAt: now,
       shots: 0, hits: 0, kills: 0, leaks: 0, maxCombo: 0, damageTaken: 0, startedAt: now,
       damageAtWaveStart: 0,
-      missileCount: 0, enemyCount: 0, screenShake: 0, flashRed: 0, waveFlashTimer: 2000, waveFlashStart: now, threatKind: null, lowAmmoTimer: 0, floatingTexts: [], blasts: [],
+      lastBreathWave: -99,
+      missileCount: 0, enemyCount: 0, screenShake: 0, flashRed: 0, waveFlashTimer: 2000, waveFlashStart: now, threatKind: null, lowAmmoTimer: 0, floatingTexts: [], blasts: [], groundHits: [],
       pressure: initialPressure, perf: [], pressureSeed: initialPressure,
       handicapSum: 0, handicapMs: 0,
       surgeEase: 0, boostEase: 1, zoneEase: 1,
@@ -1488,6 +1645,21 @@ export default function App() {
     setGameState('playing');
     if (window.parent) window.parent.postMessage({ type: 'ODESAPLAY_GAME_STARTED' }, window.location.origin);
   };
+  // A press has to reach the screen before the renderer rebuild takes the main
+  // thread. React flushes the effect that builds the engine in the same task as
+  // the click, so without this gap the busy screen is never painted and the
+  // button looks dead for the whole wait.
+  const startGame = () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
+    // Two frames: the first commits the busy screen, the browser paints it, and
+    // only then does the second hand the main thread to the engine build.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      startingRef.current = false;
+      beginRun();
+    }));
+  };
   // The keyboard listener lives for the whole session, so it calls through a
   // ref and always gets the current difficulty and wave.
   startGameRef.current = startGame;
@@ -1512,6 +1684,11 @@ export default function App() {
     let engineW = 1, engineH = 1;
     let lastNow = performance.now();
     let lastWave = game.current.wave;
+    // A paused game should cost nothing: the canvas keeps its last frame until
+    // something actually changes.
+    let frozenRendered = false;
+    let frozenW = 0;
+    let frozenH = 0;
 
     const engineConfig = {
       iconPack,
@@ -1535,6 +1712,8 @@ export default function App() {
         engineW = Math.max(1, parent.clientWidth);
         engineH = Math.max(1, parent.clientHeight);
         engine.prebakeSky(game.current.wave);
+        startingRef.current = false;
+        setStarting(false);
 
         const canvas = engine.canvas;
         const local = (e: PointerEvent | MouseEvent) => {
@@ -1547,7 +1726,7 @@ export default function App() {
         const down = (e: PointerEvent) => {
           const g = game.current;
           if (e.pointerType !== 'touch' && ((e.button !== 0 && e.button !== 2) || !e.isPrimary)) return;
-          if (gameStateRef.current !== 'playing' || pausedRef.current || airPausedRef.current) return;
+          if (gameStateRef.current !== 'playing' || pausedRef.current || airPausedRef.current || alertCardRef.current) return;
           if (g.health <= 0) return;
           const p = local(e);
           notePointerNearPause(p.x, p.y, engineW, engineH);
@@ -1621,6 +1800,8 @@ export default function App() {
       } catch (err) {
         logHost(`engine init failed: ${String(err)}`);
         setRenderError(String(err));
+        startingRef.current = false;
+        setStarting(false);
       }
     })();
 
@@ -1787,22 +1968,17 @@ export default function App() {
           g.disruptCount++;
           g.lastScheduledWave = g.wave;
           g.seenDisrupt[kind] = true;
+          // Both events announce themselves first, each in its own voice: the
+          // blackout counts down in the footer, the Starlink feed says on screen
+          // that it is failing before it fails.
+          g.holdKind = kind;
+          g.holdUntil = timeMs + (kind === 'blackout' ? POWER_WARN_MS : STARLINK_WARN_MS);
           if (kind === 'blackout') {
-            // DTEK announces the outage before the lights go: two seconds of
-            // warning, then the sky fades rather than swaps.
-            g.holdKind = kind;
-            g.holdUntil = timeMs + 2000;
-            dtekRef.current = 2;
-            setDtekWarn(2);
+            powerWarnRef.current = POWER_WARN_MS / 1000;
+            setPowerWarn(POWER_WARN_MS / 1000);
           } else {
-            g.disruptKind = kind;
-            g.disruptUntil = timeMs + duration;
-            // The reveal holds new spawns for three seconds, but anything already
-            // in the air keeps flying: the blackout is not a ceasefire.
-            g.disruptSpawnAt = timeMs + 3000;
-            setDisruptTotal(duration);
-            setDisruptionKind(kind);
-            triggerHaptic('hit');
+            feedWarnRef.current = true;
+            setFeedWarn(true);
           }
         }
         if (g.holdKind) {
@@ -1813,16 +1989,22 @@ export default function App() {
             g.disruptKind = held;
             g.disruptUntil = timeMs + duration;
             g.disruptSpawnAt = timeMs + 3000;
+            if (g.manifestIndex >= g.manifest.length - 2) {
+              g.manifest.push(...buildManifest(g.wave, g.pressure, tier).slice(0, 4));
+              g.waveTargets = g.manifest.length;
+            }
             setDisruptTotal(duration);
             setDisruptionKind(held);
             triggerHaptic('hit');
-            dtekRef.current = 0;
-            setDtekWarn(0);
-          } else {
+            powerWarnRef.current = 0;
+            setPowerWarn(0);
+            feedWarnRef.current = false;
+            setFeedWarn(false);
+          } else if (g.holdKind === 'blackout') {
             const secs = Math.max(1, Math.ceil((g.holdUntil - timeMs) / 1000));
-            if (secs !== dtekRef.current) {
-              dtekRef.current = secs;
-              setDtekWarn(secs);
+            if (secs !== powerWarnRef.current) {
+              powerWarnRef.current = secs;
+              setPowerWarn(secs);
             }
           }
         }
@@ -1856,14 +2038,15 @@ export default function App() {
           }
         }
 
-        if (g.screenShake > 0) g.screenShake *= 0.9;
-        if (g.screenShake < 0.5) g.screenShake = 0;
-
         // All speeds are px/second and integrated with dt — a 60Hz and a 120Hz device
         // now see identical world speed. The dt cap stops a frame hitch from
         // teleporting a drone past a blast it should have been caught by.
         const dt = timeMs - g.lastTime;
         g.lastTime = timeMs;
+        // Shake decays per frame, so it has to be re-based onto dt or a 120 Hz
+        // phone calms down in half the time.
+        if (g.screenShake > 0) g.screenShake *= Math.pow(0.9, dt / 16.667);
+        if (g.screenShake < 0.5) g.screenShake = 0;
         // The relief winds down over a full minute: no cliff, no punishment.
         if (g.relief > 0) g.relief = Math.max(0, g.relief - dt / 60000);
 
@@ -2113,6 +2296,12 @@ export default function App() {
               });
               g.byKind[spec.kind].seen++;
               if (warping) spawnExplosion(x, spawnY, '#22d3ee', starlink ? 12 : 8, 3);
+              // Tell the renderer exactly where this one came out, so the
+              // portal flares at the throat instead of guessing at its centre.
+              if (starlink && spec.kind !== 'aviation') {
+                g.spawnPulses.push({ x, y: spawnY, born: timeMs });
+                if (g.spawnPulses.length > 8) g.spawnPulses.shift();
+              }
             }
 
             let baseDelay = 2000 * delayScale(g.pressure) / tierDelay(tier)
@@ -2191,24 +2380,36 @@ export default function App() {
                 .filter(k => g.manifest.some(d => d.kind === k));
               // Nothing flies while the card is still readable: the first
               // threat only arrives as it finishes fading.
-              g.nextSpawn = timeMs + (fresh.length ? 3000 : 1600);
-              // A wave that hurt gets a breath before the next one, not a
-              // countdown. Thirty damage is one truck hit plus a leak.
+              const cardMs = fresh.length ? 3200 : 1600;
+              g.nextSpawn = timeMs + cardMs;
+              // A breath is for a player who is actually drowning, not for
+              // every wave that cost a hit: 40 damage, under 60 health, and at
+              // least four waves since the last one. Otherwise it interrupted a
+              // run that was never in trouble.
               const hurt = g.damageTaken - g.damageAtWaveStart;
               g.damageAtWaveStart = g.damageTaken;
-              if (hurt >= 30) {
-                g.nextSpawn = Math.max(g.nextSpawn, timeMs + 4200);
+              const wantsBreath = hurt >= 40 && g.health <= 60 && g.wave - g.lastBreathWave >= 4;
+              if (wantsBreath) {
+                g.lastBreathWave = g.wave;
+                const breathEndsAt = timeMs + cardMs + 4200;
+                g.nextSpawn = Math.max(g.nextSpawn, breathEndsAt);
                 // The truck waits its turn: no engine noise, no drive-in
                 // behind the breathing circle.
-                g.truckMoveAt = timeMs + 4200;
+                g.truckMoveAt = breathEndsAt;
                 g.pendingTruckX = spot.x;
                 g.pendingTruckTarget = spot.target;
+                if (breathDelayRef.current) clearTimeout(breathDelayRef.current);
                 if (breathTimerRef.current) clearTimeout(breathTimerRef.current);
-                setBreathOn(true);
-                breathTimerRef.current = setTimeout(() => {
-                  breathTimerRef.current = null;
-                  setBreathOn(false);
-                }, 4200);
+                // The card reads first, then the breath: two overlays at once
+                // hid the announcement of the wave that follows.
+                breathDelayRef.current = setTimeout(() => {
+                  breathDelayRef.current = null;
+                  setBreathOn(true);
+                  breathTimerRef.current = setTimeout(() => {
+                    breathTimerRef.current = null;
+                    setBreathOn(false);
+                  }, 4200);
+                }, cardMs);
               } else {
                 g.truckX = spot.x;
                 g.truckTargetX = spot.target;
@@ -2216,7 +2417,7 @@ export default function App() {
               }
               g.threatKind = fresh.length ? fresh[0] : null;
               g.waveFlashStart = timeMs;
-              g.waveFlashTimer = fresh.length ? 3200 : 1600;
+              g.waveFlashTimer = cardMs;
             }
           }
         }
@@ -2411,6 +2612,7 @@ export default function App() {
               playSound('explosion', g.muted, e.flash ? 2.1 : 1.5);
               triggerHaptic('hit');
               spawnExplosion(e.x, h - 62, '#fdba74', 40);
+              g.groundHits.push({ x: e.x, born: timeMs });
               g.health -= 10; g.damageTaken += 10;
               g.enemies.splice(i, 1);
               continue;
@@ -2439,6 +2641,9 @@ export default function App() {
               g.enemies.splice(i, 1);
               continue;
             }
+            // Everything that reaches the city line rocks the skyline there:
+            // the buildings take the hit, not the whole frame.
+            g.groundHits.push({ x: e.x, born: timeMs });
             const hitTruck = Math.abs(e.x - (w / 2 + g.truckX)) < TRUCK_BODY_W / 2 + 12;
             const cost = Math.round(leakPenalty(g.wave) * (1 - 0.45 * Math.max(0, g.pressure)));
             if (hitTruck) {
@@ -2619,14 +2824,23 @@ export default function App() {
           g.tutorialStreak = 3;
         }
 
+        // Particles carry px-per-frame values: scale them by real frame time or
+        // a 120 Hz phone halves their reach and their life.
+        const particleScale = Math.min(6, dt / 16.667);
         for (let i = g.particles.length - 1; i >= 0; i--) {
           const p = g.particles[i];
-          p.x += p.vx; p.y += p.vy; p.life -= p.decay;
+          p.x += p.vx * particleScale;
+          p.y += p.vy * particleScale;
+          p.life -= p.decay * particleScale;
           if (p.life <= 0) g.particles.splice(i, 1);
         }
 
         for (let i = g.blasts.length - 1; i >= 0; i--) {
           if (timeMs - g.blasts[i].born > blastMs(g.blasts[i].style)) g.blasts.splice(i, 1);
+        }
+
+        for (let i = g.groundHits.length - 1; i >= 0; i--) {
+          if (timeMs - g.groundHits[i].born > 1500) g.groundHits.splice(i, 1);
         }
 
         for (let i = g.floatingTexts.length - 1; i >= 0; i--) {
@@ -2658,6 +2872,7 @@ export default function App() {
         const h = engineH;
         const eng = engineRef.current;
         if (!eng) return;
+        const isPaused = pausedRef.current || airPausedRef.current || alertCardRef.current;
         const now = gameNow();
         const tx = TRANSLATIONS[g.currentLang];
 
@@ -2743,8 +2958,11 @@ export default function App() {
 
         eng.sync({
           now,
-          dt: frameDtRef.current,
-          wave: g.wave,
+          dt: isPaused ? 0 : frameDtRef.current,
+          // On the menu the sky answers to the wave rail: picking wave 14
+          // shows wave 14's sky behind the card, so the ramp is visible
+          // before the first shot.
+          wave: gameStateRef.current === 'menu' ? previewWaveRef.current : g.wave,
           hud: {
             wave: g.wave,
             score: g.score,
@@ -2766,20 +2984,28 @@ export default function App() {
             migFlash: g.migFlash,
           },
           truck: { x: g.truckX, spin: g.truckSpin, gunAngle: 0, visible: true, pitch: g.truckPitch },
+          groundHits: g.groundHits,
           enemies, missiles, particles, blasts, texts,
-          aim: gameStateRef.current === 'playing' && !pausedRef.current && pointerRef.current.active
+          aim: gameStateRef.current === 'playing' && !isPaused && pointerRef.current.active
             ? { x: clamp(pointerRef.current.x + aimOffsetRef.current.x, 0, w),
                 y: clamp(pointerRef.current.y + aimOffsetRef.current.y, 0, h),
                 active: true }
             : null,
           helper: g.helperCircle ? { x: g.helperCircle.x, y: g.helperCircle.y } : null,
-          screenShake: g.screenShake,
+          screenShake: isPaused ? 0 : g.screenShake,
           flashRed: g.flashRed,
           blackout: g.blackoutEase,
           migFlash: g.migFlash,
           event: (g.disruptKind as 'starlink' | 'blackout' | null) ?? null,
-          banner: dtekRef.current > 0,
+          banner: powerWarnRef.current > 0,
           eventFade: 1,
+          // The portal sways on the same clock as the spawn override above, so
+          // the hole and the threats leaving it never drift apart.
+          portalPos: g.disruptKind === 'starlink'
+            ? { x: w / 2 + Math.sin(now / 900) * w * 0.02, y: h * 0.40 }
+            : null,
+          spawnPulses: g.spawnPulses.filter(sp => now - sp.born <= 520),
+          paused: isPaused,
         });
       };
 
@@ -2799,7 +3025,7 @@ export default function App() {
           }
           engineW = Math.max(1, parent.clientWidth);
           engineH = Math.max(1, parent.clientHeight);
-          if (!pausedRef.current && !airPausedRef.current) {
+          if (!pausedRef.current && !airPausedRef.current && !alertCardRef.current) {
             const g = game.current;
             const scale = g.slowMoRemaining > 0 ? 0.25 : 1;
             g.slowMoRemaining = Math.max(0, g.slowMoRemaining - realDt);
@@ -2812,7 +3038,32 @@ export default function App() {
               lastWave = game.current.wave;
               eng.prebakeSky(lastWave);
             }
-            syncVisuals();
+            const pausedNow = pausedRef.current || airPausedRef.current || alertCardRef.current;
+            if (!pausedNow || !frozenRendered || engineW !== frozenW || engineH !== frozenH) {
+              syncVisuals();
+              frozenRendered = pausedNow;
+              frozenW = engineW;
+              frozenH = engineH;
+            }
+          }
+
+          // MiG engine: audible only while a jet is actually in the sky. The
+          // ramp is per frame so the pass fades in and out instead of clicking.
+          const migEl = migEngineRef.current;
+          if (migEl) {
+            const g = game.current;
+            const flying = gameStateRef.current === 'playing'
+              && !pausedRef.current && !airPausedRef.current && !alertCardRef.current
+              && !g.muted && _soundEnabled
+              && g.enemies.some(e => e.kind === 'aviation');
+            migOnRef.current = flying;
+            const target = flying ? 0.3 : 0;
+            migEl.volume = Math.max(0, Math.min(1, migEl.volume + (target - migEl.volume) * 0.16));
+            if (flying && migEl.paused) migEl.play().catch(() => {});
+            else if (!flying && !migEl.paused && migEl.volume < 0.01) {
+              migEl.pause();
+              migEl.currentTime = 0;
+            }
           }
         } catch (err) {
           if (!crashReported) {
@@ -2894,7 +3145,7 @@ export default function App() {
         <div ref={containerRef} className="relative w-full max-w-[430px] h-full overflow-hidden bg-slate-900 shadow-2xl">
           <AnimatePresence initial={false}>
             {gameState === 'menu' && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 flex flex-col items-center justify-start overflow-y-auto overscroll-contain bg-slate-900/80 backdrop-blur-sm z-10 px-4 py-4">
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 flex flex-col items-center justify-start overflow-y-auto overscroll-contain bg-slate-900/45 z-10 px-4 py-4">
                 <div className="my-auto bg-slate-800 border-2 border-blue-500 rounded-2xl p-6 max-w-sm w-full text-center shadow-[0_0_40px_rgba(59,130,246,0.3)]">
                 {setupOpen && (
                   <button onClick={() => setSetupOpen(false)}
@@ -2939,13 +3190,19 @@ export default function App() {
                   </div>
                 )}
                 {setupOpen && (
-                  <div className="mt-4 w-full">
+                  <div className="mt-4 w-full rounded-xl border border-slate-700/70 bg-slate-900/45 px-3 pb-2 pt-2">
+                    <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                      <span className="font-mono text-[9px] font-black uppercase tracking-widest text-slate-200">{t.difficulty}</span>
+                      <span className="font-mono text-[9px] font-black uppercase tracking-widest text-cyan-300">
+                        {difficulty.mode === 'easy' ? t.diffShore : difficulty.mode === 'hard' ? t.diffStorm : t.diffSea}
+                      </span>
+                    </div>
                     <div className="flex items-center gap-2">
                       <span className="w-[78px] shrink-0 whitespace-nowrap text-left font-mono text-[9px] font-bold uppercase tracking-widest text-slate-400">{t.yourStress}</span>
                       <input type="range" min={0} max={100} step={20} value={stress}
                         onChange={e => setStress(Number(e.target.value))}
                         aria-label={t.yourStress}
-                        className="h-7 min-w-0 flex-1 accent-cyan-400" />
+                        className="dslider min-w-0 flex-1" />
                       <span className="w-6 shrink-0 text-right font-mono text-[9px] font-black tabular-nums text-slate-400">{stress}</span>
                     </div>
                     <div className="mt-1 flex items-center gap-2">
@@ -2953,13 +3210,10 @@ export default function App() {
                       <input type="range" min={0} max={100} step={20} value={skill}
                         onChange={e => setSkill(Number(e.target.value))}
                         aria-label={t.yourSkill}
-                        className="h-7 min-w-0 flex-1 accent-cyan-400" />
+                        className="dslider min-w-0 flex-1" />
                       <span className="w-6 shrink-0 text-right font-mono text-[9px] font-black tabular-nums text-slate-400">{skill}</span>
                     </div>
                     <div className="mt-1 text-right font-mono text-[8px] uppercase leading-relaxed tracking-widest">
-                      <span className="font-black text-cyan-300">
-                        {difficulty.mode === 'easy' ? t.diffShore : difficulty.mode === 'hard' ? t.diffStorm : t.diffSea}
-                      </span>
                       <span className="text-slate-500">
                         {' '}
                         {[
@@ -3015,29 +3269,84 @@ export default function App() {
                       <span className="font-mono text-xl font-black leading-none text-yellow-300">{bestByLevel[selectedLevel] || 0}</span>
                     </span>
                   </div>
-                  {/* The list follows the wave you're about to play: picking a
-                      new level enables exactly the threats it can contain. */}
-                    <div className="mt-3 grid grid-cols-2 gap-x-2 gap-y-0.5 text-left">
-                      {(Object.keys(DRONES) as DroneKind[]).filter(k => DRONES[k].minWave <= selectedLevel).map(kind => {
-                        const spec = DRONES[kind];
-                        const unlocked = true;
-                        const key = `drone${kind[0].toUpperCase()}${kind.slice(1)}`;
-                        const label = unlocked
-                          ? ((t as unknown as Record<string, string>)[key] || kind)
-                          : '???';
-                        const tint = `#${spec.tint.toString(16).padStart(6, '0')}`;
-                        return <div key={kind}
-                          className={`flex items-center gap-1 font-mono text-[9px] ${unlocked ? 'text-slate-300' : 'text-slate-600'}`}
-                          style={{ opacity: 1 }}>
-                          {threatPic(kind, unlocked)}
-                          <span className="max-w-[130px] truncate" style={unlocked ? { color: tint } : undefined}>{label}</span>
-                          {(kind === 'swooper' || kind === 'ballistic') && (
-                            <Zap className={`h-3 w-3 shrink-0 ${unlocked ? 'text-yellow-300' : 'text-slate-600'}`} />
-                          )}
-                        </div>;
-                      })}
+                  {/* The press comes before the roster: choose the wave, start,
+                      then read what the wave can send. */}
+                  <div className="mt-3 flex items-stretch gap-2">
+                    <button
+                      onClick={setupOpen ? startGame : () => setSetupOpen(true)}
+                      disabled={starting}
+                      aria-busy={starting}
+                      className="group relative flex flex-1 items-center justify-center overflow-hidden rounded-xl font-black py-3 px-6 text-xl hover:scale-[1.02] active:scale-95 disabled:cursor-wait disabled:hover:scale-100 transition-transform shadow-lg border-2 border-slate-700 hover:border-slate-500">
+                      <div className="absolute inset-0 flex flex-col z-0"><div className="flex-1 bg-[#0057b7]"></div><div className="flex-1 bg-[#FFDD00]"></div></div>
+                      <div className="relative z-10 flex items-center justify-center gap-3 text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
+                        {starting
+                          ? <Loader2 className="w-6 h-6 animate-spin" />
+                          : <Play className="w-6 h-6 fill-current" />}
+                        <span>{setupOpen ? t.deploy : t.engage}</span>
+                      </div>
+                    </button>
+                  </div>
+                  {/* The roster as square cards: name on top, art in the
+                      middle, the threat's own line underneath. Everything the
+                      chosen wave cannot contain is dimmed, not hidden. */}
+                    <div className="mt-2.5 space-y-1.5 text-left">
+                      {THREAT_GROUPS.map(group => (
+                        <div key={group.key}>
+                          <div className="mb-1 font-mono text-[8px] font-black uppercase tracking-widest text-slate-500">
+                            {group.key === 'scout' ? t.groupScout : group.key === 'strike' ? t.groupStrike : t.groupHeavy}
+                          </div>
+                          <div className="grid grid-cols-3 gap-1">
+                            {group.kinds.map(kind => {
+                              const spec = DRONES[kind];
+                              const unlocked = spec.minWave <= selectedLevel;
+                              const raw = (t as unknown as Record<string, string>)[`drone${kind[0].toUpperCase()}${kind.slice(1)}`] || kind;
+                              const [name, ...rest] = raw.split('·');
+                              const sub = rest.join('·').trim();
+                              const tint = `#${spec.tint.toString(16).padStart(6, '0')}`;
+                              return <div key={kind}
+                                className={`relative flex aspect-square flex-col justify-between overflow-hidden rounded-lg border ${
+                                  unlocked ? 'border-slate-700 bg-slate-900/70' : 'border-slate-800 bg-slate-900/25'
+                                }`}
+                                style={{ opacity: unlocked ? 1 : 0.1, filter: unlocked ? undefined : 'grayscale(1)' }}>
+                                {/* The threat fills the card; the label sits on the art. */}
+                                <img src={threatArtUrl(kind, iconPack)} alt=""
+                                  className="absolute inset-0 h-full w-full object-contain p-0.5" />
+                                <span aria-hidden="true"
+                                  className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-5 bg-gradient-to-b from-slate-950/90 to-transparent" />
+                                <span aria-hidden="true"
+                                  className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-5 bg-gradient-to-t from-slate-950/90 to-transparent" />
+                                <span className="relative z-10 w-full truncate px-1 pt-1 text-center font-mono text-[8px] font-black uppercase tracking-wider drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+                                  style={{ color: unlocked ? tint : '#94a3b8' }}>{name.trim()}</span>
+                                <span className="relative z-10 w-full truncate px-1 pb-1 text-center font-mono text-[7px] uppercase leading-none tracking-wider text-slate-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                                  {sub || t.waveShort}
+                                </span>
+                              </div>;
+                            })}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                 </div>
+                )}
+                {/* The intro keeps its own primary action: on the setup screen
+                    the button moved above the roster, but the first screen is
+                    what opens the setup. */}
+                {!setupOpen && (
+                  <div className="mt-3 flex items-stretch gap-2">
+                    <button
+                      onClick={() => setSetupOpen(true)}
+                      disabled={starting}
+                      aria-busy={starting}
+                      className="group relative flex flex-1 items-center justify-center overflow-hidden rounded-xl font-black py-3 px-6 text-xl hover:scale-[1.02] active:scale-95 disabled:cursor-wait disabled:hover:scale-100 transition-transform shadow-lg border-2 border-slate-700 hover:border-slate-500">
+                      <div className="absolute inset-0 flex flex-col z-0"><div className="flex-1 bg-[#0057b7]"></div><div className="flex-1 bg-[#FFDD00]"></div></div>
+                      <div className="relative z-10 flex items-center justify-center gap-3 text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
+                        {starting
+                          ? <Loader2 className="w-6 h-6 animate-spin" />
+                          : <Play className="w-6 h-6 fill-current" />}
+                        <span>{t.engage}</span>
+                      </div>
+                    </button>
+                  </div>
                 )}
                 {setupOpen && adminUnlocked && (
                   <div className="mb-5 rounded-xl border border-cyan-500/50 bg-cyan-950/40 px-3 py-2">
@@ -3050,14 +3359,6 @@ export default function App() {
                     </div>
                   </div>
                 )}
-                <div className="mt-3 flex items-stretch gap-2">
-                  <button onClick={setupOpen ? startGame : () => setSetupOpen(true)} className="group relative flex flex-1 items-center justify-center overflow-hidden rounded-xl font-black py-3 px-6 text-xl hover:scale-[1.02] active:scale-95 transition-transform shadow-lg border-2 border-slate-700 hover:border-slate-500">
-                    <div className="absolute inset-0 flex flex-col z-0"><div className="flex-1 bg-[#0057b7]"></div><div className="flex-1 bg-[#FFDD00]"></div></div>
-                    <div className="relative z-10 flex items-center justify-center gap-3 text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
-                      <Play className="w-6 h-6 fill-current" /><span>{setupOpen ? t.deploy : t.engage}</span>
-                    </div>
-                  </button>
-                </div>
                 {/* Busy now? Set it aside instead of forcing the choice. The
                     permission prompt only appears on this tap, never on load. */}
                 {!setupOpen && (
@@ -3097,25 +3398,6 @@ export default function App() {
                   className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-600 bg-slate-800/70 py-2 font-mono text-[10px] font-black uppercase tracking-widest text-cyan-300 transition-colors hover:border-cyan-400 hover:text-cyan-200 active:scale-[0.99]">
                   <BarChart3 className="h-4 w-4" /> {t.myStats}
                 </button>
-                )}
-                {setupOpen && alertSeen >= 2 && (
-                  <button onClick={toggleAlertPref} aria-pressed={alertPref}
-                    className={`mx-auto mt-2 flex items-center gap-2 rounded-xl border px-2 py-1.5 text-left transition-colors active:scale-[0.98] ${
-                      alertPref ? 'border-red-500/50 bg-red-950/30' : 'border-slate-700 bg-slate-900/60'
-                    }`}>
-                    <img src="/images/oko-icon.png" alt="" className="h-7 w-7 shrink-0 rounded-md" />
-                    <span className="flex flex-col">
-                      <span className="font-mono text-[9px] font-black uppercase tracking-widest text-slate-100">{t.okoName}</span>
-                      <span className="font-mono text-[8px] font-bold uppercase tracking-widest text-slate-400">{t.alertWarn}</span>
-                    </span>
-                    <span className={`ml-1 flex h-5 w-9 shrink-0 items-center rounded-full px-0.5 transition-colors ${
-                      alertPref ? 'bg-emerald-500/80' : 'bg-slate-700'
-                    }`}>
-                      <span className={`h-4 w-4 rounded-full bg-white transition-transform ${
-                        alertPref ? 'translate-x-4' : 'translate-x-0'
-                      }`} />
-                    </span>
-                  </button>
                 )}
                 {statsOpen && (
                   <div className="fixed inset-0 z-[95] flex justify-center overflow-y-auto bg-slate-950/95 p-4 [scrollbar-gutter:stable_both-edges]"
@@ -3168,14 +3450,33 @@ export default function App() {
                     ))}
                   </div>
                 )}
-                <div className="mt-4 flex w-full items-center justify-end gap-2">
-                  <a href="https://odesaplay.com.ua/other_apps/portfolio/" target="_blank" rel="noopener noreferrer"
-                    title="Made by Presaince"
-                    aria-label="Made by Presaince — open portfolio"
-                    className="whitespace-nowrap">
-                    <span className="brand-gradient brand-glow text-sm font-extrabold tracking-tight">Presaince</span>
-                  </a>
-                  <span className="font-mono text-[8px] text-slate-500">{APP_VERSION}</span>
+                <div className="mt-4 flex w-full items-center justify-between gap-2 border-t border-slate-700/50 pt-2">
+                  <div className="flex items-baseline gap-1.5">
+                    <a href="https://odesaplay.com.ua/other_apps/portfolio/" target="_blank" rel="noopener noreferrer"
+                      title="Made by Presaince"
+                      aria-label="Made by Presaince — open portfolio"
+                      className="flex items-baseline gap-1 whitespace-nowrap">
+                      <span className="font-mono text-[8px] font-bold uppercase tracking-widest text-slate-500">Made by</span>
+                      <span className="brand-gradient brand-glow text-sm font-extrabold tracking-tight">Presaince</span>
+                    </a>
+                    <span className="font-mono text-[8px] text-slate-500">{APP_VERSION}</span>
+                  </div>
+                  {alertSeen >= 2 && (
+                    <button onClick={toggleAlertPref} aria-pressed={alertPref}
+                      className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-1.5 py-1 transition-colors active:scale-95 ${
+                        alertPref ? 'border-red-500/45 bg-red-950/30' : 'border-slate-700 bg-slate-900/60'
+                      }`}>
+                      <img src="/images/oko-icon.png" alt="" className="h-5 w-5 shrink-0 rounded" />
+                      <span className="font-mono text-[8px] font-black uppercase tracking-widest text-slate-200">{t.okoName}</span>
+                      <span className={`flex h-4 w-7 shrink-0 items-center rounded-full px-0.5 transition-colors ${
+                        alertPref ? 'bg-emerald-500/80' : 'bg-slate-700'
+                      }`}>
+                        <span className={`h-3 w-3 rounded-full bg-white transition-transform ${
+                          alertPref ? 'translate-x-3' : 'translate-x-0'
+                        }`} />
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
             </motion.div>
@@ -3299,10 +3600,16 @@ export default function App() {
             </button>
           )}
           {alertOpen && gameState === 'playing' && airAlert?.active && (
-            <div className="absolute left-2 top-[70px] z-[70] w-[248px] overflow-hidden rounded-xl border border-red-500/50 bg-slate-950/97 shadow-[0_12px_40px_rgba(0,0,0,0.6)]">
+            <>
+              {/* The card owns the screen while it is open: any tap resumes. */}
+              <div className="absolute inset-0 z-[69]" onPointerDown={() => setAlertOpen(false)} />
+              <div className="absolute left-2 top-[70px] z-[70] w-[248px] overflow-hidden rounded-xl border border-red-500/50 bg-slate-950/97 shadow-[0_12px_40px_rgba(0,0,0,0.6)]">
               <div className="flex items-center gap-2 border-b border-red-500/30 bg-red-950/50 px-2.5 py-2">
-                <img src="/images/oko-icon.png" alt="" className="h-6 w-6 shrink-0 rounded" />
-                <span className="flex-1 font-mono text-[10px] font-black uppercase tracking-widest text-red-100">
+                <span className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded bg-black">
+                  <img src="/images/oko-icon.png" alt=""
+                    className="absolute left-1/2 top-1/2 h-[185%] w-[185%] -translate-x-1/2 -translate-y-1/2" />
+                </span>
+                <span className="flex-1 font-mono text-[11px] font-black uppercase tracking-widest text-red-100">
                   {t.okoName}
                 </span>
                 <button onClick={() => setAlertOpen(false)} aria-label="close"
@@ -3314,33 +3621,81 @@ export default function App() {
                     {airAlert.zones.length}
                   </span>
                   <span className="font-mono text-[9px] font-bold uppercase tracking-widest text-red-200">
-                    {t.okoCount}
+                    {airAlert.zones.length === 1 ? t.okoCountOne : t.okoCount}
                   </span>
                 </div>
                 {airAlert.zones.length > 0 && (
-                  <div className="mt-1 max-h-16 overflow-y-auto font-mono text-[9px] leading-relaxed text-slate-300">
-                    {airAlert.zones.map(z => <div key={z} className="truncate">{z}</div>)}
+                  <div className="mt-1 max-h-16 space-y-0.5 overflow-y-auto font-mono text-[9px] leading-relaxed">
+                    {airAlert.zones.map(raw => {
+                      const z = zoneParts(raw);
+                      return (
+                        <div key={raw} className="truncate"
+                          style={{ color: ALERT_LEVEL_COLOUR[z.level] ?? '#cbd5e1' }}>
+                          {zoneLabel(z.name, lang)}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
-                <p className="mt-2 text-[10px] leading-snug text-slate-400">{t.okoDesc}</p>
               </div>
               <a href="https://odesaplay.com.ua/oko/" target="_blank" rel="noopener noreferrer"
-                className="block border-t border-slate-800 px-2.5 py-2 font-mono text-[10px] font-black uppercase tracking-widest text-sky-300 active:bg-slate-800">
+                className="block border-t border-slate-800 px-2.5 py-2 text-right font-mono text-[10px] font-black uppercase tracking-widest text-sky-300 active:bg-slate-800">
                 {t.okoOpen}
               </a>
-            </div>
+              </div>
+            </>
           )}
-          {dtekWarn > 0 && gameState === 'playing' && !paused && !disruption && (
+          {starTrain > 0 && gameState === 'playing' && !paused && (
+            <motion.div
+              key={`star-${starTrain}`}
+              initial={{ left: '10%', top: '8%' }}
+              animate={{ left: '88%', top: '16%' }}
+              transition={{ duration: 47, ease: 'linear' }}
+              className="pointer-events-none absolute z-[17]"
+            >
+              {Array.from({ length: Math.min(5, starTrain) }).map((_, i) => (
+                <motion.span
+                  key={i}
+                  className="absolute block h-1 w-1 rounded-full bg-white shadow-[0_0_6px_1px_rgba(255,255,255,0.55)]"
+                  style={{ left: -i * 11, top: i * 2.5 }}
+                  animate={{ opacity: [0.95, 0.3, 0.95] }}
+                  transition={{ duration: 2 + i * 0.17, repeat: Infinity, ease: 'easeInOut' }}
+                />
+              ))}
+              <span className="absolute left-2 top-2 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/70">
+                STARLINK{starTrain > 1 ? ` ×${starTrain}` : ''} · {t.overUkraine}
+              </span>
+            </motion.div>
+          )}
+          {satPass && gameState === 'playing' && !paused && (
+            <motion.div
+              key={satPass}
+              initial={{ left: '4%', top: '22%' }}
+              animate={{ left: '92%', top: '31%' }}
+              transition={{ duration: 50, ease: 'linear' }}
+              className="pointer-events-none absolute z-[18]"
+            >
+              <span className="relative block h-1.5 w-1.5">
+                <motion.span
+                  className="block h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.65),0_0_20px_6px_rgba(255,214,0,0.18)]"
+                  animate={{ opacity: [1, 0.18, 1, 0.18, 1] }}
+                  transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+                />
+              </span>
+              <span className="absolute left-3 top-0 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/75">
+                {satPass} · {t.overUkraine}
+              </span>
+            </motion.div>
+          )}
+          {powerWarn > 0 && gameState === 'playing' && !paused && !disruption && (
             <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[45] flex justify-center">
-              <div className="flex w-full items-center justify-between gap-2 border-t-2 border-red-500/70 bg-slate-950/90 py-1.5 pl-3 pr-14 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-red-200">
-                <span className="flex min-w-0 items-center gap-2">
-                  <Zap className="h-4 w-4 shrink-0" />
-                  <span className="truncate font-mono text-xs font-black uppercase tracking-widest">
-                    {t.dtekError}
-                  </span>
+              <div className="flex w-full items-center justify-between gap-3 border-t-2 border-red-500/70 bg-slate-950/90 py-1.5 pl-2 pr-14 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-red-200">
+                <BoltLine className="h-3.5 w-10 shrink-0" />
+                <span className="min-w-0 flex-1 truncate text-center font-mono text-[10px] font-black uppercase tracking-wide">
+                  {t.powerWarn}
                 </span>
-                <span className="font-mono text-xl font-black leading-none tabular-nums text-red-300">
-                  {dtekWarn}
+                <span className="shrink-0 font-mono text-xl font-black leading-none tabular-nums text-red-300">
+                  {powerWarn}
                 </span>
               </div>
             </div>
@@ -3355,28 +3710,6 @@ export default function App() {
                     : 'inset 0 0 110px rgba(34,211,238,0.4)',
                 }} />
               )}
-              {/* The Milky Way is the loudest thing on screen, so the outage
-                  arrives with the city's own power lines arcing. */}
-              {disruption === 'blackout' && disruptAnnounce && (
-                <motion.div
-                  initial={{ opacity: 1 }}
-                  animate={{ opacity: [1, 0.1, 1, 0.55, 0] }}
-                  transition={{ duration: 1.1, times: [0, 0.2, 0.35, 0.55, 1], ease: 'easeOut' }}
-                  className="pointer-events-none absolute inset-0 z-[66]">
-                  <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full">
-                    {[34, 58, 76].map((y, i) => (
-                      <g key={y}>
-                        <polyline points={boltPoints(y, i + 1)} fill="none" stroke="#ffb020"
-                          strokeOpacity={0.32} strokeWidth={8} strokeLinejoin="round"
-                          vectorEffect="non-scaling-stroke" />
-                        <polyline points={boltPoints(y, i + 1)} fill="none" stroke="#fffbe6"
-                          strokeWidth={1.6} strokeLinejoin="round"
-                          vectorEffect="non-scaling-stroke" />
-                      </g>
-                    ))}
-                  </svg>
-                </motion.div>
-              )}
               <motion.div
                 key={`${disruption}`}
                 initial={{ opacity: 0, y: 12 }}
@@ -3389,27 +3722,50 @@ export default function App() {
                     ? 'border-cyan-400/60 bg-slate-950/90 text-cyan-200'
                     : 'border-amber-400/60 bg-slate-950/90 text-amber-200'
                 }`}>
-                  <span className="flex min-w-0 items-center gap-2">
-                    {disruption === 'starlink'
-                      ? <StarlinkMark className="h-4 w-6 shrink-0" />
-                      : <Zap className="h-5 w-5 shrink-0" />}
-                    <span className="truncate font-mono text-sm font-black uppercase tracking-widest">
-                      {disruption === 'starlink' ? 'STARLINK' : t.blackout}
-                    </span>
-                  </span>
-                  {disruption === 'starlink' && (
-                    <span className="flex shrink-0 items-baseline gap-1.5 font-mono text-[10px] font-black uppercase tracking-widest">
-                      <span className="opacity-70">{t.starlinkDown}</span>
-                      <span className="text-base text-amber-300 tabular-nums">12%</span>
-                    </span>
+                  {disruption === 'starlink' ? (
+                    <>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <StarlinkMark className="h-4 w-auto shrink-0" />
+                        <span className="truncate font-mono text-sm font-black uppercase tracking-widest">
+                          STARLINK
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] font-black uppercase tracking-widest opacity-70">
+                        {t.starlinkDown}
+                      </span>
+                    </>
+                  ) : (
+                    // A snapped cable either side of the words: the bolt frames
+                    // the message, it does not compete with the sky.
+                    <>
+                      <BoltLine className="h-4 min-w-0 flex-1" />
+                      <span className="shrink-0 whitespace-nowrap font-mono text-sm font-black uppercase tracking-widest">
+                        {t.blackout}
+                      </span>
+                      <BoltLine className="h-4 min-w-0 flex-1" />
+                    </>
                   )}
                 </div>
               </motion.div>
             </>
           )}
+          {feedWarn && gameState === 'playing' && !paused && !disruption && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: 'easeOut' }}
+              className="pointer-events-none absolute left-1/2 top-[22%] z-[66] w-[84%] -translate-x-1/2 rounded-xl border-2 border-amber-400/80 bg-slate-950/95 px-4 py-2 text-center shadow-[0_0_28px_rgba(251,191,36,0.35)]">
+              <div className="font-mono text-xs font-black uppercase tracking-[0.16em] text-amber-300">
+                {t.starlinkWarning.split('\n')[0]}
+              </div>
+              <div className="mt-0.5 text-[11px] leading-snug text-slate-200">
+                {t.starlinkWarning.split('\n')[1]}
+              </div>
+            </motion.div>
+          )}
           {strikeOver && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-              className="pointer-events-none absolute left-1/2 top-[34%] z-[65] w-[86%] -translate-x-1/2 whitespace-pre-line rounded-xl border-2 border-emerald-400/60 bg-slate-950/92 px-4 py-2 text-center font-mono text-[11px] font-black uppercase tracking-widest text-emerald-200 shadow-xl">
+              className="pointer-events-none absolute left-1/2 top-[34%] z-[65] w-auto max-w-[84%] -translate-x-1/2 whitespace-pre-line rounded-lg border border-emerald-400/50 bg-slate-950/92 px-3 py-1.5 text-center font-mono text-[11px] font-black uppercase tracking-widest text-emerald-200 shadow-lg">
               {strikeOver === 'blackout' ? t.lightsBack.replace('{city}', city) : t.strikeOverPark}
             </motion.div>
           )}
@@ -3424,6 +3780,8 @@ export default function App() {
             <GameEndScreen
               won={gameState === 'win'}
               flashCta={idleCta}
+              flagCta
+              busy={starting}
               score={finalScore}
               scoreLabel={t.score}
               shareText={lang === 'uk'
@@ -3529,6 +3887,13 @@ export default function App() {
           )}
         </div>
       )}
+      {/* Between the press and the first frame: the renderer is being built on
+          the main thread, so the screen has to say so instead of going dark. */}
+      {starting && (
+        <div className="absolute inset-0 z-[110] bg-slate-950/95">
+          <LoadingTrident text={lang === 'uk' ? 'Готуємо небо…' : 'Raising the sky…'} />
+        </div>
+      )}
       {recovering && slowRecovery && (
         <div className="absolute inset-0 z-50 bg-slate-900">
           <LoadingTrident text="Restoring..." />
@@ -3548,3 +3913,4 @@ export default function App() {
     </div>
   );
 }
+

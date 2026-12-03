@@ -19,6 +19,26 @@ const rand = (seed: number, i: number) => {
   return x - Math.floor(x);
 };
 
+function lerpColor(a: number, b: number, t: number): number {
+  const k = Math.max(0, Math.min(1, t));
+  const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  return (Math.round(ar + (br - ar) * k) << 16)
+    | (Math.round(ag + (bg - ag) * k) << 8)
+    | Math.round(ab + (bb - ab) * k);
+}
+
+function atlasCoords(f: number, cols: number, rows: number) {
+  const col = f % cols;
+  const row = Math.floor(f / cols);
+  return {
+    u0: col / cols,
+    v0: row / rows,
+    u1: (col + 1) / cols,
+    v1: (row + 1) / rows,
+  };
+}
+
 export class Fx {
   constructor(
     private fire: WebGLTexture,
@@ -29,18 +49,27 @@ export class Fx {
     private white: WebGLTexture,
   ) {}
 
-  drawParticles(batch: SpriteBatch, particles: ParticleView[], max: number) {
+  drawParticles(batch: SpriteBatch, particles: ParticleView[], max: number, hdr = false) {
     const n = Math.min(particles.length, max);
     for (let i = 0; i < n; i++) {
       const p = particles[i];
       if (p.life <= 0) continue;
-      const s = 3 + Math.min(4, p.life * 4);
-      batch.push({ tex: this.white, x: p.x, y: p.y, w: s, h: s, color: p.color, alpha: Math.min(1, p.life) });
+      const s = 2.6 + Math.min(4.4, p.life * 4.2);
+      batch.push({
+        tex: this.glow,
+        x: p.x,
+        y: p.y,
+        w: s * 2.2,
+        h: s * 2.2,
+        color: p.color,
+        alpha: Math.min(1, p.life),
+        hdr: hdr ? 1.55 : 1,
+      });
     }
   }
 
-  /** Alpha-blended soot, drawn before the additive fire. */
-  drawSmoke(batch: SpriteBatch, blasts: BlastView[], now: number) {
+  /** Alpha-blended soot illuminated near the blast core, drawn before additive fire. */
+  drawSmoke(batch: SpriteBatch, blasts: BlastView[], now: number, frameBlend = true) {
     for (const b of blasts) {
       const dur = blastMs(b.style);
       const age = now - b.born;
@@ -48,32 +77,41 @@ export class Fx {
       const e = age / dur;
       const isMig = b.style === 'mig';
       const puffs = isMig ? 9 : 5;
-      const fade = Math.pow(1 - e, 0.75) * (isMig ? 0.5 : 0.24);
+      const fade = Math.pow(1 - e, 0.75) * (isMig ? 0.5 : 0.26);
       if (fade <= 0.01) continue;
+
+      const fFloat = e * (SMOKE_FRAMES - 1);
+      const f0 = Math.min(SMOKE_FRAMES - 1, Math.floor(fFloat));
+      const f1 = Math.min(SMOKE_FRAMES - 1, f0 + 1);
+      const blend = frameBlend ? fFloat - f0 : 0;
+      const uv0 = atlasCoords(f0, SMOKE_COLS, SMOKE_ROWS);
+      const uv1 = atlasCoords(f1, SMOKE_COLS, SMOKE_ROWS);
+      const coreWarmth = Math.pow(1 - Math.min(1, e * 1.45), 1.3);
+
       for (let i = 0; i < puffs; i++) {
         const r = rand(b.seed, i + 3);
         const ang = r * TAU;
         const dist = b.radius * (0.1 + e * (0.5 + r * 0.7));
         const size = b.radius * (0.7 + r * 0.7) * (0.6 + e * 1.4);
-        const frame = Math.min(SMOKE_FRAMES - 1, Math.floor(e * SMOKE_FRAMES));
-        const col = frame % SMOKE_COLS;
-        const row = Math.floor(frame / SMOKE_COLS);
         const rot = ang + e * (r - 0.5) * 2;
+        const lit = coreWarmth * (1 - r * 0.55);
         batch.push({
           tex: this.smoke,
           x: b.x + Math.cos(ang) * dist,
           y: b.y + Math.sin(ang) * dist - b.radius * e * 0.18,
           w: size, h: size, rot,
-          u0: col / SMOKE_COLS, v0: row / SMOKE_ROWS,
-          u1: (col + 1) / SMOKE_COLS, v1: (row + 1) / SMOKE_ROWS,
+          ...uv0,
+          u0Next: uv1.u0, v0Next: uv1.v0, u1Next: uv1.u1, v1Next: uv1.v1,
+          blend,
+          color: lerpColor(0x8a827d, 0xffaa5c, lit * 0.85),
           alpha: fade * (0.55 + r * 0.45),
         });
       }
     }
   }
 
-  /** A few soot puffs over the fire, so the blast has depth instead of a flat orb. */
-  drawSmokeTop(batch: SpriteBatch, blasts: BlastView[], now: number) {
+  /** Upper soot puffs over the fire so blasts have volumetric depth instead of a flat orb. */
+  drawSmokeTop(batch: SpriteBatch, blasts: BlastView[], now: number, frameBlend = true) {
     for (const b of blasts) {
       const dur = blastMs(b.style);
       const age = now - b.born;
@@ -83,88 +121,137 @@ export class Fx {
       const isMig = b.style === 'mig';
       const count = isMig ? 6 : 2;
       const fade = Math.pow(1 - e, 1.2) * (isMig ? 0.5 : 0.3);
+
+      const fFloat = e * (SMOKE_FRAMES - 1);
+      const f0 = Math.min(SMOKE_FRAMES - 1, Math.floor(fFloat));
+      const f1 = Math.min(SMOKE_FRAMES - 1, f0 + 1);
+      const blend = frameBlend ? fFloat - f0 : 0;
+      const uv0 = atlasCoords(f0, SMOKE_COLS, SMOKE_ROWS);
+      const uv1 = atlasCoords(f1, SMOKE_COLS, SMOKE_ROWS);
+
       for (let i = 0; i < count; i++) {
         const r = rand(b.seed, i + 501);
         const ang = -Math.PI / 2 + (r - 0.5) * 1.8;
         const dist = b.radius * (0.25 + e * 0.7) * (0.4 + r);
         const size = b.radius * (0.45 + r * 0.55) * (0.6 + e);
-        const frame = Math.min(SMOKE_FRAMES - 1, Math.floor(e * SMOKE_FRAMES));
-        const col = frame % SMOKE_COLS;
-        const row = Math.floor(frame / SMOKE_COLS);
         batch.push({
           tex: this.smoke,
           x: b.x + Math.cos(ang) * dist,
           y: b.y + Math.sin(ang) * dist,
           w: size, h: size,
           rot: ang,
-          u0: col / SMOKE_COLS, v0: row / SMOKE_ROWS,
-          u1: (col + 1) / SMOKE_COLS, v1: (row + 1) / SMOKE_ROWS,
+          ...uv0,
+          u0Next: uv1.u0, v0Next: uv1.v0, u1Next: uv1.u1, v1Next: uv1.v1,
+          blend,
           alpha: fade * (0.6 + r * 0.4),
         });
       }
     }
   }
 
-  /** Additive fire, sparks, debris, rings and the MiG secondaries. */
-  drawFire(body: SpriteBatch, batch: SpriteBatch, blasts: BlastView[], now: number, _cell: number, maxSparks: number, retro = false) {
+  /** Additive fire, velocity-aligned sparks, debris, and MiG secondaries. */
+  drawFire(
+    body: SpriteBatch,
+    batch: SpriteBatch,
+    blasts: BlastView[],
+    now: number,
+    _cell: number,
+    maxSparks: number,
+    retro = false,
+    hdr = false,
+    frameBlend = true,
+  ) {
     for (const b of blasts) {
       const dur = blastMs(b.style);
       const age = now - b.born;
       if (age < 0 || age > dur) continue;
       const e = age / dur;
       const isMig = b.style === 'mig';
-      // The look is fixed when the blast is born, so the final kill of wave 5
-      // keeps its retro fire even after the wave counter has moved on.
+      // Fix retro look at birth so the final kill of wave 5 keeps its 8-bit fire.
       const blastRetro = b.retro ?? retro;
       const fireTex = blastRetro ? this.fireRetro : this.fire;
       const fade = Math.pow(1 - e, 0.72);
       const radius = b.radius * (0.35 + 1.15 * Math.pow(e, 0.45));
-      const frame = Math.min(EXPLOSION_FRAMES - 1, Math.floor(Math.pow(e, 0.7) * EXPLOSION_FRAMES));
-      const col = frame % EXPLOSION_COLS;
-      const row = Math.floor(frame / EXPLOSION_COLS);
-      const u0 = col / EXPLOSION_COLS, u1 = (col + 1) / EXPLOSION_COLS;
-      const v0 = row / EXPLOSION_ROWS, v1 = (row + 1) / EXPLOSION_ROWS;
+
+      const fFloat = Math.pow(e, 0.7) * (EXPLOSION_FRAMES - 1);
+      const f0 = Math.min(EXPLOSION_FRAMES - 1, Math.floor(fFloat));
+      const f1 = Math.min(EXPLOSION_FRAMES - 1, f0 + 1);
+      const blend = !blastRetro && frameBlend ? fFloat - f0 : 0;
+      const uv0 = atlasCoords(f0, EXPLOSION_COLS, EXPLOSION_ROWS);
+      const uv1 = atlasCoords(f1, EXPLOSION_COLS, EXPLOSION_ROWS);
+
       const layers = blastRetro || isMig ? 2 : 3;
+      const hdrCore = hdr ? (isMig ? 2.1 : 1.75) : 1.0;
 
       for (let i = 0; i < layers; i++) {
         const r = rand(b.seed, i + 11);
-        const scale = (isMig ? 3.0 : 3.0) - i * 0.55 + r * 0.2;
+        const scale = 3.0 - i * 0.55 + r * 0.2;
         const rot = r * TAU + e * (r - 0.5) * 1.4;
         body.push({
           tex: fireTex,
           x: b.x + (r - 0.5) * radius * 0.16,
           y: b.y + (rand(b.seed, i + 29) - 0.5) * radius * 0.16,
           w: radius * scale, h: radius * scale,
-          rot, u0, v0, u1, v1,
-          alpha: Math.min(1, fade * (0.5 + i * 0.2)),
+          rot,
+          ...uv0,
+          u0Next: uv1.u0, v0Next: uv1.v0, u1Next: uv1.u1, v1Next: uv1.v1,
+          blend,
+          alpha: Math.min(1, fade * (0.52 + i * 0.2)),
           color: i === 0 ? 0xffffff : i === 1 ? 0xffd49a : 0xff9a50,
+          hdr: i === 0 ? hdrCore : hdr ? 1.35 : 1.0,
         });
       }
 
-      // Glow bed: small, dim, colour-graded. The fire carries the shape.
-      // Retro blasts skip the halo entirely; it is the smooth part that made
-      // wave 1 look like a modern engine.
       if (!blastRetro) {
-        batch.push({ tex: this.glow, x: b.x, y: b.y, w: radius * 1.8, h: radius * 1.8, alpha: fade * (isMig ? 0.14 : 0.2), color: paletteFor(b.kind) });
+        batch.push({
+          tex: this.glow,
+          x: b.x,
+          y: b.y,
+          w: radius * 1.9,
+          h: radius * 1.9,
+          alpha: fade * (isMig ? 0.16 : 0.22),
+          color: paletteFor(b.kind),
+          hdr: hdr ? 1.45 : 1.0,
+        });
         if (isMig) {
-          batch.push({ tex: this.glow, x: b.x, y: b.y, w: radius * 0.9, h: radius * 0.9, alpha: fade * 0.14, color: 0xffa050 });
+          batch.push({
+            tex: this.glow,
+            x: b.x,
+            y: b.y,
+            w: radius * 1.0,
+            h: radius * 1.0,
+            alpha: fade * 0.18,
+            color: 0xffa050,
+            hdr: hdr ? 1.9 : 1.0,
+          });
         }
       }
 
-      // The screen-space shockwave owns the ring; no sprite bubble.
-
-      // Sparks and debris.
-      const count = Math.min(maxSparks, Math.round((isMig ? 64 : 14 + radius / 6) * (blastRetro ? 0.55 : 1)));
+      // Velocity-aligned sparks with subtle curl drift.
+      const count = Math.min(maxSparks, Math.round((isMig ? 64 : 16 + radius / 5.5) * (blastRetro ? 0.55 : 1)));
       for (let i = 0; i < count; i++) {
         const r = rand(b.seed, i + 101);
-        const ang = r * TAU;
-        const sp = 0.3 + rand(b.seed, i + 211) * 1.1;
-        const dist = radius * (0.2 + e * 2.1) * sp;
+        const r2 = rand(b.seed, i + 211);
+        const ang = r * TAU + Math.sin(e * 4.0 + r * 9.0) * 0.16;
+        const sp = 0.35 + r2 * 1.15;
+        const dist = radius * (0.2 + e * 2.15) * sp;
         const sx = b.x + Math.cos(ang) * dist;
         const sy = b.y + Math.sin(ang) * dist + e * e * radius * 0.5;
-        const s = Math.max(1, (isMig ? 4 : 3) * (1 - e) * (0.6 + r));
-        const colors = [0xffffff, 0xffe08a, 0xff8a3d, 0xd52b1e];
-        batch.push({ tex: this.white, x: sx, y: sy, w: s, h: s * (1.2 + r), rot: ang, color: colors[i % 4], alpha: fade * 0.95 });
+        const speed = (1 - e * 0.55) * sp;
+        const thickness = Math.max(1.1, (isMig ? 3.4 : 2.6) * (1 - e * 0.75) * (0.5 + r));
+        const streakLen = thickness * (2.6 + speed * 4.5);
+        const colors = [0xffffff, 0xffe08a, 0xff8a3d, 0xff5a2a];
+        batch.push({
+          tex: blastRetro ? this.white : this.glow,
+          x: sx,
+          y: sy,
+          w: streakLen,
+          h: thickness * (blastRetro ? 1 : 1.8),
+          rot: ang,
+          color: colors[i % 4],
+          alpha: fade * 0.95,
+          hdr: hdr ? 1.65 : 1.0,
+        });
       }
 
       const debris = isMig ? 16 : 4;
@@ -185,7 +272,6 @@ export class Fx {
         });
       }
 
-      // MiG secondaries: three delayed blooms around the main fireball.
       if (isMig) {
         const secs = [
           { at: 0.12, dx: -0.55, dy: 0.25, r: 0.5 },
@@ -198,18 +284,31 @@ export class Fx {
           const e2 = Math.min(1, (e - sec.at) / 0.5);
           const r2 = radius * sec.r;
           const f2 = Math.pow(1 - e2, 0.7);
+          const sf = Math.pow(e2, 0.7) * (EXPLOSION_FRAMES - 1);
+          const sf0 = Math.min(EXPLOSION_FRAMES - 1, Math.floor(sf));
+          const sf1 = Math.min(EXPLOSION_FRAMES - 1, sf0 + 1);
+          const suv0 = atlasCoords(sf0, EXPLOSION_COLS, EXPLOSION_ROWS);
+          const suv1 = atlasCoords(sf1, EXPLOSION_COLS, EXPLOSION_ROWS);
           body.push({
             tex: fireTex,
             x: b.x + b.radius * sec.dx * (0.4 + e),
             y: b.y + b.radius * sec.dy * (0.4 + e),
             w: r2 * 2.1, h: r2 * 2.1,
             rot: b.seed + i,
-            u0, v0, u1, v1, alpha: f2 * 0.7,
+            ...suv0,
+            u0Next: suv1.u0, v0Next: suv1.v0, u1Next: suv1.u1, v1Next: suv1.v1,
+            blend: !blastRetro && frameBlend ? sf - sf0 : 0,
+            alpha: f2 * 0.75,
+            hdr: hdr ? 1.8 : 1.0,
           });
           batch.push({
-            tex: this.glow, x: b.x + b.radius * sec.dx * (0.4 + e),
+            tex: this.glow,
+            x: b.x + b.radius * sec.dx * (0.4 + e),
             y: b.y + b.radius * sec.dy * (0.4 + e),
-            w: r2 * 3.4, h: r2 * 3.4, alpha: f2 * 0.7, color: 0xffc070,
+            w: r2 * 3.4, h: r2 * 3.4,
+            alpha: f2 * 0.65,
+            color: 0xffc070,
+            hdr: hdr ? 1.6 : 1.0,
           });
         }
       }
@@ -217,7 +316,6 @@ export class Fx {
   }
 
   drawReticle(batch: SpriteBatch, x: number, y: number, _active: boolean) {
-    // Small enough not to cover the drone it is aimed at.
     const s = 12;
     batch.push({ tex: this.white, x: x - s / 2 - 3, y, w: s, h: 2, color: 0x67e8f9, alpha: 0.9 });
     batch.push({ tex: this.white, x: x + s / 2 + 3, y, w: s, h: 2, color: 0x67e8f9, alpha: 0.9 });
@@ -227,7 +325,6 @@ export class Fx {
   }
 
   drawHelper(batch: SpriteBatch, x: number, y: number, now: number) {
-    // A real ring of ticks around the tap point: this is the tutorial circle.
     const r = 34;
     const a = 0.5 + 0.28 * Math.sin(now * 0.006);
     const dots = 24;
