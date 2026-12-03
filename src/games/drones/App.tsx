@@ -49,13 +49,34 @@ const FINE_POINTER = typeof window !== 'undefined'
 import LoadingTrident from '../../components/LoadingTrident';
 import { paletteFor, styleForKind, blastMs, type Blast } from './blastStyle';
 import { Engine } from './engine';
-import { ensureSatellites, ensureStarlink, satelliteOverUkraine, starlinksOverUkraine } from './satellites';
+import { ensureSatellites, ensureStarlink, satelliteOverUkraine, starlinkCountOverUkraine } from './satellites';
 
 // The Starlink mark is the supplied logo's X, cropped by the art pass; drawing
 // a satellite instead was inventing a brand.
 const StarlinkMark = ({ className = '' }: { className?: string }) => (
   <img src="/games/drones/starlink-mark.png" alt="" aria-hidden="true"
     className={className} style={{ filter: 'invert(1) contrast(1.15)' }} />
+);
+
+// A satellite the eye can name. To scale it would be one pixel and the sky
+// would look empty; the game already hangs missiles in the air, so a drawn
+// body and two panels are the honest cartoon of the thing.
+const SatGlyph = ({ width = 36, tint = '#dbeafe' }: { width?: number; tint?: string }) => (
+  <svg width={width} height={width * 0.55} viewBox="0 0 40 22" fill="none" aria-hidden="true"
+    className="block drop-shadow-[0_0_10px_rgba(191,219,254,0.55)]">
+    <g stroke={tint} strokeWidth="0.9" strokeLinejoin="round">
+      {/* Two wings, four cells each: the shape that says "satellite" at 36 px. */}
+      <rect x="0.6" y="6.4" width="13.2" height="9.2" rx="0.6" fill={tint} fillOpacity="0.4" />
+      <path d="M3.9 6.4v9.2M7.2 6.4v9.2M10.5 6.4v9.2" strokeOpacity="0.6" strokeWidth="0.5" />
+      <rect x="26.2" y="6.4" width="13.2" height="9.2" rx="0.6" fill={tint} fillOpacity="0.4" />
+      <path d="M29.5 6.4v9.2M32.8 6.4v9.2M36.1 6.4v9.2" strokeOpacity="0.6" strokeWidth="0.5" />
+      <path d="M13.8 11h2.4M23.8 11h2.4" strokeOpacity="0.95" />
+      <rect x="16.2" y="4.2" width="7.6" height="13.4" rx="1.5" fill={tint} fillOpacity="0.95" />
+      {/* The dish looks down at the country it is passing over. */}
+      <ellipse cx="20" cy="19" rx="2.7" ry="1.35" fill={tint} fillOpacity="0.5" strokeOpacity="0.95" />
+      <path d="M20 17.8v0.9" strokeOpacity="0.95" strokeWidth="0.8" />
+    </g>
+  </svg>
 );
 
 type GameState = 'menu' | 'playing' | 'gameover' | 'win';
@@ -670,12 +691,12 @@ export default function App() {
       hideTimer = setTimeout(() => { if (alive) setSatPass(null); }, 52000);
     };
     const tickStars = () => {
-      const list = starlinksOverUkraine();
+      const count = starlinkCountOverUkraine();
       if (!alive) return;
-      if (!list.length) { starShownRef.current = false; return; }
+      if (!count) { starShownRef.current = false; return; }
       if (starShownRef.current) return;
       starShownRef.current = true;
-      setStarTrain(list.length);
+      setStarTrain(count);
       if (starTimer) clearTimeout(starTimer);
       starTimer = setTimeout(() => { if (alive) setStarTrain(0); }, 48000);
     };
@@ -3648,21 +3669,18 @@ export default function App() {
           {starTrain > 0 && gameState === 'playing' && !paused && (
             <motion.div
               key={`star-${starTrain}`}
-              initial={{ left: '10%', top: '8%' }}
-              animate={{ left: '88%', top: '16%' }}
+              initial={{ left: '12%', top: '17%' }}
+              animate={{ left: '86%', top: '25%' }}
               transition={{ duration: 47, ease: 'linear' }}
               className="pointer-events-none absolute z-[17]"
             >
-              {Array.from({ length: Math.min(5, starTrain) }).map((_, i) => (
-                <motion.span
-                  key={i}
-                  className="absolute block h-1 w-1 rounded-full bg-white shadow-[0_0_6px_1px_rgba(255,255,255,0.55)]"
-                  style={{ left: -i * 11, top: i * 2.5 }}
-                  animate={{ opacity: [0.95, 0.3, 0.95] }}
-                  transition={{ duration: 2 + i * 0.17, repeat: Infinity, ease: 'easeInOut' }}
-                />
-              ))}
-              <span className="absolute left-2 top-2 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/70">
+              {/* A short trail reads as motion; one object alone could be a star. */}
+              <span className="absolute -left-10 top-1/2 h-px w-10 -translate-y-1/2 bg-gradient-to-r from-transparent to-slate-200/50" />
+              <motion.span className="block" animate={{ opacity: [1, 0.62, 1] }}
+                transition={{ duration: 5.2, repeat: Infinity, ease: 'easeInOut' }}>
+                <SatGlyph width={36} />
+              </motion.span>
+              <span className="absolute left-1 top-full mt-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
                 STARLINK{starTrain > 1 ? ` ×${starTrain}` : ''} · {t.overUkraine}
               </span>
             </motion.div>
@@ -3670,19 +3688,18 @@ export default function App() {
           {satPass && gameState === 'playing' && !paused && (
             <motion.div
               key={satPass}
-              initial={{ left: '4%', top: '22%' }}
-              animate={{ left: '92%', top: '31%' }}
+              initial={{ left: '4%', top: '30%' }}
+              animate={{ left: '92%', top: '38%' }}
               transition={{ duration: 50, ease: 'linear' }}
               className="pointer-events-none absolute z-[18]"
             >
-              <span className="relative block h-1.5 w-1.5">
-                <motion.span
-                  className="block h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.65),0_0_20px_6px_rgba(255,214,0,0.18)]"
-                  animate={{ opacity: [1, 0.18, 1, 0.18, 1] }}
-                  transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
-                />
-              </span>
-              <span className="absolute left-3 top-0 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/75">
+              <span className="absolute -left-10 top-1/2 h-px w-10 -translate-y-1/2 bg-gradient-to-r from-transparent to-slate-200/45" />
+              <motion.span className="block"
+                animate={{ opacity: [1, 0.42, 1, 0.8, 1] }}
+                transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}>
+                <SatGlyph width={40} tint="#fef3c7" />
+              </motion.span>
+              <span className="absolute left-1 top-full mt-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
                 {satPass} · {t.overUkraine}
               </span>
             </motion.div>
@@ -3913,4 +3930,5 @@ export default function App() {
     </div>
   );
 }
+
 
