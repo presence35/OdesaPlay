@@ -886,6 +886,9 @@ export default function App() {
   // Hold the pause card and it steps aside: some people pause precisely to
   // look at the sky. Let go and it is a pause screen again, not a resume.
   const [peeking, setPeeking] = useState(false);
+  // The render loop needs the peek without re-subscribing to state.
+  const peekRef = useRef(false);
+  useEffect(() => { peekRef.current = peeking; }, [peeking]);
   const peekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peekedRef = useRef(false);
   const peekDown = () => {
@@ -3006,7 +3009,9 @@ export default function App() {
         const eng = engineRef.current;
         if (!eng) return;
         const isPaused = pausedRef.current || airPausedRef.current || alertCardRef.current;
-        const now = gameNow();
+        // Holding the pause card to look keeps the sky alive: the game clock is
+        // stopped, so the sky gets wall time and its own shaders keep turning.
+        const now = isPaused && peekRef.current ? performance.now() : gameNow();
         const tx = TRANSLATIONS[g.currentLang];
 
         const enemies = g.enemies.map(e => {
@@ -3172,9 +3177,13 @@ export default function App() {
               eng.prebakeSky(lastWave);
             }
             const pausedNow = pausedRef.current || airPausedRef.current || alertCardRef.current;
-            if (!pausedNow || !frozenRendered || engineW !== frozenW || engineH !== frozenH) {
+            // While the card is held aside the sky is drawn every frame with a
+            // stopped clock: the portal turns, the stars twinkle, nothing moves
+            // in the game.
+            const watching = pausedNow && peekRef.current;
+            if (!pausedNow || watching || !frozenRendered || engineW !== frozenW || engineH !== frozenH) {
               syncVisuals();
-              frozenRendered = pausedNow;
+              frozenRendered = pausedNow && !watching;
               frozenW = engineW;
               frozenH = engineH;
             }
