@@ -1276,7 +1276,7 @@ export class Engine {
     // before the sprite batch, so only the content is here. Content starts
     // below the kerb: the truck stands on that line and covered the score when
     // the row was drawn above it.
-    const stripTop = h - 78;
+    const stripTop = h - 72;
 
     if (!view.alert) {
       this.alpha.push({ tex: this.white, x: 20, y: stripTop + 4, w: 16, h: 3.5, color: 0xffffff });

@@ -107,7 +107,13 @@ void main() {
   // Near-black sky slightly brighter near the upper dome.
   vec3 col = mix(vec3(3.0, 6.0, 14.0), vec3(8.0, 14.0, 30.0), uv.y) / 255.0;
 
-  if (uBlackout < 0.5) {
+  // One sky, two exposures. The blackout used to bake a different band from a
+  // different seed, so cutting the lights swapped the picture instead of
+  // brightening it: two random skies, not one sky seen with the city dark.
+  float night = step(0.5, uBlackout);
+  float boost = mix(1.0, 2.6, night);
+
+  {
     float t = clamp((uWave - 1.0) / 20.0, 0.0, 1.0);
     float c = cos(uBand.x), s = sin(uBand.x);
     // Low-frequency warp: without it the band's edges are two straight lines,
@@ -153,46 +159,14 @@ void main() {
     vec3 sky = mix(uEdge * 0.35, uMid, smoothstep(0.0, 0.35, dens));
     sky = mix(sky, body, smoothstep(0.20, 0.70, dens));
     sky = mix(sky, uCore, smoothstep(0.60, 1.0, dens));
-    col += sky * dens * (0.16 + t * 0.62);
-    col += uCore * hot * (0.10 + t * 0.34);
+    col += sky * dens * (0.16 + t * 0.62) * boost;
+    col += uCore * hot * (0.10 + t * 0.34) * boost;
 
     vec4 gems = bandGems(bp, uSeed + 3.0);
     col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.15, 0.85, spine) * (1.0 - rift * 0.9));
-  } else {
-    float c = cos(uTilt), s = sin(uTilt);
-    float bandOffset = (hash21(vec2(uSeed, 3.0), 9.0) - 0.5) * 0.08;
-    vec2 g = vec2(p.x * c - p.y * s, p.x * s + p.y * c + bandOffset);
-
-    float warp = (fbm(vec2(g.x * 2.4 + 3.1, g.y * 4.5 + 1.7), uSeed + 11.0, 4) - 0.5) * 0.5;
-    float bandD = g.y + warp * 0.1;
-    float band = exp(-(bandD * bandD) / (2.0 * 0.058 * 0.058));
-    float cloud = fbm(vec2(g.x * 2.2 + 5.3, bandD * 6.0 + 2.1), uSeed + 41.0, 5);
-    float fine = fbm(vec2(g.x * 7.0 + bandD * 2.5, bandD * 12.0), uSeed + 71.0, 4);
-    float clump = fbm(vec2(g.x * 1.3 + 7.1, bandD * 3.5 + 2.3), uSeed + 173.0, 3);
-    float wisps = fbm(vec2(g.x * 11.0 + bandD * 3.0, bandD * 22.0), uSeed + 131.0, 4);
-
-    float lum = band * (0.34 + cloud * 1.05) * (0.7 + fine * 0.6) * (0.55 + clump * 0.9);
-    float bulge = exp(-(((g.x - 0.14) * (g.x - 0.14)) * 7.0 + bandD * bandD * 70.0));
-    float dl = fbm(vec2(g.x * 5.5 + bandD * 2.0, bandD * 16.0), uSeed * 1.3 + 19.0, 4);
-    float rift = smoothstep(0.40, 0.80, dl) * band;
-    float ext = 1.0 - rift * 0.9;
-
-    float hue = fbm(vec2(g.x * 1.5 + 9.3, bandD * 3.4 + 4.1), uSeed + 97.0, 3);
-    float warm = min(1.0, bulge * 1.7);
-    vec3 cCool = mix(vec3(58.0, 86.0, 196.0), vec3(118.0, 152.0, 236.0), hue) / 255.0;
-    vec3 cWarm = vec3(255.0, 206.0, 158.0) / 255.0;
-    vec3 tint = mix(cCool, cWarm, warm);
-    // The band is still there with the lights out, but it is night, not a
-    // searchlight: the scale keeps the whole sky under a fifth of white so the
-    // moon is the only thing the eye lands on.
-    float light = (lum * (0.36 + wisps * 0.56) + bulge * 0.82) * ext * 0.18;
-    col = mix(vec3(2.0, 4.0, 11.0), vec3(5.0, 9.0, 20.0), uv.y) / 255.0 + tint * light;
-
-    // Colourful stars sit where the dust is brightest — the few pixels that
-    // still carry colour against a dark band.
-    vec4 gems = bandGems(g, uSeed + 23.0);
-    col = mix(col, clamp(gems.rgb, 0.0, 1.0) * 0.7, gems.a * smoothstep(0.2, 0.9, band));
   }
+  // With the city dark the eye adapts: the same sky lifts, it does not change.
+  col *= mix(1.0, 1.55, night);
 
   // 8-bit dither. The dust band is a very dark, very smooth gradient, and once
   // it is quantised into a texture it grows contour lines that read as a huge
@@ -806,7 +780,8 @@ export class Sky {
     gl.useProgram(this.bakeProg);
     gl.bindVertexArray(this.quad.vao);
     gl.uniform1f(this.uBake.aspect, bw / Math.max(1, bh));
-    gl.uniform1f(this.uBake.seed, blackout ? this.eventSeed + 77 : this.seed);
+    // One seed for both exposures: the blackout is the same sky, brighter.
+    gl.uniform1f(this.uBake.seed, this.seed);
     gl.uniform1f(this.uBake.wave, wave);
     gl.uniform1f(this.uBake.blackout, blackout ? 1 : 0);
     gl.uniform1f(this.uBake.tilt, tilt);
