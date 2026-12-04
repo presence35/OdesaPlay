@@ -919,6 +919,8 @@ export default function App() {
   const airPausedRef = useRef(false);
   // The breath beat between waves: state, timer, and the frame it started.
   const [breathOn, setBreathOn] = useState(false);
+  const breathOnRef = useRef(false);
+  useEffect(() => { breathOnRef.current = breathOn; }, [breathOn]);
   const breathTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const breathDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endBreath = () => {
@@ -1567,6 +1569,8 @@ export default function App() {
           g.enemies.length = 0;
           g.holdKind = 'starlink';
           g.holdUntil = gameNow() + STARLINK_FALL_MS;
+          if (breathDelayRef.current) { clearTimeout(breathDelayRef.current); breathDelayRef.current = null; }
+          setBreathOn(false);
           setStarlinkOut(true);
           setSatFall(gameNow());
           flashDev('STARLINK');
@@ -2235,10 +2239,12 @@ export default function App() {
             setPowerWarn(POWER_WARN_MS / 1000);
           }
         }
-        if (g.starlinkQueued && g.enemies.length === 0 && !g.holdKind && !g.disruptKind) {
+        if (g.starlinkQueued && g.enemies.length === 0 && !g.holdKind && !g.disruptKind && !breathOnRef.current) {
           g.starlinkQueued = false;
           g.holdKind = 'starlink';
           g.holdUntil = timeMs + STARLINK_FALL_MS;
+          if (breathDelayRef.current) { clearTimeout(breathDelayRef.current); breathDelayRef.current = null; }
+          setBreathOn(false);
           setStarlinkOut(true);
           setSatFall(gameNow());
         }
@@ -2655,7 +2661,10 @@ export default function App() {
               const hurt = g.damageTaken - g.damageAtWaveStart;
               g.damageAtWaveStart = g.damageTaken;
               const breathLine = 30 + g.wave * 1.5;
-              const wantsBreath = hurt >= breathLine && g.wave - g.lastBreathWave >= 3;
+              const wantsBreath = hurt >= breathLine && g.wave - g.lastBreathWave >= 3
+                // One thing at a time: a sky event owns the screen this wave,
+                // and a breath landing inside it read as three things at once.
+                && !g.starlinkQueued && !g.holdKind && !g.disruptKind && !breathOnRef.current;
               if (wantsBreath) {
                 g.lastBreathWave = g.wave;
                 const breathEndsAt = timeMs + cardMs + 4200;
