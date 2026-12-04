@@ -1806,7 +1806,7 @@ export default function App() {
               (pointerPointsRef.current.get(id) ?? 0) < engineH * 0.3);
             cheatRef.current.pointers(gameNow(), touchPointsRef.current.size, high);
           }
-          // A still pointer is a pause request after 450 ms; a tap is a shot
+          // A still pointer is a pause request after 420 ms; a tap is a shot
           // and a drag is an aim, so neither of those is affected. The mouse
           // gets the same rule: it only ever paused in the footer, which made
           // the two inputs feel like two different games.
@@ -1822,7 +1822,7 @@ export default function App() {
                   holdPausedIdRef.current = e.pointerId;
                   pauseGame();
                 }
-              }, 450),
+              }, 420),
             };
           }
           pointerRef.current.x = p.x;
