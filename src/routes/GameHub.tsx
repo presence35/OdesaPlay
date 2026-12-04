@@ -22,7 +22,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { db, auth, getUserId, ensureAnonymousAuth, requestFcmToken, onForegroundMessage, syncNotificationSubscriptions } from '../firebase';
 import { translations, Language, getStoredLanguage } from '../language';
 import { useAudio, TrackKey } from '../utils/audio';
-import { suspendAudioContext, pauseAllSounds } from '../utils/audioContext';
+import { suspendAudioContext, pauseAllSounds, resumeAudioContext, resumeAllSounds } from '../utils/audioContext';
 import { useFullscreenOnRotate } from '../utils/fullscreen';
 import { useVenues, useActiveTournaments, useTournamentLeaderboard } from '../data/restaurants';
 import { showToast } from '../components/Toast';
@@ -68,7 +68,7 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     return localStorage.getItem('odesa_auto_play_music') !== 'false';
   });
   const isAdmin = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname) || /^bodi\d+$/i.test(profile.nickname ?? '');
-  const { musicEnabled, setMusicEnabled, activeTracks, setActiveTracks, tracks, trackOrder, playMusic, stopMusic, skipTrack, prevTrack, currentTrack, volume, setVolume, markAdvanceIfNearEnd, consumeAdvanceFlag, getPosition, isPlaying, pauseForGame, resumeForGame } = useAudio();
+  const { musicEnabled, setMusicEnabled, activeTracks, setActiveTracks, tracks, trackOrder, playMusic, stopMusic, playSting, clearSting, skipTrack, prevTrack, currentTrack, volume, setVolume, markAdvanceIfNearEnd, consumeAdvanceFlag, getPosition, isPlaying, pauseForGame, resumeForGame } = useAudio();
   const musicEnabledRef = useRef(musicEnabled);
   useEffect(() => { musicEnabledRef.current = musicEnabled; }, [musicEnabled]);
   // Games read the live track and playhead through a plain global object so
@@ -170,14 +170,20 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
           updatedAt: dbg.updatedAt, error: null,
         });
         if (dbg.history.length > 60) dbg.history.shift();
-        console.info('[Neptun] poll', {
-          at: dbg.lastAt, status: res.status, active: info.active,
-          raions: dbg.raionCount, oblasts: dbg.oblastCount,
-          odesa: dbg.odesa, updatedAt: info.updatedAt,
-        });
         (window as any).__neptunAlerts = data;
         (window as any).__neptunSirens = info;
-        window.dispatchEvent(new CustomEvent('odesa:neptun', { detail: info }));
+        // The live status is the Odesa oblast, and it drives both the shared
+        // global and the in-game banner. Without this the payload only ever
+        // reached the console.
+        const odesaActive = dbg.odesa.length > 0;
+        (window as any).__alertStatus = {
+          active: odesaActive,
+          lastUpdate: info.updatedAt || Date.now(),
+          source: 'neptun',
+          odesa: dbg.odesa,
+        };
+        // The game reads __alertStatus and the odesa:neptun event directly.
+        window.dispatchEvent(new CustomEvent('odesa:neptun', { detail: { ...info, odesa: dbg.odesa, odesaActive } }));
       } catch (e) {
         dbg.lastError = String(e);
         dbg.history.push({ at: dbg.lastAt, status: dbg.lastStatus, error: dbg.lastError });
@@ -225,6 +231,16 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
   const [gamesList, setGamesList] = useState<Game[]>([]);
   const [activeGame, setActiveGame] = useState<Game | null>(null);
   const [leaderboards, setLeaderboards] = useState<any[]>([]);
+  // Drones reads its global rank from here; the game itself still has no
+  // network path. Zero means "unranked yet".
+  const dronesRank = (() => {
+    const me = userIdRef.current || getUserId();
+    const rows = leaderboards
+      .filter(l => l.gameId === 'drones' && typeof l.score === 'number')
+      .sort((a: any, b: any) => b.score - a.score);
+    const at = rows.findIndex((l: any) => l.uid === me);
+    return at < 0 ? 0 : at + 1;
+  })();
   const [userLeaderboards, setUserLeaderboards] = useState<any[]>([]);
   const [venueConfig, setVenueConfig] = useState<any>({ 
     tier1: { prize: "Free Tea", threshold: 100, mode: "score" },
@@ -335,6 +351,7 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
         setMusicEnabled(false);
         setAutoStartedMusic(false);
       }
+      clearSting();
       if ((window as any).Odesa && typeof (window as any).Odesa._triggerStop === 'function') {
         (window as any).Odesa._triggerStop();
       }
@@ -706,6 +723,9 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
 
   useEffect(() => {
     const handleMessage = (e: MessageEvent) => {
+      // Messages from another origin can still carry an ODESAPLAY_* type; only
+      // this page (or a same-origin game frame) may write a score or initials.
+      if (e.origin !== window.location.origin) return;
       if (e.data?.type === 'ODESAPLAY_READY') {
         if (e.source) {
           const items = (activeGame ? ownedSplashItems : []).map((item: any) => ({
@@ -723,6 +743,8 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
       } else if (e.data?.type === 'ODESAPLAY_GAME_STARTED') {
         setGamePlaying(true);
         setGameActive(true);
+        // A new run always starts from the playlist, not the last run's sting.
+        clearSting();
         if (consumeAdvanceFlag()) skipTrack();
         // An explicit "music off" survives a reload and a new game.
         if (autoPlayMusic && !musicEnabled && localStorage.getItem('odesa_music') !== 'false') {
@@ -753,6 +775,15 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
         pauseForGame();
       } else if (e.data?.type === 'ODESAPLAY_RESUME_MUSIC') {
         resumeForGame();
+      } else if (e.data?.type === 'ODESAPLAY_STING') {
+        // The game can borrow one track: the victory anthem, or the intro's
+        // moonlit song looping under the menu until the player begins.
+        const wanted = e.data.track;
+        if (typeof wanted === 'string' && wanted in tracks) {
+          playSting(wanted as TrackKey, !!e.data.loop);
+        } else {
+          clearSting();
+        }
       } else if (e.data?.type === 'ODESAPLAY_INITIALS') {
         // Arcade signing happens after the score is sent: stamp the initials
         // onto the same leaderboard record instead of opening a new one.
@@ -931,7 +962,8 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     setTournamentPlayId(null);
   };
 
-  // Back/Escape undo fullscreen first, then leave the game. No quit modal.
+  // Back/Escape drops fullscreen and sends the game to its own end card. It no
+  // longer yanks the player back to the hub — the card has "Defend again".
   useEffect(() => {
     backHandlerRef.current = () => {
       const now = Date.now();
@@ -942,9 +974,10 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
         const exit = document.exitFullscreen
           || (doc as any).webkitExitFullscreen;
         try { Promise.resolve(exit?.call(document)).catch(() => {}); } catch {}
-        return;
       }
-      if (activeGame) leaveGame();
+      if (activeGame) {
+        window.postMessage({ type: 'ODESAPLAY_END_RUN' }, window.location.origin);
+      }
     };
   }, [activeGame]);
 
@@ -988,8 +1021,13 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
         updateDoc(sessionRef, { active: false }).catch(console.error);
         triggerPause();
       } else if (document.visibilityState === 'visible') {
-        // Coming back never unpauses on its own — the player taps the overlay.
+        // Coming back never unpauses the game on its own — the player taps the
+        // overlay — but the music and sound effects were stopped on hide, so
+        // they have to be restarted here or the tab comes back silent.
         updateDoc(sessionRef, { active: true, lastHeartbeat: serverTimestamp() }).catch(console.error);
+        resumeAudioContext();
+        resumeAllSounds();
+        if (musicEnabledRef.current) playMusic(true);
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -1345,9 +1383,14 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
             exit={{ opacity: 0, y: 10 }}
             className="fixed inset-0 z-[60] bg-[var(--bg-primary)] flex flex-col overflow-hidden overscroll-none select-none"
           >
-            <header className="px-3 py-1.5 flex justify-between items-center border-b border-[var(--border-strong)] bg-[var(--bg-primary)]">
+            <header className="relative z-[70] px-3 py-1.5 flex justify-between items-center border-b border-[var(--border-strong)] bg-[var(--bg-primary)]">
               <div className="flex items-center gap-4">
-                <button onClick={leaveGame} className="flex items-center gap-2 text-[var(--text-error)] hover:text-[var(--text-error)] text-xs font-bold uppercase tracking-widest transition-colors">
+                <button
+                  // Pointer-down, not click: the game installs its own pointer
+                  // handlers and a swallowed press left QUIT needing three taps.
+                  onPointerDown={e => { e.preventDefault(); e.stopPropagation(); leaveGame(); }}
+                  onClick={e => { e.preventDefault(); }}
+                  className="flex items-center gap-2 px-2 py-1.5 -ml-2 text-[var(--text-error)] hover:text-[var(--text-error)] text-xs font-bold uppercase tracking-widest transition-colors touch-none">
                   <span className="text-sm">🏠</span> {t.quit}
                 </button>
                 {gameActive && isAdmin && (
@@ -1383,7 +1426,7 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
 
             </header>
             <div className="flex-1 relative flex flex-col">
-              {renderGameComponent(activeGame, lang, sfxEnabled, musicEnabled, setGamePlaying, isAdmin, musicEnabled && currentTrack === 'anthem')}
+              {renderGameComponent(activeGame, lang, sfxEnabled, musicEnabled, setGamePlaying, isAdmin, musicEnabled && currentTrack === 'anthem', dronesRank)}
               {isWrongOrientation && (
                 <div className="absolute inset-0 z-50 bg-[var(--overlay-bg)] flex flex-col items-center justify-center p-8 text-center">
                   <motion.div
