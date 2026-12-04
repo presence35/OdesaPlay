@@ -2023,12 +2023,6 @@ export default function App() {
     let engineW = 1, engineH = 1;
     let lastNow = performance.now();
     let lastWave = game.current.wave;
-    // A paused game should cost nothing: the canvas keeps its last frame until
-    // something actually changes.
-    let frozenRendered = false;
-    let quietRendered = false;
-    let frozenW = 0;
-    let frozenH = 0;
 
     const engineConfig = {
       iconPack,
@@ -3674,25 +3668,15 @@ export default function App() {
               // in view instead of the gas being a first-run-only event.
               eng.resetBar();
             }
-            const pausedNow = pausedRef.current || airPausedRef.current || alertCardRef.current;
-            // While the card is held aside the sky is drawn every frame with a
-            // stopped clock: the portal turns, the stars twinkle, nothing moves
-            // in the game.
-            const watching = pausedNow && peekRef.current;
+            // The sky is drawn every frame, paused or not: it is already being
+            // computed and the frame keeps the drift, the shimmer and the
+            // portal's sway. Only the game's clock is stopped, so nothing in
+            // the fight moves. Freezing the whole frame made the pause screen a
+            // still of a sky that was alive a second earlier.
             // The sky card is a still life: the engine is told to leave out
             // fire, bullets and smoke so the object under the spotlight is the
-            // only thing in the hole. One extra frame when that changes.
-            const quietNow = !!skyCardRef.current;
-            if (quietNow !== quietRendered) {
-              quietRendered = quietNow;
-              frozenRendered = false;
-            }
-            if (!pausedNow || watching || !frozenRendered || engineW !== frozenW || engineH !== frozenH) {
-              syncVisuals();
-              frozenRendered = pausedNow && !watching;
-              frozenW = engineW;
-              frozenH = engineH;
-            }
+            // only thing in the hole.
+            syncVisuals();
           }
 
           // A satellite is the one thing up there that is not the engine's: it
@@ -4365,7 +4349,7 @@ export default function App() {
           {/* Real-world alert. The run is held, not paused: no ceasefire card,
               and the strip is the way into Oko. */}
           {airPaused && gameState === 'playing' && (
-            <div className="absolute inset-x-0 bottom-[70px] z-[68] px-2">
+            <div className="absolute inset-x-0 bottom-[52px] z-[68] px-2">
               <div className="flex w-full items-center gap-2 rounded-lg border px-2 py-1.5"
                 style={{ borderColor: alertColour, background: 'rgba(14,10,16,0.95)' }}>
                 <img src="/images/oko-icon.png" alt=""
@@ -4589,7 +4573,7 @@ export default function App() {
           )}
           {strikeOver === 'blackout' && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-              className="pointer-events-none absolute bottom-[76px] left-1/2 z-[65] -translate-x-1/2">
+              className="pointer-events-none absolute bottom-[56px] left-1/2 z-[65] -translate-x-1/2">
               <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-slate-950/90 px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-widest text-emerald-200">
                 <BoltLine className="h-3 w-7 shrink-0" />
                 {t.lightsBack.replace('{city}', city)}

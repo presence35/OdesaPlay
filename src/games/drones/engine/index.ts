@@ -13,6 +13,7 @@ import { loadImage, TextureStore, type TextureEntry } from './assets';
 import { TextCache } from './text';
 import { PostFX, type ShockwaveState } from './post';
 import { Sky } from './sky';
+import { HUD_STRIP, HUD_KERB, HUD_CELL_H, hudGeo, hudCellX, hudCellAt } from './layout';
 import { Fx } from './fx';
 import { bakeGlow } from './bake/explosions';
 import { bakeRing } from './bake/smoke';
@@ -26,66 +27,6 @@ import { detectTier, QualityGovernor, tierSettings, type QualitySettings } from 
 import type { EngineConfig, FrameView, QualityTier, SkyEventKind } from './types';
 
 const TRUCK_SCALE = 0.21;
-// The bottom strip. One place for the geometry: the dark band, the kerb the
-// rig stands on, the text row and the two rows of gas cells. These numbers were
-// scattered across three draw paths and a puff landing test, which is how the
-// text row ended up sitting on the kerb with the score under the wheels.
-const HUD_STRIP = 52;   // band height, measured up from the bottom edge
-const HUD_KERB = 44;    // the yellow bar, and where the truck's wheels are
-const HUD_ROW_DY = 10;  // the two cell rows sit either side of the band's centre
-const HUD_CELL_H = 16;
-const HUD_SIDE = 60;    // dead ends of the band: flag + score, bullets
-const HUD_WAVE_W = 52;  // the wave plate between the two banks of cells
-// The gas bar is a centred panel, not a full-bleed strip: twenty boxes across a
-// phone screen read as a gauge across the whole city, and the HUD is not the
-// game. The kerb stays full width because the truck drives along it.
-const HUD_BAR_MAX = 400;
-const hudBarW = (w: number) => Math.min(w * 0.94, HUD_BAR_MAX);
-const hudBarLeft = (w: number) => (w - hudBarW(w)) / 2;
-
-// One geometry for the whole strip. The numbers sit on the same two rows as
-// the cells — the score in the left dead end, the bullets in the right, the
-// wave on a plate between two banks of ten — so there is no separate text row
-// and the whole thing sits 24 px lower than a stack.
-export const hudGeo = (w: number, h: number) => {
-  const barW = hudBarW(w);
-  const barL = hudBarLeft(w);
-  const barR = barL + barW;
-  const stripTop = h - HUD_STRIP;
-  const midY = stripTop + HUD_STRIP / 2;
-  const gap = 2;
-  const waveL = w / 2 - HUD_WAVE_W / 2;
-  const waveR = w / 2 + HUD_WAVE_W / 2;
-  const c0L = barL + HUD_SIDE;
-  const c0R = waveL - 2;
-  const c1L = waveR + 2;
-  const c1R = barR - HUD_SIDE;
-  const per = 10;
-  // Both banks carry the same cell width, or the two halves of an even bar
-  // would not line up.
-  const cw = Math.max(4, Math.min(
-    (c0R - c0L - gap * (per - 1)) / per,
-    (c1R - c1L - gap * (per - 1)) / per,
-  ));
-  return {
-    barL, barR, barW, stripTop, midY, gap, waveL, waveR, c0L, c0R, c1L, c1R, cw, per,
-    row0: midY - HUD_ROW_DY,
-    row1: midY + HUD_ROW_DY,
-  };
-};
-
-export const hudCellX = (g: ReturnType<typeof hudGeo>, i: number) => (
-  i < g.per
-    ? g.c0L + i * (g.cw + g.gap) + g.cw / 2
-    : g.c1L + (i - g.per) * (g.cw + g.gap) + g.cw / 2
-);
-
-/** The cell a puff at `x` lands in: 0-9 on the left bank, 10-19 on the right. */
-export const hudCellAt = (g: ReturnType<typeof hudGeo>, x: number) => (
-  x < g.waveL
-    ? Math.max(0, Math.min(g.per - 1, Math.floor((x - g.c0L) / (g.cw + g.gap))))
-    : Math.max(0, Math.min(g.per - 1, Math.floor((x - g.c1L) / (g.cw + g.gap)))) + g.per
-);
 // The rig's wheels stand on the kerb, not inside the strip where the score row
 // lives.
 const TRUCK_BOTTOM_GAP = HUD_KERB;
@@ -529,10 +470,14 @@ export class Engine {
     gl.enable(gl.BLEND);
     this.post.begin();
 
+    // While the game is paused the sky keeps its own clock on the wall: the
+    // drift, the shimmer and the sky turn carry on, which is why the pause
+    // screen is alive and the fight behind it is not.
+    const skyClock = view.paused ? Date.now() : view.now;
     this.sky.draw(
-      w, h, this.dpr, view.now, view.blackout, this.post.isHdr,
+      w, h, this.dpr, skyClock, view.blackout, this.post.isHdr,
       view.portalPos, view.spawnPulses, view.blasts,
-      view.groundHits ?? [], view.wave, view.skyTurn ?? view.now,
+      view.groundHits ?? [], view.wave, view.paused ? Date.now() : (view.skyTurn ?? view.now),
     );
 
     this.alpha.begin();
@@ -879,10 +824,11 @@ export class Engine {
       // row never filled at all.
       if (p.tint !== undefined) {
         const row = p.tint === 0xfde047 ? 1 : 0;
-        if (p.y >= this.h - HUD_STRIP + HUD_ROW0_Y - HUD_CELL_H / 2) {
-          const barW = hudBarW(this.w);
-          const barL = hudBarLeft(this.w);
-          const block = Math.max(0, Math.min(blocks - 1, Math.floor(((p.x - barL) / Math.max(1, barW)) * blocks)));
+        // The landing line is the top edge of the upper row of cells, taken
+        // from the same geometry the bar draws with.
+        const geo = hudGeo(this.w, this.h);
+        if (p.y >= geo.row0 - HUD_CELL_H / 2) {
+          const block = hudCellAt(geo, p.x);
           const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
           // The nearest square that can still take gas, not the one directly
           // under the pipe: a full square used to swallow the puff and the
@@ -1392,41 +1338,35 @@ export class Engine {
     // before the sprite batch, so only the content is here. Content starts
     // below the kerb: the truck stands on that line and covered the score when
     // the row was drawn above it.
-    const stripTop = h - HUD_STRIP;
-    const textY = stripTop + HUD_TEXT_Y;
-    const barW = hudBarW(w);
-    const barL = hudBarLeft(w);
-    const barR = barL + barW;
-    // The flag and the bullets sit on the bar's own edges, not the screen's:
-    // the panel is the HUD, and the space outside it belongs to the city.
-    const padL = barL + 6;
-    const padR = barR - 6;
+    const g = hudGeo(w, h);
+    const { stripTop, midY, barL, barR } = g;
 
+    // Everything lives on the two cell rows: no separate text row.
     if (!view.alert) {
-      this.alpha.push({ tex: this.white, x: padL + 8, y: textY - 4, w: 16, h: 3, color: 0xffffff });
-      this.alpha.push({ tex: this.white, x: padL + 8, y: textY, w: 16, h: 3, color: 0x0039a6 });
-      this.alpha.push({ tex: this.white, x: padL + 8, y: textY + 4, w: 16, h: 3, color: 0xd52b1e });
+      this.alpha.push({ tex: this.white, x: barL + 12, y: midY - 4, w: 16, h: 3, color: 0xffffff });
+      this.alpha.push({ tex: this.white, x: barL + 12, y: midY, w: 16, h: 3, color: 0x0039a6 });
+      this.alpha.push({ tex: this.white, x: barL + 12, y: midY + 4, w: 16, h: 3, color: 0xd52b1e });
     }
-    this.label(String(hud.score), padL + 21, textY, 18, 0xffffff, 1, 'left');
+    this.label(String(hud.score), barL + 24, midY, 18, 0xffffff, 1, 'left');
 
-    // Wave: one atom, current level and campaign together, total muted. Both
-    // halves sit on the same baseline — the total used to be a pixel lower,
-    // which made "5 / 21" read as two sizes falling over each other.
+    // Wave: the current level and the campaign together on a plate between the
+    // two banks of cells, total muted. Both halves share a baseline.
     const curW = this.text.get(String(hud.wave), 14, 0xe2e8f0).w;
     const totW = this.text.get(`/ ${this.config.maxWave}`, 9, 0x64748b).w;
     const waveLeft = w / 2 - (curW + 2 + totW) / 2;
-    // A dark plate behind the atom: the truck's exhaust is additive and blooms
-    // right over this row, and a number you cannot read is worse than no number.
+    // The plate: the truck's exhaust is additive and blooms right over this
+    // row, and a number you cannot read is worse than no number.
     this.alpha.push({
-      tex: this.white, x: w / 2, y: textY,
-      w: curW + 2 + totW + 12, h: 18, color: 0x070c16, alpha: 0.9,
+      tex: this.white, x: w / 2, y: midY,
+      w: curW + 2 + totW + 12, h: HUD_CELL_H + 8, color: 0x070c16, alpha: 0.95,
     });
-    this.label(String(hud.wave), waveLeft + curW, textY, 14, 0xe2e8f0, 1, 'right');
-    this.label(`/ ${this.config.maxWave}`, waveLeft + curW + 2, textY, 9, 0x64748b, 1, 'left');
+    this.label(String(hud.wave), waveLeft + curW, midY, 14, 0xe2e8f0, 1, 'right');
+    this.label(`/ ${this.config.maxWave}`, waveLeft + curW + 2, midY, 9, 0x64748b, 1, 'left');
 
     const ammo = Math.floor(hud.ammo);
     const ammoColor = ammo <= 5 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffdd00;
-    this.label(String(ammo), padR, textY, 18, ammoColor, 1, 'right');
+    const padR = barR - 8;
+    this.label(String(ammo), padR, midY, 18, ammoColor, 1, 'right');
     const bullet = this.tex('bullet');
     if (bullet) {
       // Measured from the number's own width instead of a guess at 10 px a
@@ -1437,7 +1377,7 @@ export class Engine {
       this.alpha.push({
         tex: bullet.tex,
         x: padR - numW - (bullet.w * s) / 2 - 3,
-        y: textY,
+        y: midY,
         w: bullet.w * s,
         h: bullet.h * s,
       });
@@ -1474,25 +1414,29 @@ export class Engine {
     // or the power-countdown strips the HUD's voice, never the health. Only the
     // blackout takes it, and that returns above. Hiding it here left the screen
     // with a flag and a score for the length of every event.
-    const blocks = 20, gap = 2;
-    const bw = (barW - gap * (blocks - 1)) / blocks;
+    const blocks = 20;
     const lit = Math.round(Math.max(0, Math.min(1, hud.health / 100)) * blocks);
     // Early waves wear the retro art, and the bar is part of that art: a flat
     // stepped fill, no wisps, no breathing, no glow. The gas is the reward for
     // getting past wave 5, not the first thing the player sees.
     const retroBar = view.wave <= 5;
-    // The strip's own surface is drawn once, above; this is the darker gutter
-    // the cells sit in, sized to the cells so it cannot overlap the text row.
-    const cellTop = stripTop + HUD_ROW0_Y - HUD_CELL_H / 2;
-    const cellBottom = stripTop + HUD_ROW1_Y + HUD_CELL_H / 2;
-    this.alpha.push({ tex: this.white, x: w / 2, y: (cellTop + cellBottom) / 2, w: barW, h: cellBottom - cellTop, color: 0x0a1120, alpha: 0.5 });
+    // The darker gutter each bank of cells sits in, sized to the cells so it
+    // cannot creep into the numbers at either end.
+    const cellTop = g.row0 - HUD_CELL_H / 2;
+    const cellBottom = g.row1 + HUD_CELL_H / 2;
+    const bankW = g.per * g.cw + (g.per - 1) * g.gap;
+    const bank0X = g.c0L + bankW / 2;
+    const bank1X = g.c1L + bankW / 2;
+    this.alpha.push({ tex: this.white, x: bank0X, y: (cellTop + cellBottom) / 2, w: bankW, h: cellBottom - cellTop, color: 0x0a1120, alpha: 0.5 });
+    this.alpha.push({ tex: this.white, x: bank1X, y: (cellTop + cellBottom) / 2, w: bankW, h: cellBottom - cellTop, color: 0x0a1120, alpha: 0.5 });
     // The bar is a row of empty boxes. Nothing in them is coloured until the
     // truck's exhaust falls in: the gas is the only colour the bar has, and
     // health decides how many boxes are allowed to hold any.
     const dtSec = Math.min(0.05, Math.max(0, view.dt) / 1000);
     for (let i = 0; i < blocks; i++) {
       const on = i < lit;
-      const x = barL + i * (bw + gap) + bw / 2;
+      const x = hudCellX(g, i);
+      const bw = g.cw;
       for (let row = 0; row < 2; row++) {
         const idx = row * blocks + i;
         // The fill is gas that arrived, not a target being approached: only the
@@ -1507,7 +1451,7 @@ export class Engine {
         this.barVel[idx] *= Math.pow(0.03, dtSec);
         const pulse = Math.max(0, 1 - (view.now - this.barLand[idx]) / 420);
         const breathe = 0.5 + 0.5 * Math.sin(view.now * 0.0023 + i * 0.7 + row * 1.9);
-        const y = stripTop + (row === 0 ? HUD_ROW0_Y : HUD_ROW1_Y);
+        const y = row === 0 ? g.row0 : g.row1;
         const frame = 0x94a3b8;
         const gasCol = row === 0 ? 0x4f8ff0 : 0xffd94a;
         const b = 1.1;
