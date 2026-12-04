@@ -3082,7 +3082,10 @@ export default function App() {
             if (struck.hits >= 3) {
               g.score += 1;
               triggerHaptic('combo');
-              g.floatingTexts.push({ id: Math.random().toString(), text: `🔥 ${TRANSLATIONS[g.currentLang].combo || "Combo"} X${struck.hits}!`, x: e.x, y: e.y, life: 1600, big: true });
+              // No emoji: the canvas text cache sizes its atlas from the glyphs
+              // it knows, and the flame fallback made the callout a wide plate
+              // that the edge clamp then parked in the top-right corner.
+              g.floatingTexts.push({ id: Math.random().toString(), text: `${TRANSLATIONS[g.currentLang].combo} ×${struck.hits}`, x: e.x, y: e.y, life: 1600, big: true });
             }
 
             if (e.hp <= 0) {
