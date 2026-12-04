@@ -506,6 +506,11 @@ export class Engine {
 
     this.drawMoon(view, w, h);
     this.drawPlanets(view, w, h);
+    // The batch draws quads grouped by texture, not in push order, so a bullet
+    // (its own texture) could land behind the moon (another texture). Flush the
+    // sky layer now: everything the fight draws afterwards is on top of it.
+    this.alpha.flush(this.spriteProg, this.uRes, this.uTex, this.uCam, this.uOrigin, w, h, 1);
+    this.alpha.begin();
     this.drawTruck(view, ox, oy);
     this.drawEnemies(view, ox, oy);
     // The sky card is a still life of one object. A frozen fireball or a bullet

@@ -1,7 +1,7 @@
 {
   "name": "OdesaPlay",
   "private": true,
-  "version": "1.6.35",
+  "version": "1.6.36",
   "engines": {
     "node": ">=21.7.3"
   },
