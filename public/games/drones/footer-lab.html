@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Drones — 811, six real takes</title>
+<title>Drones — take 3, three densities</title>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; background: #05080f; }
   body {
     min-height: 100vh; color: #cbd5e1;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 20px 12px 60px;
+    display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 20px 12px 60px;
   }
   h1 { font-size: 11px; letter-spacing: .26em; text-transform: uppercase; color: #67e8f9; margin: 0; font-weight: 800; }
   .note { font-size: 11px; color: #64748b; margin: 0; max-width: 460px; text-align: center; line-height: 1.55; }
   .rig { width: min(412px, 100%); }
   .label { display: flex; justify-content: space-between; font-size: 8px; letter-spacing: .18em; text-transform: uppercase; color: #64748b; margin: 0 2px 5px; }
   .stage {
-    position: relative; height: 92px; overflow: hidden; border-radius: 10px;
+    position: relative; overflow: hidden; border-radius: 10px;
     background: linear-gradient(180deg,#0c1322,#070c17);
     border: 1px solid rgba(148,163,184,.16);
   }
@@ -27,72 +27,46 @@
     background-size: 4px 4px;
   }
 
-  /* atoms */
-  .score { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
-  .flag { display: flex; flex-direction: column; width: 20px; height: 13px; border-radius: 1px; overflow: hidden; }
+  .take { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 7px 10px 8px; }
+  .take .top { display: flex; align-items: baseline; justify-content: space-between; }
+  .take .bottom { display: flex; align-items: center; gap: 8px; }
+  .take .rail { height: 3px; background: #0a1120; overflow: hidden; border-radius: 1px; }
+  .take .rail > i { display: block; height: 100%; background: linear-gradient(90deg,#0e7490,#67e8f9); box-shadow: 0 0 6px rgba(103,232,249,.5); transition: width .3s; }
+
+  .score { display: flex; align-items: center; gap: 5px; }
+  .flag { display: flex; flex-direction: column; width: 18px; height: 12px; border-radius: 1px; overflow: hidden; }
   .flag i { flex: 1; }
   .flag .w { background: #fff; } .flag .b { background: #0039a6; } .flag .r { background: #d52b1e; }
-  .score b { font-size: 21px; font-weight: 900; color: #fff; line-height: 1; font-variant-numeric: tabular-nums; }
-  .wflag { width: 52px; text-align: center; flex: 0 0 auto; }
-  .wflag b { display: flex; align-items: baseline; justify-content: center; gap: 2px; background: #0057b7; color: #fff; font-size: 14px; font-weight: 900; padding: 1px 0; font-variant-numeric: tabular-nums; }
-  .wflag b .of { font-size: 8px; font-weight: 700; color: rgba(255,255,255,.65); }
-  .wflag span { display: block; height: 3px; background: #ffd700; }
-  .wflag em { display: block; font-style: normal; font-size: 7px; letter-spacing: .14em; color: #94a3b8; margin-top: 1px; }
-  .wtext { display: flex; align-items: baseline; gap: 2px; flex: 0 0 auto; }
-  .wtext .n { font-size: 15px; font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums; }
-  .wtext .of { font-size: 9px; color: #64748b; }
-  .ammo { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
-  .ammo b { font-size: 17px; font-weight: 900; color: #ffdd00; font-variant-numeric: tabular-nums; line-height: 1; }
-  .ammo svg { width: 9px; height: 20px; }
+  .score b { font-size: 20px; font-weight: 900; color: #fff; line-height: 1; font-variant-numeric: tabular-nums; }
 
-  .gauge { position: relative; height: 16px; border-radius: 3px; overflow: hidden; background: #0a1120; flex: 1 1 auto; min-width: 0; }
+  .ammo { display: flex; align-items: center; gap: 3px; }
+  .ammo b { font-size: 16px; font-weight: 900; color: #ffdd00; font-variant-numeric: tabular-nums; line-height: 1; }
+  .ammo svg { width: 8px; height: 18px; }
+
+  .gauge { position: relative; height: 14px; border-radius: 3px; overflow: hidden; background: #0a1120; flex: 1; min-width: 0; }
   .gauge .b { position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg,#60a5fa,#1d4ed8); }
   .gauge .y { position: absolute; left: 0; bottom: 0; height: 50%; background: linear-gradient(180deg,#fde047,#ca8a04); }
   .gauge .ticks { position: absolute; inset: 0; background-image: repeating-linear-gradient(90deg, transparent 0 15px, rgba(2,6,23,.4) 15px 16px); }
 
-  .rail { height: 3px; background: #0a1120; overflow: hidden; border-radius: 1px; }
-  .rail > i { display: block; height: 100%; background: linear-gradient(90deg,#0e7490,#67e8f9); box-shadow: 0 0 6px rgba(103,232,249,.55); transition: width .3s; }
+  .wave { display: flex; align-items: baseline; gap: 2px; flex: 0 0 auto; }
+  .wave .n { font-size: 15px; font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums; }
+  .wave .of { font-size: 9px; color: #64748b; }
 
-  /* 1 — baseline */
-  .v1 { position: absolute; inset: 9px 10px 8px; display: flex; flex-direction: column; justify-content: space-between; }
-  .v1 .row { display: flex; align-items: center; gap: 9px; }
-
-  /* 2 — hero score */
-  .v2 { position: absolute; inset: 6px 10px 8px; display: flex; flex-direction: column; justify-content: space-between; }
-  .v2 .row { display: flex; align-items: center; justify-content: space-between; }
-  .v2 .score b { font-size: 30px; }
-  .v2 .body { display: flex; align-items: center; gap: 8px; }
-  .v2 .gauge { height: 10px; }
-
-  /* 3 — two tiers */
-  .v3 { position: absolute; inset: 8px 10px 8px; display: flex; flex-direction: column; justify-content: space-between; }
-  .v3 .top { display: flex; align-items: center; justify-content: space-between; }
-  .v3 .bottom { display: flex; align-items: center; gap: 8px; }
-
-  /* 4 — health as two rails */
-  .v4 { position: absolute; inset: 8px 10px 10px; display: flex; flex-direction: column; justify-content: space-between; }
-  .v4 .row { display: flex; align-items: center; gap: 9px; }
-  .v4 .rails { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .v4 .rails .rail { height: 6px; }
-  .v4 .rails .rail.blue > i { background: linear-gradient(90deg,#1d4ed8,#60a5fa); box-shadow: 0 0 6px rgba(59,130,246,.5); }
-  .v4 .rails .rail.gold > i { background: linear-gradient(90deg,#ca8a04,#fde047); box-shadow: 0 0 6px rgba(234,179,8,.45); }
-
-  /* 5 — discrete cells */
-  .v5 { position: absolute; inset: 8px 10px 8px; display: flex; flex-direction: column; justify-content: space-between; }
-  .v5 .row { display: flex; align-items: center; gap: 9px; }
-  .v5 .cells { flex: 1; display: flex; gap: 3px; min-width: 0; }
-  .v5 .cells i { flex: 1; height: 16px; border-radius: 1px; background: linear-gradient(180deg,#93c5fd,#3b82f6); box-shadow: 0 0 5px rgba(59,130,246,.4); }
-  .v5 .cells i.y { background: linear-gradient(180deg,#fde68a,#eab308); box-shadow: 0 0 5px rgba(234,179,8,.35); }
-  .v5 .cells i.off { background: #0b1220; box-shadow: none; }
-
-  /* 6 — compact gauge, big wave */
-  .v6 { position: absolute; inset: 8px 10px 8px; display: flex; flex-direction: column; justify-content: space-between; }
-  .v6 .row { display: flex; align-items: center; gap: 10px; }
-  .v6 .gauge { flex: 0 0 84px; height: 9px; }
-  .v6 .big { font-size: 26px; font-weight: 900; color: #e2e8f0; margin-left: auto; line-height: 1; }
-  .v6 .big i { font-style: normal; font-size: 10px; color: #64748b; }
-  .v6 .foot { display: flex; align-items: center; gap: 8px; }
-  .v6 .hp { font-size: 9px; letter-spacing: .14em; color: #94a3b8; }
+  /* density: the same content, tighter */
+  .d92 .take { padding: 9px 10px 9px; }
+  .d92 { height: 92px; }
+  .d80 { height: 80px; }
+  .d80 .take { padding: 6px 10px 7px; }
+  .d80 .gauge { height: 12px; }
+  .d80 .score b { font-size: 18px; }
+  .d80 .take .rail { height: 2px; }
+  .d70 { height: 70px; }
+  .d70 .take { padding: 5px 9px 6px; }
+  .d70 .gauge { height: 10px; }
+  .d70 .score b { font-size: 16px; }
+  .d70 .ammo b { font-size: 14px; }
+  .d70 .wave .n { font-size: 13px; }
+  .d70 .take .rail { height: 2px; }
 
   .chips { display: flex; gap: 8px; }
   button { font: 700 10px/1 ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase; color: #cbd5e1; background: #0f172a; border: 1px solid rgba(148,163,184,.28); padding: 9px 12px; border-radius: 7px; cursor: pointer; }
@@ -100,8 +74,8 @@
 </style>
 </head>
 <body>
-  <h1>811 — six real takes</h1>
-  <p class="note">Same slots: score, health, wave, ammo, progress. Each take changes the structure, not a pixel.</p>
+  <h1>take 3 — three densities</h1>
+  <p class="note">Two tiers: score and ammo on the first line, health and the wave on the second, the wave's progress hairline along the bottom. Same content at 92, 80 and 70 px.</p>
 
   <div class="chips">
     <button data-act="hit">hit</button>
@@ -110,43 +84,32 @@
     <button data-act="auto">auto</button>
   </div>
 
-  <div class="rig"><p class="label"><span>1 — baseline</span><span>one row, rail under</span></p><div class="stage" data-v="1"></div></div>
-  <div class="rig"><p class="label"><span>2 — hero score</span><span>score headline, bar and flag beneath</span></p><div class="stage" data-v="2"></div></div>
-  <div class="rig"><p class="label"><span>3 — two tiers</span><span>score+ammo on top, bar+flag below</span></p><div class="stage" data-v="3"></div></div>
-  <div class="rig"><p class="label"><span>4 — two rails</span><span>blue over yellow, no gauge box</span></p><div class="stage" data-v="4"></div></div>
-  <div class="rig"><p class="label"><span>5 — cells</span><span>20 separate slabs, alternating</span></p><div class="stage" data-v="5"></div></div>
-  <div class="rig"><p class="label"><span>6 — compact</span><span>small gauge, wave as the headline</span></p><div class="stage" data-v="6"></div></div>
+  <div class="rig"><p class="label"><span>92 px — current strip</span><span>roomy</span></p><div class="stage d92" data-v="92"></div></div>
+  <div class="rig"><p class="label"><span>80 px</span><span>same content, tighter</span></p><div class="stage d80" data-v="80"></div></div>
+  <div class="rig"><p class="label"><span>70 px</span><span>the floor, still readable</span></p><div class="stage d70" data-v="70"></div></div>
 
 <script>
   const UNITS = 20;
   const state = { alive: 15, wave: 12, killed: 4, targets: 10, score: 1240, ammo: 42 };
   let auto = null;
-  const prog = () => Math.min(1, state.killed / state.targets);
   const pct = () => (state.alive / UNITS) * 100;
+  const prog = () => Math.min(1, state.killed / state.targets);
 
-  const score = () => `<div class="score"><span class="flag"><i class="w"></i><i class="b"></i><i class="r"></i></span><b>${state.score}</b></div>`;
-  const wave = (sub) => `<div class="wflag"><b>${state.wave}<span class="of">/ ${21}</span></b><span></span>${sub ? '<em>this wave</em>' : ''}</div>`;
-  const waveText = () => `<div class="wtext"><span class="n">${state.wave}</span><span class="of">/ 21</span></div>`;
-  const ammo = () => `<div class="ammo"><svg viewBox="0 0 10 22"><rect x="2" y="0" width="6" height="12" rx="3" fill="#cbd5e1"/><rect x="3" y="12" width="4" height="9" fill="#94a3b8"/></svg><b>${state.ammo}</b></div>`;
-  const gauge = () => `<div class="gauge"><span class="b" style="width:${pct()}%"></span><span class="y" style="width:${pct()}%"></span><span class="ticks"></span></div>`;
-  const rail = () => `<div class="rail"><i style="width:${prog() * 100}%"></i></div>`;
+  const take = () => `<div class="take">
+    <div class="top">
+      <span class="score"><span class="flag"><i class="w"></i><i class="b"></i><i class="r"></i></span><b>${state.score}</b></span>
+      <span class="ammo"><svg viewBox="0 0 10 22"><rect x="2" y="0" width="6" height="12" rx="3" fill="#cbd5e1"/><rect x="3" y="12" width="4" height="9" fill="#94a3b8"/></svg><b>${state.ammo}</b></span>
+    </div>
+    <div class="bottom">
+      <span class="gauge"><span class="b" style="width:${pct()}%"></span><span class="y" style="width:${pct()}%"></span><span class="ticks"></span></span>
+      <span class="wave"><span class="n">${state.wave}</span><span class="of">/ 21</span></span>
+    </div>
+    <div class="rail"><i style="width:${prog() * 100}%"></i></div>
+  </div>`;
 
-  const V = {
-    1: () => `<div class="v1"><div class="row">${score()}${gauge()}${wave()}<span style="flex:1"></span>${ammo()}</div>${rail()}</div>`,
-    2: () => `<div class="v2"><div class="row">${score()}${wave()}</div><div class="body">${gauge()}${ammo()}</div>${rail()}</div>`,
-    3: () => `<div class="v3"><div class="top">${score()}${ammo()}</div><div class="bottom">${gauge()}${wave()}</div>${rail()}</div>`,
-    4: () => `<div class="v4"><div class="row">${score()}<span class="rails"><span class="rail blue"><i style="width:${pct()}%"></i></span><span class="rail gold"><i style="width:${pct()}%"></i></span></span>${wave()}${ammo()}</div>${rail()}</div>`,
-    5: () => `<div class="v5"><div class="row">${score()}<span class="cells">${Array.from({ length: UNITS }, (_, i) => `<i class="${i >= state.alive ? 'off' : ''} ${i % 2 ? 'y' : ''}"></i>`).join('')}</span>${wave()}</div><div class="row">${ammo()}${rail()}</div></div>`,
-    6: () => `<div class="v6"><div class="row">${score()}${gauge()}${waveText()}</div><div class="foot"><span class="hp">${state.alive}/20</span>${rail()}${ammo()}</div></div>`,
-  };
+  const render = () => { document.querySelectorAll('.stage').forEach(s => { s.innerHTML = take(); }); };
 
-  const render = () => {
-    document.querySelectorAll('.stage').forEach(st => { st.innerHTML = V[st.dataset.v](); });
-  };
-
-  const hit = () => {
-    if (state.alive > 0) { state.alive--; state.killed = Math.min(state.targets, state.killed + 1); render(); }
-  };
+  const hit = () => { if (state.alive > 0) { state.alive--; state.killed = Math.min(state.targets, state.killed + 1); render(); } };
   document.querySelectorAll('button[data-act]').forEach(b => b.addEventListener('click', () => {
     const a = b.dataset.act;
     if (a === 'hit') { stop(); hit(); }

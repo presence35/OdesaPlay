@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, Volume2, VolumeX, Music, BarChart3, X, Loader2 } from 'lucide-react';
 import GameEndScreen from '../GameEndScreen';
 import { TRANSLATIONS, Lang } from './translations';
@@ -7,7 +7,7 @@ import { getAudioContext, resumeAudioContext, registerSoundPauser, unregisterSou
 import { CheatWatch, isCheat } from './anticheat';
 import { loadRuns, saveRun, isOutlier, recentRuns, RunRecord } from './history';
 import EndStats from './EndStats';
-import BreathBreak from './BreathBreak';
+import { beginTiming, finishTiming, markWave, pauseTiming, resumeTiming, type RunClock } from './timing';import BreathBreak from './BreathBreak';
 import InstallHint from './InstallHint';
 import { setObserver } from './engine/bake/nebula';
 import { loadComfort, saveComfort } from './skill';
@@ -48,6 +48,9 @@ const TRUCK_SCALE = 0.21;
 const TRUCK_BOTTOM_GAP = 60;
 const TRUCK_IMG_H = 265;
 const WHEEL_RADIUS = 44;
+// How long the world takes to reach full speed after a pause. Chosen by
+// playing both ends; it is not a dial any more, so it is not in the panel.
+const RESUME_RAMP_MS = 1200;
 const TRUCK_DRIVE_SPEED = 520;
 const TRUCK_BODY_W = 534 * TRUCK_SCALE;
 const MUZZLE_DIST = 30;
@@ -217,43 +220,94 @@ const SatArt = ({ width = 96 }: { width?: number }) => (
   </svg>
 );
 
-const SatFall = ({ lines }: { lines: string[] }) => (
-  <motion.div
-    className="pointer-events-none absolute top-[22%] z-[18] flex flex-col items-center will-change-[left]"
-    initial={{ left: '-22%' }}
-    animate={{ left: ['-22%', '36%', '40%'] }}
-    transition={{ duration: STARLINK_FALL_MS / 1000, times: [0, 0.3, 1], ease: ['easeOut', 'linear'] }}
-  >
-    <div className="relative flex flex-col items-center">
-      {/* The glyph is what glitches; the words stay steady until the end so
-          there is always something readable to follow. */}
-      <motion.div
-        animate={{ opacity: [1, 1, 0.18, 1, 0.12, 1, 0.4, 0.9, 0.15, 0.75, 0.1, 0], rotate: [0, 0, -3, 2, -2, 1, 0] }}
-        transition={{ duration: STARLINK_FALL_MS / 1000, times: [0, 0.62, 0.67, 0.72, 0.77, 0.82, 0.86, 0.89, 0.92, 0.95, 0.98, 1], ease: 'linear' }}
-        className="relative"
-      >
-        {/* A red warning haze rather than a red-tinted craft: the fault is in
-            the link, not in the paintwork. */}
-        <span className="pointer-events-none absolute left-1/2 top-1/2 h-16 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500/12 blur-xl" />
-        <SatArt width={96} />
-      </motion.div>
-      {/* No pulse ring: after the craft fades it left a red circle hanging in
-          an empty sky. The logo is the only mark this needs. */}
-      <motion.div
-        className="mt-2 flex w-[196px] items-center gap-2 rounded-md border border-red-400/40 bg-slate-950/92 px-2.5 py-1.5"
-        animate={{ opacity: [1, 1, 0.35, 1, 0.2, 0] }}
-        transition={{ duration: STARLINK_FALL_MS / 1000, times: [0, 0.9, 0.93, 0.96, 0.985, 1], ease: 'linear' }}
-      >
-        <StarlinkMark className="h-4 w-auto shrink-0 opacity-90" />
-        <div className="flex min-w-0 flex-col">
-          {lines.map(line => (
-            <span key={line} className="font-mono text-[9px] uppercase leading-tight tracking-widest text-slate-300">{line}</span>
-          ))}
+// Piecewise-linear keyframes: framer's `animate` arrays can only replay from
+// the start, so the fall is read as a function of elapsed ms instead.
+const kf = (p: number, times: number[], values: number[]) => {
+  if (p <= times[0]) return values[0];
+  for (let i = 1; i < times.length; i++) {
+    if (p <= times[i]) {
+      const span = Math.max(1e-6, times[i] - times[i - 1]);
+      return values[i - 1] + (values[i] - values[i - 1]) * ((p - times[i - 1]) / span);
+    }
+  }
+  return values[values.length - 1];
+};
+
+// The failed Starlink is a cutscene on the wall clock. It has to freeze where
+// it is when the player pauses and carry on from there: keyframes could only
+// replay it from the left, which read as a second event arriving — that is why
+// a pause used to cancel the fall outright.
+const SatFall = ({ lines, elapsed }: { lines: string[]; elapsed: () => number }) => {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const craftRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const iconRef = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const p = Math.min(1, Math.max(0, elapsed() / STARLINK_FALL_MS));
+      // Run in from the left, then drift the last few percent: the old
+      // ['-22%', '36%', '40%'] at times [0, 0.3, 1] with an ease-out.
+      const run = Math.min(1, p / 0.3);
+      const left = -22 + 58 * (1 - Math.pow(1 - run, 3)) + 4 * Math.max(0, (p - 0.3) / 0.7);
+      if (rootRef.current) rootRef.current.style.left = `${left}%`;
+      if (craftRef.current) {
+        craftRef.current.style.opacity = String(kf(p,
+          [0, 0.62, 0.67, 0.72, 0.77, 0.82, 0.86, 0.89, 0.92, 0.95, 0.98, 1],
+          [1, 1, 0.18, 1, 0.12, 1, 0.4, 0.9, 0.15, 0.75, 0.1, 0]));
+        const rot = kf(p, [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1], [0, 0, -3, 2, -2, 1, 0]);
+        craftRef.current.style.transform = `rotate(${rot}deg)`;
+      }
+      if (cardRef.current) {
+        cardRef.current.style.opacity = String(kf(p,
+          [0, 0.9, 0.93, 0.96, 0.985, 1], [1, 1, 0.35, 1, 0.2, 0]));
+      }
+      // The logo itself is the blink. It runs on the wall clock so it keeps
+      // flashing while the cutscene is frozen under the pause card.
+      if (iconRef.current) {
+        iconRef.current.style.opacity = String(0.55 + 0.45 * Math.cos(performance.now() / 900 * Math.PI * 2));
+      }
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [elapsed]);
+  return (
+    <div
+      ref={rootRef}
+      className="pointer-events-none absolute top-[22%] z-[18] flex flex-col items-center will-change-[left]"
+      style={{ left: '-22%' }}
+    >
+      <div className="relative flex flex-col items-center">
+        {/* The craft is what glitches; the words stay steady until the end so
+            there is always something readable to follow. */}
+        <div ref={craftRef} className="relative">
+          {/* A red warning haze rather than a red-tinted craft: the fault is in
+              the link, not in the paintwork. */}
+          <span className="pointer-events-none absolute left-1/2 top-1/2 h-16 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500/12 blur-xl" />
+          <SatArt width={96} />
         </div>
-      </motion.div>
+        {/* No pulse ring: after the craft fades it left a red circle hanging in
+            an empty sky. The logo is the only mark this needs. */}
+        <div
+          ref={cardRef}
+          className="mt-2 flex w-[214px] items-center gap-2 rounded-md border border-red-400/40 bg-slate-950/92 px-2.5 py-1.5"
+        >
+          {/* The Starlink mark blinking out says the link is gone; the words
+              were one line too many. */}
+          <span ref={iconRef} className="block shrink-0">
+            <StarlinkMark className="h-4 w-auto shrink-0" />
+          </span>
+          <div className="flex min-w-0 flex-col">
+            {lines.map(line => (
+              <span key={line} className="font-mono text-[9px] uppercase leading-tight tracking-widest text-slate-300">{line}</span>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
-  </motion.div>
-);
+  );
+};
 
 const BoltLine = ({ className = '' }: { className?: string }) => {
   const jitter = (i: number) => {
@@ -681,8 +735,9 @@ export default function App() {
     catch { return {}; }
   });
 
-  const captureEndStats = () => {
+  const captureEndStats = (won = false) => {
     const g = game.current;
+    try { localStorage.setItem('drones_cap_top', JSON.stringify({ at: Date.now(), captured: !!g.statsCaptured, wave: g.wave, won })); } catch {}
     // Four paths end a run (host stop, Escape, death, the win card). The run is
     // recorded once: a second call would save the same run twice.
     if (g.statsCaptured) return;
@@ -714,6 +769,26 @@ export default function App() {
     };
     saveComfort(handicap);
     setRuns(saveRun(record));
+    console.info('[run] saved', JSON.stringify(record.seconds));
+    // The host owns the database and the sign-in, so the timing leaves as a
+    // message like the score does. A run that reached wave 1 with no kills is
+    // still worth having: knowing where people stop is the point.
+    const timing = finishTiming(runClockRef.current, performance.now(), g.wave, won);
+    console.info('[run] post', JSON.stringify(timing), !!runClockRef.current);
+    try { localStorage.setItem('drones_last_run_post', JSON.stringify({ timing, at: Date.now() })); } catch {}
+    try {
+      window.parent.postMessage({
+        type: 'ODESAPLAY_RUN',
+        run: {
+          ...timing,
+          score,
+          kills: g.kills,
+          leaks: g.leaks,
+          device: FINE_POINTER ? 'mouse' : 'touch',
+          mode: g.mode,
+        },
+      }, window.location.origin);
+    } catch {}
     setEndStats({
       wave: g.wave, kills: g.kills, shots: g.shots, hits: g.hits, leaks: g.leaks,
       combo: g.maxCombo, accuracy: g.shots ? g.hits / g.shots : 0, handicap,
@@ -899,10 +974,24 @@ export default function App() {
   // off it left the fall over and nothing happening after it.
   const starlinkDoneRef = useRef(false);
   const starlinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const armStarlinkEnd = () => {
+  // How much of the fall has played: `done` is the time banked by earlier
+  // segments, `start` is when the current one began (0 while frozen). The
+  // craft reads this instead of animating itself, so a pause holds it mid-air
+  // and the same 8s of cutscene survives as many pauses as the player takes.
+  const fallClockRef = useRef({ start: 0, done: 0 });
+  const fallElapsed = useCallback(() => {
+    const c = fallClockRef.current;
+    return c.done + (c.start ? performance.now() - c.start : 0);
+  }, []);
+  const armStarlinkEnd = (ms = STARLINK_FALL_MS) => {
     if (starlinkTimerRef.current) clearTimeout(starlinkTimerRef.current);
     starlinkDoneRef.current = false;
-    starlinkTimerRef.current = setTimeout(() => { starlinkDoneRef.current = true; }, STARLINK_FALL_MS);
+    starlinkTimerRef.current = setTimeout(() => { starlinkDoneRef.current = true; }, ms);
+  };
+  const beginFall = () => {
+    fallClockRef.current = { start: performance.now(), done: 0 };
+    armStarlinkEnd(STARLINK_FALL_MS);
+    setSatFall(performance.now());
   };
   const disarmStarlinkEnd = () => {
     if (starlinkTimerRef.current) clearTimeout(starlinkTimerRef.current);
@@ -924,7 +1013,7 @@ export default function App() {
     if (gameStateRef.current !== 'playing') return;
     // A dev key implies play: pressing it while paused resumes first, so the
     // key never gets eaten by the "any key resumes" rule.
-    if (pausedRef.current && resumeAtRef.current === 0) resumeGame();
+    if (pausedRef.current) resumeGame();
     if (airPausedRef.current) return;
     const g = game.current;
     if (k === 's' || k === 'e') {
@@ -938,8 +1027,7 @@ export default function App() {
         if (breathDelayRef.current) { clearTimeout(breathDelayRef.current); breathDelayRef.current = null; }
         setBreathOn(false);
         setStarlinkOut(true);
-        armStarlinkEnd();
-        setSatFall(gameNow());
+        beginFall();
         flashDev('STARLINK');
         return;
       }
@@ -1006,21 +1094,32 @@ export default function App() {
       setPeeking(true);
     }, 420);
   };
-  // A pause ends the fall rather than freezing a frame of it. It used to
-  // unmount and remount the craft, so the warning went away and then flew back
-  // in from the left, which read as a second event.
+  // The run's own stopwatch: started on Begin, one split per wave cleared,
+  // paused with the game. Kept out of React state so the loop never re-renders
+  // for a number nobody sees until the end card.
+  const runClockRef = useRef<RunClock | null>(null);
+  // A pause holds the fall, it does not end it. The craft is driven by elapsed
+  // ms, so freezing is just stopping the clock; the queued outage and the
+  // half-played fall both survive, and the player resumes into the same cutscene
+  // instead of an empty sky.
   useEffect(() => {
-    if (!paused) return;
-    disarmStarlinkEnd();
+    const c = fallClockRef.current;
     const g = game.current;
-    if (g.holdKind === 'starlink') {
-      g.holdKind = null;
-      g.holdUntil = 0;
-      // A pause also drops a queued outage: resuming should return to the run
-      // the player paused, not start an event they stopped.
-      g.starlinkQueued = false;
-      setStarlinkOut(false);
-      setSatFall(0);
+    const clock = runClockRef.current;
+    if (paused) {
+      pauseTiming(clock, performance.now());
+      if (c.start) {
+        c.done += performance.now() - c.start;
+        c.start = 0;
+        disarmStarlinkEnd();
+      }
+      return;
+    }
+    resumeTiming(clock, performance.now());
+    if (g.holdKind === 'starlink' && !starlinkDoneRef.current
+      && c.done > 0 && c.done < STARLINK_FALL_MS && c.start === 0) {
+      c.start = performance.now();
+      armStarlinkEnd(STARLINK_FALL_MS - c.done);
     }
   }, [paused]);
   const peekUp = () => {
@@ -1102,34 +1201,10 @@ export default function App() {
   // Set when a pause starts, so the release of the pausing tap is not read as
   // "tap anywhere to resume".
   const pauseGuardRef = useRef(0);
-  const resumeAtRef = useRef(0);
-  const resumeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Resume is a ramp, not a delay: the clock starts near zero and eases up to
   // full speed. Both knobs are adjustable from the admin panel so the feel can
   // be tried rather than argued about.
   const resumeRampAtRef = useRef(0);
-  const resumeRampRef = useRef(1200);
-  const resumeTapRef = useRef<'count' | 'ignore'>('count');
-  const [resumeRamp, setResumeRamp] = useState(1200);
-  const [resumeTap, setResumeTap] = useState<'count' | 'ignore'>('count');
-  useEffect(() => {
-    try {
-      const ms = Number(localStorage.getItem('drones_resume_ramp'));
-      if (Number.isFinite(ms) && ms >= 0) { resumeRampRef.current = ms; setResumeRamp(ms); }
-      const tap = localStorage.getItem('drones_resume_tap');
-      if (tap === 'ignore' || tap === 'count') { resumeTapRef.current = tap; setResumeTap(tap); }
-    } catch {}
-  }, []);
-  const pickRamp = (ms: number) => {
-    resumeRampRef.current = ms;
-    setResumeRamp(ms);
-    try { localStorage.setItem('drones_resume_ramp', String(ms)); } catch {}
-  };
-  const pickTap = (v: 'count' | 'ignore') => {
-    resumeTapRef.current = v;
-    setResumeTap(v);
-    try { localStorage.setItem('drones_resume_tap', v); } catch {}
-  };
   // The truck reuses the shooter's car engine sample when it drives in.
   const truckEngineRef = useRef<HTMLAudioElement | null>(null);
   // The MiG's engine loops while a jet is on screen; the volume is ramped every
@@ -1142,6 +1217,9 @@ export default function App() {
   // so a pause freezes the countdown instead of letting it expire off-screen.
   const gameClockRef = useRef(0);
   const clockAnchorRef = useRef(0);
+  // Separate from the game clock: the sky keeps turning while the game is
+  // paused, and faster while the player is holding to look at it.
+  const skyTurnRef = useRef(performance.now());
   const gameNow = () => gameClockRef.current;
   // The player-controlled gun tracks the last aim point.
   const aimPointRef = useRef<{ x: number; y: number } | null>(null);
@@ -1166,22 +1244,9 @@ export default function App() {
 
   const pauseGame = () => {
     if (gameStateRef.current !== 'playing') return;
-    if (resumeFallbackRef.current) clearTimeout(resumeFallbackRef.current);
-    resumeFallbackRef.current = null;
-    resumeAtRef.current = 0;
     resumeRampAtRef.current = 0;
-    // A pause ends a Starlink failure outright. It used to be cancelled in an
-    // effect on `paused`, which missed the pause paths that never set it, and
-    // the craft replayed from the left on resume.
-    const g = game.current;
-    if (g.holdKind === 'starlink') {
-      g.holdKind = null;
-      g.holdUntil = 0;
-      g.starlinkQueued = false;
-      setStarlinkOut(false);
-      setSatFall(0);
-    }
-    disarmStarlinkEnd();
+    // A pause freezes a Starlink failure where it is; the effect on `paused`
+    // stops the cutscene clock and re-arms it on resume.
     // The gesture that paused is still landing. Without this the release of
     // that same tap arrives on the fresh pause card and resumes instantly.
     pauseGuardRef.current = performance.now() + 550;
@@ -1198,12 +1263,9 @@ export default function App() {
     // No dead beat: the run is live again on the next frame, but the clock
     // starts at a crawl and eases up to full speed over the chosen window.
     pausedRef.current = false;
-    resumeAtRef.current = 0;
     setPaused(false);
     setPauseFading(false);
     resumeRampAtRef.current = performance.now();
-    if (resumeFallbackRef.current) clearTimeout(resumeFallbackRef.current);
-    resumeFallbackRef.current = null;
     notifyMusicPaused(false);
     // Resuming can happen after the browser dropped fullscreen (tab switch,
     // address bar, orientation change). Recheck now instead of trusting the
@@ -1268,7 +1330,6 @@ export default function App() {
   const [challenge, setChallenge] = useState<{ score: number; wave: number; by: string } | null>(null);
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const adminUnlockedRef = useRef(false);
-  const [tier, setTier] = useState(0);
   const tierRef = useRef(0);
   const [maxLevel, setMaxLevel] = useState(1);
   const [anthem, setAnthem] = useState(false);
@@ -1372,7 +1433,6 @@ export default function App() {
       }
       const saved = tierOf(parseInt(localStorage.getItem('drones_tier') || '0', 10) || 0);
       tierRef.current = saved;
-      setTier(saved);
       const reached = clamp(parseInt(localStorage.getItem('drones_max_wave') || '1', 10) || 1, 1, MAX_WAVE);
       setMaxLevel(reached);
       // Start two levels back from the best run — a nudge to replay, not restart.
@@ -1391,12 +1451,9 @@ export default function App() {
   // Shared by the keyboard shortcut and the on-screen buttons. Kept ref-based
   // so the game loop always reads the latest tier without re-subscribing.
   const bumpTier = (delta: number) => {
-    setTier(prev => {
-      const next = tierOf(prev + delta);
-      tierRef.current = next;
-      try { localStorage.setItem('drones_tier', String(next)); } catch {}
-      return next;
-    });
+    const next = tierOf(tierRef.current + delta);
+    tierRef.current = next;
+    try { localStorage.setItem('drones_tier', String(next)); } catch {}
   };
 
   // Type `admin` anywhere to unlock the dial; + / - (or arrows) then steer it.
@@ -1448,7 +1505,7 @@ export default function App() {
           e.preventDefault();
           // One key starts the resume; further keys during the fade must not
           // restart it and hold the ceasefire card on screen.
-          if (resumeAtRef.current === 0) resumeGame();
+          resumeGame();
           return;
         }
       }
@@ -1582,7 +1639,6 @@ export default function App() {
       setFinalScore(game.current.score);
       captureEndStats();
       pausedRef.current = false;
-      resumeAtRef.current = 0;
       setPaused(false);
       setPauseFading(false);
       gameStateRef.current = 'gameover';
@@ -1810,8 +1866,6 @@ export default function App() {
   };
 
   const beginRun = () => {
-    if (resumeFallbackRef.current) clearTimeout(resumeFallbackRef.current);
-    resumeFallbackRef.current = null;
     // The menu's song ends the moment the player commits.
     requestMusic(null);    // A new run starts clean: no leftover sky event, flash, camera push or
     // shockwave from the run that just ended.
@@ -1825,7 +1879,10 @@ export default function App() {
     powerWarnRef.current = 0;
     setDevFlash(null);
     setStarlinkOut(false);
+    setSatFall(0);
     starlinkDoneRef.current = false;
+    fallClockRef.current = { start: 0, done: 0 };
+    runClockRef.current = beginTiming(performance.now());
     disarmStarlinkEnd();
     initialsTouchedRef.current = false;
     setActiveInitial(null);
@@ -2200,9 +2257,6 @@ export default function App() {
         // counter for a minute, which read as a broken counter — and the
         // counter is the feedback that a shot happened.
         const shotAt = gameNow();
-        // The "ignore" scenario: taps during the resume ramp are refused, so the
-        // first press after a pause is never a shot. Testable, not assumed.
-        if (resumeTapRef.current === 'ignore' && resumeRampAtRef.current > 0) return;
         const relief = g.relief > 0.02;
         // Refill, then spend: the reserve allows a volley, the rate decides how
         // long a hand can keep one going.
@@ -2276,6 +2330,13 @@ export default function App() {
         if (gameStateRef.current !== 'playing') return;
         const g = game.current;
         if (g.gameOverReported) return;
+        // Blasts expire by clock, not by flow. A fireball that outlives its
+        // life must be dropped even on a frame that returns early, or anything
+        // that waits for the sky to clear — the wave card, the win hold — waits
+        // for ever. That is exactly how wave 21 froze.
+        for (let i = g.blasts.length - 1; i >= 0; i--) {
+          if (timeMs - g.blasts[i].born > blastMs(g.blasts[i].style)) g.blasts.splice(i, 1);
+        }
         const tier = tierRef.current;
         const w = engineW;
         const h = engineH;
@@ -2412,8 +2473,7 @@ export default function App() {
           if (breathDelayRef.current) { clearTimeout(breathDelayRef.current); breathDelayRef.current = null; }
           setBreathOn(false);
           setStarlinkOut(true);
-          armStarlinkEnd();
-          setSatFall(gameNow());
+          beginFall();
         }
         if (g.holdKind) {
           const holdDone = g.holdKind === 'starlink'
@@ -2627,15 +2687,21 @@ export default function App() {
             const throttled = g.disruptKind === 'starlink';
             // The punchline doubles the chorus, but a first group of eight in
             // a sky that was empty a second ago is a guaranteed leak. Cap it.
+            // One pointer is not three fingers. A mouse fires one shot at a
+            // time, so the tempo a phone player meets with taps is a wall of
+            // targets under a cursor: arrivals come in pairs, and the queue
+            // between them breathes. Touch keeps the original numbers.
+            const solo = mouseModeRef.current;
             const groupSize = Math.min(
-              throttled ? 3 : pressing ? 5 : 4,
+              solo ? 2 : (throttled ? 3 : pressing ? 5 : 4),
               (surge && g.wave > 1 ? (zone >= 2.6 ? 4 : 3) : 1) * (pressing ? 2 : 1) * (throttled ? 1.5 : 1),
             );
             // A swarm card promises four at once, so its four are one spawn,
-            // not four turns of the queue.
+            // not four turns of the queue. A mouse gets two, and the rest of
+            // that swarm follows in its own group.
             let swarmRun = 0;
             for (let s = g.manifestIndex; s < g.manifest.length && g.manifest[s].kind === 'swarm'; s++) swarmRun++;
-            const group = Math.max(groupSize, Math.min(4, swarmRun));
+            const group = Math.max(groupSize, Math.min(solo ? 2 : 4, swarmRun));
             const waveRamp = 1 + (g.wave - 1) * 0.06;
             const anchorX = Math.random() * (w - 120) + 60;
 
@@ -2759,6 +2825,9 @@ export default function App() {
             if (pressing) baseDelay *= 0.55;
             // A throttled uplink is the one moment the sky should feel crowded.
             if (throttled) baseDelay *= 0.55;
+            // Same handicap as the group size: one cursor needs the gap between
+            // arrivals to be a beat longer, or the queue never clears.
+            if (solo) baseDelay *= 1.45;
             baseDelay = Math.max(g.wave === 1 ? 350 : 400, baseDelay - (g.wave * 90));
             g.nextSpawn = timeMs + Math.max(250, baseDelay);
           } else if (g.enemies.length === 0) {
@@ -2783,26 +2852,29 @@ export default function App() {
               // "SKY HELD" over it, then hand over to the card.
               if (g.winAt === 0) {
                 // The final kill is still a fireball: the held sky starts when
-                // the sky is actually held.
-                if (skyBusy()) return;
-                g.winAt = timeMs + 2000;
-                g.flashRed = 0;
-                g.screenShake = 0;
-                setFinalScore(g.score);
-                captureEndStats();
-                g.floatingTexts.push({
-                  id: 'sky-held', text: 'SKY HELD', x: w / 2, y: h * 0.34, life: 2000, big: true,
-                });
-                try {
-                  window.parent.postMessage({ type: 'ODESAPLAY_STING', track: 'anthem' }, window.location.origin);
-                } catch {}
+                // the sky is actually held. Fall through rather than return:
+                // the blast list is pruned further down, and returning here
+                // meant the fireball that triggered the wait could never
+                // expire — wave 21 froze for good, input still live.
+                if (!skyBusy()) {
+                  g.winAt = timeMs + 2000;
+                  g.flashRed = 0;
+                  g.screenShake = 0;
+                  setFinalScore(g.score);
+                  captureEndStats(true);
+                  g.floatingTexts.push({
+                    id: 'sky-held', text: 'SKY HELD', x: w / 2, y: h * 0.34, life: 2000, big: true,
+                  });
+                  try {
+                    window.parent.postMessage({ type: 'ODESAPLAY_STING', track: 'anthem' }, window.location.origin);
+                  } catch {}
+                }
               } else if (timeMs >= g.winAt && !g.gameOverReported) {
                 g.gameOverReported = true;
                 notifyMusicPaused(false);
                 setGameState('win');
                 if (window.Odesa) window.Odesa.gameOver(g.score, g.wave);
               }
-              return;
             } else if (g.wave >= MAX_WAVE) {
               // Seeded at wave 21 but nothing was ever shot down — a fast
               // restart must not insta-win. Re-seed the wave and play it.
@@ -2812,6 +2884,7 @@ export default function App() {
               g.ammo = ammoForWave(g.manifest, g.wave, g.ammoMul, anthemRef.current, g.pressure);
               g.nextSpawn = timeMs + 1200;
             } else {
+              markWave(runClockRef.current, performance.now(), g.wave);
               g.wave++;
               try {
                 const seen = parseInt(localStorage.getItem('drones_max_wave') || '1', 10) || 1;
@@ -3314,10 +3387,6 @@ export default function App() {
           if (p.life <= 0) g.particles.splice(i, 1);
         }
 
-        for (let i = g.blasts.length - 1; i >= 0; i--) {
-          if (timeMs - g.blasts[i].born > blastMs(g.blasts[i].style)) g.blasts.splice(i, 1);
-        }
-
         for (let i = g.groundHits.length - 1; i >= 0; i--) {
           if (timeMs - g.groundHits[i].born > 1500) g.groundHits.splice(i, 1);
         }
@@ -3544,12 +3613,15 @@ export default function App() {
           // The portal sways on the same clock as the spawn override above, so
           // the hole and the threats leaving it never drift apart.
           // The portal sways on the wall clock so it keeps turning on the pause
-          // card, where the game clock is stopped.
+          // card, where the game clock is stopped. Wider than before: at ±2% it
+          // barely moved, and a lens that is not visibly moving cannot be seen
+          // to bend anything.
           portalPos: g.disruptKind === 'starlink'
-            ? { x: w / 2 + Math.sin(performance.now() / 900) * w * 0.02, y: h * 0.40 }
+            ? { x: w / 2 + Math.sin(performance.now() / 1100) * w * 0.07, y: h * 0.40 }
             : null,
           spawnPulses: pulseViews,
           paused: isPaused,
+          skyTurn: skyTurnRef.current,
         });
       };
 
@@ -3560,13 +3632,11 @@ export default function App() {
         const realDt = Math.min(100, Math.max(0, now - lastNow));
         lastNow = now;
         frameDtRef.current = realDt || 16.7;
+        // The sky turns on its own clock. Peeking is the one moment the player
+        // is doing nothing but looking, so the turn is turned up: the same
+        // rate, fourteen times, which is a drift they can actually see.
+        skyTurnRef.current += realDt * (pausedRef.current && peekRef.current ? 14 : 1);
         try {
-          if (resumeAtRef.current > 0 && now >= resumeAtRef.current) {
-            resumeAtRef.current = 0;
-            pausedRef.current = false;
-            setPaused(false);
-            setPauseFading(false);
-          }
           engineW = Math.max(1, parent.clientWidth);
           engineH = Math.max(1, parent.clientHeight);
           if (!pausedRef.current && !airPausedRef.current && !alertCardRef.current) {
@@ -3575,7 +3645,7 @@ export default function App() {
             // whole world — enemies, puffs, timers — eases in together.
             let ramp = 1;
             if (resumeRampAtRef.current > 0) {
-              const ms = resumeRampRef.current;
+              const ms = RESUME_RAMP_MS;
               const t = ms <= 0 ? 1 : (now - resumeRampAtRef.current) / ms;
               if (t >= 1) resumeRampAtRef.current = 0;
               else ramp = t * t * (3 - 2 * t);
@@ -3933,52 +4003,6 @@ export default function App() {
                   </div>
                 )}
                 {!setupOpen && <InstallHint lang={lang} />}
-                {setupOpen && adminUnlocked && (
-                  <div className="mb-5 rounded-xl border border-cyan-500/50 bg-cyan-950/40 px-3 py-2">
-                    <div className="text-[10px] font-black uppercase tracking-widest text-cyan-300 mb-2">
-                      {t.adminMode} · {t.tier} {tier}/{MAX_TIER} · ×{tierSpeed(tier).toFixed(2)}
-                    </div>
-                    <div className="flex justify-center gap-2">
-                      <button aria-label="decrease difficulty" onClick={() => bumpTier(-1)} className="w-12 h-9 rounded-lg bg-slate-800 border border-slate-600 text-xl font-black text-white active:scale-95 disabled:opacity-30" disabled={tier === 0}>−</button>
-                      <button aria-label="increase difficulty" onClick={() => bumpTier(1)} className="w-12 h-9 rounded-lg bg-cyan-800 border border-cyan-500 text-xl font-black text-white active:scale-95 disabled:opacity-30" disabled={tier === MAX_TIER}>+</button>
-                    </div>
-                    {/* The three test events as buttons: a phone has no keyboard,
-                        and these were keyboard-only until now. */}
-                    <div className="mt-2 flex justify-center gap-1.5">
-                      {([['e', '⚡'], ['s', '✳'], ['m', '✈']] as const).map(([k, icon]) => (
-                        <button key={k} onClick={() => devAction(k)}
-                          className="flex-1 rounded-md border border-slate-600 bg-slate-800/80 py-1.5 font-mono text-[11px] text-slate-200 active:scale-95">
-                          {icon}
-                        </button>
-                      ))}
-                    </div>
-                    {/* Resume feel: try the ramp lengths and both tap policies
-                        instead of picking one in the abstract. */}
-                    <div className="mt-2 border-t border-slate-700/70 pt-2">
-                      <div className="mb-1 font-mono text-[8px] uppercase tracking-widest text-slate-500">resume ramp</div>
-                      <div className="flex gap-1">
-                        {[0, 420, 690, 900, 1200].map(ms => (
-                          <button key={ms} onClick={() => pickRamp(ms)}
-                            className={`flex-1 rounded border py-1 font-mono text-[9px] font-black ${resumeRamp === ms
-                              ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                              : 'border-slate-600 bg-slate-800/70 text-slate-300'}`}>
-                            {ms === 0 ? 'off' : ms}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="mt-1 flex gap-1">
-                        {([['count', 'tap counts'], ['ignore', 'tap ignored']] as const).map(([v, label]) => (
-                          <button key={v} onClick={() => pickTap(v)}
-                            className={`flex-1 rounded border py-1 font-mono text-[9px] font-black ${resumeTap === v
-                              ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                              : 'border-slate-600 bg-slate-800/70 text-slate-300'}`}>
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
                 {setupOpen && (
                 <button onClick={() => setStatsOpen(true)}
                   className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-600 bg-slate-800/70 py-2 font-mono text-[10px] font-black uppercase tracking-widest text-cyan-300 transition-colors hover:border-cyan-400 hover:text-cyan-200 active:scale-[0.99]">
@@ -4237,6 +4261,19 @@ export default function App() {
                 </div>
               </div>
           )}
+          {gameState === 'playing' && !paused && adminUnlocked && (
+            // The three test events, where they can actually be pressed: in a
+            // run. DOM on top of the canvas, so a tap here never reaches the
+            // game's own pointer handlers and can never be a shot or a pause.
+            <div className="absolute left-2 top-[74px] z-[70] flex gap-1">
+              {([['e', '⚡', 'power off'], ['s', '✳', 'starlink'], ['m', '✈', 'mig']] as const).map(([k, icon, label]) => (
+                <button key={k} onClick={() => devAction(k)} aria-label={label}
+                  className="flex h-8 w-8 items-center justify-center rounded-md border border-cyan-500/50 bg-slate-950/80 font-mono text-[13px] text-cyan-200 active:scale-95">
+                  {icon}
+                </button>
+              ))}
+            </div>
+          )}
           {paused && !skyCard && (
             <div
               onPointerDown={peekDown}
@@ -4253,7 +4290,15 @@ export default function App() {
               onPointerCancel={() => { holdPausedIdRef.current = null; peekUp(); }}
               onContextMenu={e => e.preventDefault()}
               className={`absolute inset-0 z-[60] flex items-center justify-center pointer-events-auto cursor-pointer select-none touch-none transition-opacity duration-200 ${
-                peeking ? 'bg-transparent opacity-0 backdrop-blur-0' : 'bg-black/55 backdrop-blur-[1px]'
+                peeking
+                  ? 'bg-transparent opacity-0 backdrop-blur-0'
+                  // A live portal is the one thing worth looking at from the
+                  // pause screen: the accretion ring is bright, but its
+                  // gravitational lensing is a warp of a very dark sky and the
+                  // usual scrim swallowed it. Lighter, unblurred, only then.
+                  : disruption === 'starlink'
+                    ? 'bg-black/20 backdrop-blur-0'
+                    : 'bg-black/55 backdrop-blur-[1px]'
               } ${pauseFading ? 'pause-fade-out' : ''}`}>
               <div className="flex flex-col items-center gap-2 text-center">
                 <div className="text-white text-4xl sm:text-5xl font-black tracking-wide drop-shadow-lg select-none">
@@ -4519,7 +4564,7 @@ export default function App() {
             </>
           )}
           {satFall > 0 && gameState === 'playing' && (
-            <SatFall key={satFall} lines={t.satFallLines} />
+            <SatFall lines={t.satFallLines} elapsed={fallElapsed} />
           )}
           {strikeOver && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
