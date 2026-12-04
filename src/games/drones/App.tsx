@@ -4319,8 +4319,8 @@ export default function App() {
               {strikeOver === 'starlink' ? (
                 <div className="flex flex-col items-center rounded-lg border border-emerald-400/40 bg-slate-950/90 px-2.5 pb-1 pt-1.5">
                   <StarlinkMark className="h-8 w-14 object-contain" />
-                  <div className="mt-0.5 font-mono text-[8px] font-black uppercase tracking-[0.32em] text-slate-200">
-                    STARLINK
+                  <div className="mt-0.5 font-mono text-[8px] font-black uppercase tracking-[0.2em] text-emerald-200">
+                    {t.satBack}
                   </div>
                 </div>
               ) : (
