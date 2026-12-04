@@ -960,6 +960,21 @@ export default function App() {
     flashDev('MIG');
   };
   devActionRef.current = devAction;
+  // Hold the version number to unlock the owner tools: a phone has no keyboard.
+  const versionHoldRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const versionDown = () => {
+    if (versionHoldRef.current) clearTimeout(versionHoldRef.current);
+    versionHoldRef.current = setTimeout(() => {
+      versionHoldRef.current = null;
+      setAdminUnlocked(true);
+      adminUnlockedRef.current = true;
+      try { localStorage.setItem('drones_admin', '1'); } catch {}
+      flashDev('ADMIN');
+    }, 700);
+  };
+  const versionUp = () => {
+    if (versionHoldRef.current) { clearTimeout(versionHoldRef.current); versionHoldRef.current = null; }
+  };
   const setDisruptionKind = (kind: 'starlink' | 'blackout' | null) => {
     if (disruptionRef.current === kind) return;
     disruptionRef.current = kind;
@@ -3447,7 +3462,7 @@ export default function App() {
           // The portal sways on the same clock as the spawn override above, so
           // the hole and the threats leaving it never drift apart.
           portalPos: g.disruptKind === 'starlink'
-            ? { x: w / 2 + Math.sin(now / 900) * w * 0.02, y: h * 0.40 }
+            ? { x: w / 2 + Math.sin(gameNow() / 900) * w * 0.02, y: h * 0.40 }
             : null,
           spawnPulses: pulseViews,
           paused: isPaused,
@@ -3910,7 +3925,15 @@ export default function App() {
                         </span>
                       </button>
                     ) : (
-                      <span className="font-mono text-[10px] font-bold tabular-nums text-slate-400">{APP_VERSION}</span>
+                      // Hold the version to unlock the owner tools. A phone has
+                      // no keyboard, so typing "admin" was never an option there.
+                      <span
+                        onPointerDown={versionDown}
+                        onPointerUp={versionUp}
+                        onPointerCancel={versionUp}
+                        onPointerLeave={versionUp}
+                        onContextMenu={e => e.preventDefault()}
+                        className="font-mono text-[10px] font-bold tabular-nums text-slate-400 select-none touch-none">{APP_VERSION}</span>
                     )}
                   </div>
                   {alertSeen >= 2 && (
@@ -4066,7 +4089,7 @@ export default function App() {
               onPointerCancel={() => { holdPausedIdRef.current = null; peekUp(); }}
               onContextMenu={e => e.preventDefault()}
               className={`absolute inset-0 z-[60] flex items-center justify-center pointer-events-auto cursor-pointer select-none touch-none transition-opacity duration-200 ${
-                peeking ? 'bg-transparent opacity-0 backdrop-blur-0' : 'bg-black/60 backdrop-blur-sm'
+                peeking ? 'bg-transparent opacity-0 backdrop-blur-0' : 'bg-black/55 backdrop-blur-[1px]'
               } ${pauseFading ? 'pause-fade-out' : ''}`}>
               <div className="flex flex-col items-center gap-2 text-center">
                 <div className="text-white text-4xl sm:text-5xl font-black tracking-wide drop-shadow-lg select-none">
