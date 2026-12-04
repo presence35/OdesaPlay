@@ -1145,8 +1145,9 @@ export class Engine {
         u1: e.flip ? 0 : 1,
         color: e.tint,
         // A blackout dims the threats with the city: they are harder to read
-        // in the dark, and the player should feel the power go out.
-        alpha: e.alpha * (1 - 0.55 * view.blackout),
+        // in the dark, and the player should feel the power go out. At 0.85 they
+        // are silhouettes, which is the point of the event.
+        alpha: e.alpha * (1 - 0.85 * view.blackout),
       });
     }
   }
@@ -1164,7 +1165,7 @@ export class Engine {
           w: bullet.w * 0.22,
           h: bullet.h * 0.22,
           rot: Math.atan2(m.vy, m.vx) + Math.PI / 2,
-          alpha: m.alpha * (1 - 0.55 * view.blackout),
+          alpha: m.alpha * (1 - 0.85 * view.blackout),
         });
       } else if (m.hits > 0) {
         this.add.push({
