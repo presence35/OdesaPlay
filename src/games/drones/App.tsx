@@ -166,13 +166,12 @@ const STARLINK_FALL_MS = 10000;
 // slows to a stop, holds while the player reads three short lines, then blinks
 // in and out like a dropped connection and fades where it hangs. It never
 // leaves the sky: losing the feed is the point, not losing the satellite.
-const SatFall = ({ lines, onDone }: { lines: string[]; onDone?: () => void }) => (
+const SatFall = ({ lines }: { lines: string[] }) => (
   <motion.div
     className="pointer-events-none absolute top-[22%] z-[18] flex flex-col items-center will-change-[left]"
     initial={{ left: '-22%' }}
     animate={{ left: ['-22%', '36%', '40%'] }}
     transition={{ duration: STARLINK_FALL_MS / 1000, times: [0, 0.3, 1], ease: ['easeOut', 'linear'] }}
-    onAnimationComplete={onDone}
   >
     <div className="relative flex flex-col items-center">
       {/* The glyph is what glitches; the words stay steady until the end so
@@ -190,7 +189,7 @@ const SatFall = ({ lines, onDone }: { lines: string[]; onDone?: () => void }) =>
         animate={{ opacity: [1, 1, 0.35, 1, 0.2, 0] }}
         transition={{ duration: STARLINK_FALL_MS / 1000, times: [0, 0.9, 0.93, 0.96, 0.985, 1], ease: 'linear' }}
       >
-        <StarlinkMark className="h-4 w-auto opacity-90" />
+        <StarlinkMark className="h-4 w-auto self-start opacity-90" />
         {lines.map(line => (
           <span key={line} className="font-mono text-[9px] uppercase leading-tight tracking-widest text-slate-300">{line}</span>
         ))}
@@ -833,10 +832,9 @@ export default function App() {
   const powerWarnRef = useRef(0);
   // Timestamp of the last Starlink fall: each one replays the satellite animation.
   const [satFall, setSatFall] = useState(0);
-  // The portal opens when the craft has actually faded, not when a clock says a
-  // fixed number of seconds have passed: the animation runs in real time while
-  // the game clock scales, so the two drifted apart.
-  const starlinkDoneRef = useRef(false);
+  // The Starlink train and the failing craft are the same system: while the
+  // feed is going down, no healthy Starlink crosses the sky.
+  const [starlinkOut, setStarlinkOut] = useState(false);
   // A one-line confirmation for the owner's test keys, in the footer where the
   // player already looks for events. Silence made a working key look dead.
   const [devFlash, setDevFlash] = useState<string | null>(null);
@@ -1009,6 +1007,13 @@ export default function App() {
   // Resuming always takes a deliberate tap, space press or host resume call.
   const beginResume = () => {
     holdPausedIdRef.current = null;
+    // A Starlink failure is a replay: the craft remounts and starts again, so
+    // the hold gets a fresh full window with it, not the seconds it had left.
+    const g = game.current;
+    if (g.holdKind === 'starlink') {
+      g.holdUntil = gameNow() + STARLINK_FALL_MS;
+      setSatFall(gameNow());
+    }
     resumeAtRef.current = performance.now() + 420;
     // The ticker normally clears this, but a frozen GPU loop must not trap the
     // player in a paused state where the pause button never comes back.
@@ -1561,8 +1566,8 @@ export default function App() {
           // the craft failing is the only thing on screen.
           g.enemies.length = 0;
           g.holdKind = 'starlink';
-          g.holdUntil = gameNow() + STARLINK_FALL_MS * 2;
-          starlinkDoneRef.current = false;
+          g.holdUntil = gameNow() + STARLINK_FALL_MS;
+          setStarlinkOut(true);
           setSatFall(gameNow());
           flashDev('STARLINK');
           return;
@@ -1681,6 +1686,7 @@ export default function App() {
     setPowerWarn(0);
     powerWarnRef.current = 0;
     setDevFlash(null);
+    setStarlinkOut(false);
     initialsTouchedRef.current = false;
     setActiveInitial(null);
     if (signTimerRef.current) clearTimeout(signTimerRef.current);
@@ -2146,6 +2152,7 @@ export default function App() {
           g.fakeActive = false;
           g.disruptKind = null;
           setDisruptionKind(null);
+          if (finished === 'starlink') setStarlinkOut(false);
           // The false calm: spawns stop for three seconds, then the fake-out.
           // Whatever is already in the air keeps falling — clearing the sky
           // looked like a bug, not a beat.
@@ -2231,19 +2238,15 @@ export default function App() {
         if (g.starlinkQueued && g.enemies.length === 0 && !g.holdKind && !g.disruptKind) {
           g.starlinkQueued = false;
           g.holdKind = 'starlink';
-          g.holdUntil = timeMs + STARLINK_FALL_MS * 2;
-          starlinkDoneRef.current = false;
+          g.holdUntil = timeMs + STARLINK_FALL_MS;
+          setStarlinkOut(true);
           setSatFall(gameNow());
         }
         if (g.holdKind) {
-          const holdDone = g.holdKind === 'starlink'
-            ? starlinkDoneRef.current || timeMs >= g.holdUntil
-            : timeMs >= g.holdUntil;
-          if (holdDone) {
+          if (timeMs >= g.holdUntil) {
             const held = g.holdKind;
             g.holdKind = null;
             g.holdUntil = 0;
-            starlinkDoneRef.current = false;
             g.disruptKind = held;
             g.disruptUntil = timeMs + duration;
             g.disruptDur = duration;
@@ -4062,7 +4065,7 @@ export default function App() {
               </div>
             </>
           )}
-          {starTrain > 0 && gameState === 'playing' && !paused && (
+          {starTrain > 0 && !starlinkOut && gameState === 'playing' && !paused && (
             <motion.div
               key={`star-${starTrain}`}
               data-sat={starTrain > 1 ? `STARLINK ×${starTrain}` : 'STARLINK'}
@@ -4083,7 +4086,7 @@ export default function App() {
               </span>
             </motion.div>
           )}
-          {satPass && gameState === 'playing' && !paused && (
+          {satPass && !starlinkOut && gameState === 'playing' && !paused && (
             <motion.div
               key={satPass}
               data-sat={satPass}
@@ -4179,15 +4182,7 @@ export default function App() {
             </>
           )}
           {satFall > 0 && gameState === 'playing' && !paused && (
-            <SatFall
-              key={satFall}
-              lines={t.satFallLines}
-              onDone={() => {
-                // A pause unmounts the fall; its timer means nothing then, and
-                // the run resumes with a fresh replay.
-                if (!pausedRef.current) starlinkDoneRef.current = true;
-              }}
-            />
+            <SatFall key={satFall} lines={t.satFallLines} />
           )}
           {strikeOver && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
