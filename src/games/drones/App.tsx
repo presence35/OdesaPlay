@@ -1108,9 +1108,9 @@ export default function App() {
   // full speed. Both knobs are adjustable from the admin panel so the feel can
   // be tried rather than argued about.
   const resumeRampAtRef = useRef(0);
-  const resumeRampRef = useRef(690);
+  const resumeRampRef = useRef(1200);
   const resumeTapRef = useRef<'count' | 'ignore'>('count');
-  const [resumeRamp, setResumeRamp] = useState(690);
+  const [resumeRamp, setResumeRamp] = useState(1200);
   const [resumeTap, setResumeTap] = useState<'count' | 'ignore'>('count');
   useEffect(() => {
     try {
