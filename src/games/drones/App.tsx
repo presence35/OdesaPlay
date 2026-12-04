@@ -792,14 +792,9 @@ export default function App() {
     }
   };
   const [paused, setPaused] = useState(false);
-  // If the player has stopped tapping while a threat is about to land, the game
-  // stops itself and asks whether they are still there.
-  const [autoPause, setAutoPause] = useState(false);
-  const autoPauseRef = useRef(false);
   // A long press on the moon or a satellite pauses into its details instead of
   // the ceasefire card.
   const [skyCard, setSkyCard] = useState<SkyCard | null>(null);
-  const lastTapRef = useRef(0);
   // Hold the pause card and it steps aside: some people pause precisely to
   // look at the sky. Let go and it is a pause screen again, not a resume.
   const [peeking, setPeeking] = useState(false);
@@ -854,8 +849,6 @@ export default function App() {
   const airPausedRef = useRef(false);
   // The breath beat between waves: state, timer, and the frame it started.
   const [breathOn, setBreathOn] = useState(false);
-  const breathOnRef = useRef(false);
-  useEffect(() => { breathOnRef.current = breathOn; }, [breathOn]);
   const breathTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const breathDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endBreath = () => {
@@ -971,19 +964,6 @@ export default function App() {
   };
   // Touch devices have no Space key, so the overlay is always tappable.
   const resumeByTap = () => resumeGame();
-
-  // The auto-pause asks one question; these are its two answers.
-  const continueAfterAuto = () => {
-    setAutoPause(false);
-    autoPauseRef.current = false;
-    lastTapRef.current = performance.now();
-    resumeGame();
-  };
-  const restartAfterAuto = () => {
-    setAutoPause(false);
-    autoPauseRef.current = false;
-    startGame();
-  };
 
   // Quitting shows the end card so the run can be reviewed.
   
@@ -1676,11 +1656,7 @@ export default function App() {
     pausedRef.current = false;
     setPaused(false);
     setPauseFading(false);
-    // A fresh run is watching: the idle check starts from zero.
-    autoPauseRef.current = false;
-    setAutoPause(false);
     setSkyCard(null);
-    lastTapRef.current = performance.now();
     setGameState('playing');
     if (window.parent) window.parent.postMessage({ type: 'ODESAPLAY_GAME_STARTED' }, window.location.origin);
   };
@@ -1787,7 +1763,6 @@ export default function App() {
           if (e.pointerType !== 'touch' && ((e.button !== 0 && e.button !== 2) || !e.isPrimary)) return;
           if (gameStateRef.current !== 'playing' || pausedRef.current || airPausedRef.current || alertCardRef.current) return;
           if (g.health <= 0) return;
-          lastTapRef.current = performance.now();
           const p = local(e);
           if (e.pointerType !== 'touch') mouseModeRef.current = true;
           // The pause strip is the bottom right quarter: wide enough to find in
@@ -3247,32 +3222,8 @@ export default function App() {
               // Every wave opens with a dry bar, so the truck's pipe refills it
               // in view instead of the gas being a first-run-only event.
               eng.resetBar();
-              // A new level is a fresh hand: the idle clock restarts with the
-              // wave. Without this the question fired the moment wave two
-              // began, because the last tap belonged to wave one.
-              lastTapRef.current = performance.now();
             }
             const pausedNow = pausedRef.current || airPausedRef.current || alertCardRef.current;
-            // A hand that left the phone is only worth interrupting when it is
-            // about to cost something: a live threat about a second from the
-            // city line, with no tap for five seconds. The old test waited for
-            // health to fall, which asked the question after the hit instead of
-            // before it.
-            if (!pausedNow && !autoPauseRef.current && gameStateRef.current === 'playing'
-              && game.current.waveFlashTimer <= 0 && !breathOnRef.current) {
-              const idle = performance.now() - lastTapRef.current;
-              const g0 = game.current;
-              const cityY = engineH - 60;
-              const aboutToHit = g0.enemies.some(e => {
-                if (SPOTTER_KINDS.has(e.kind) || e.vy <= 0 || e.y >= cityY) return false;
-                return (cityY - e.y) / e.vy <= 1.1;
-              });
-              if (idle > 5000 && g0.health > 0 && aboutToHit) {
-                autoPauseRef.current = true;
-                setAutoPause(true);
-                pauseGame();
-              }
-            }
             // While the card is held aside the sky is drawn every frame with a
             // stopped clock: the portal turns, the stars twinkle, nothing moves
             // in the game.
@@ -3767,7 +3718,7 @@ export default function App() {
               </div>
             </div>
           )}
-          {paused && !autoPause && !skyCard && (
+          {paused && !skyCard && (
             <div
               onPointerDown={peekDown}
               onPointerUp={e => {
@@ -3805,26 +3756,6 @@ export default function App() {
                 )}
                 <div className="mt-3 font-mono text-[9px] font-bold uppercase tracking-widest text-slate-500/80">
                   {t.peekHold}
-                </div>
-              </div>
-            </div>
-          )}
-          {paused && autoPause && (
-            <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950/88 p-6">
-              <div className="w-full max-w-[300px] rounded-2xl border border-amber-400/50 bg-slate-900 p-4 text-center shadow-2xl">
-                <div className="font-mono text-[11px] font-black uppercase tracking-widest text-amber-300">
-                  {t.autoPauseTitle}
-                </div>
-                <p className="mt-2 text-[12px] leading-snug text-slate-300">{t.autoPauseBody}</p>
-                <div className="mt-3 flex flex-col gap-2">
-                  <button onClick={continueAfterAuto}
-                    className="rounded-lg bg-[#0057b7] py-2 font-mono text-[11px] font-black uppercase tracking-widest text-white active:scale-95">
-                    {t.autoPauseContinue}
-                  </button>
-                  <button onClick={restartAfterAuto}
-                    className="rounded-lg border border-slate-600 py-2 font-mono text-[11px] font-black uppercase tracking-widest text-slate-300 active:scale-95">
-                    {t.autoPauseRestart}
-                  </button>
                 </div>
               </div>
             </div>
