@@ -106,6 +106,12 @@ export class Engine {
   private barVel = new Array(40).fill(0);
   private exhaustFlip = false;
   private truckEmitAcc = 0;
+  // The pour is an event with an end, not a permanent trickle: a wave gets a
+  // fixed budget of exhaust and then the pipe goes quiet, whatever the cells
+  // are doing. Diffusion keeps them a hair under full, so a fill test alone
+  // poured forever.
+  private pourWave = -1;
+  private pourUntil = 0;
   private shocks: ShockwaveState[] = [];
   private seenShockIds = new Set<number>();
   private flash = 0;
@@ -766,6 +772,14 @@ export class Engine {
     // strip used to fill from the edge before the truck had even driven in.
     if (box.left + box.tw < 10 || box.left > this.w - 10) return;
     const speed = Math.abs(this.truckVx);
+    // A wave starts a pour with a hard deadline. The cells decide how much
+    // exhaust it takes; the clock decides when it stops giving. Two and a half
+    // seconds is a visible event, and then the pipe is quiet for the wave.
+    if (view.hud.wave !== this.pourWave) {
+      this.pourWave = view.hud.wave;
+      this.pourUntil = view.now + 3000;
+    }
+    if (view.now > this.pourUntil) { this.truckEmitAcc = 0; return; }
     // The exhaust is the health display: the truck pours until every square
     // health allows holds gas, then goes quiet. Driving only makes it denser.
     const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * 20);
@@ -776,9 +790,7 @@ export class Engine {
     // Fast: the strip is full within half a second of the wave starting, so
     // play begins with a full tank and the exhaust is a quick pour, not a
     // fifteen-second drizzle.
-    // Diffusion keeps every square a hair under full, so a low threshold kept
-    // the pipe pouring forever. Stop once the strip is effectively full.
-    if (deficit < 2.0) { this.truckEmitAcc = 0; return; }
+    if (deficit < 0.6) { this.truckEmitAcc = 0; return; }
     this.truckEmitAcc += dtSec * Math.min(1.1, 0.5 + deficit * 0.02);
     const facing = this.truckFacing;
     while (this.truckEmitAcc > 0.016) {
