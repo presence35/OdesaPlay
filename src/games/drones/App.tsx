@@ -1598,7 +1598,7 @@ export default function App() {
     assistUntil: 0,
     byKind: emptyKindStats(),
     screenShake: 0, muted: false, currentLang: 'uk' as Lang, mode: 'normal' as Mode, ammoMul: 1,
-    flashRed: 0, waveFlashTimer: 2000, waveFlashStart: 0, threatKind: null as DroneKind | null, lowAmmoTimer: 0,
+    flashRed: 0, waveFlashTimer: 2000, waveFlashStart: 0, cardPending: 0, threatKind: null as DroneKind | null, lowAmmoTimer: 0,
     shotTokens: 0, shotTokenAt: 0,
     disruptKind: null as 'starlink' | 'blackout' | null, disruptUntil: 0, disruptSpawnAt: 0,
     disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false, fakeActive: false, starlinkQueued: false,
@@ -1868,7 +1868,7 @@ export default function App() {
       shots: 0, hits: 0, kills: 0, leaks: 0, maxCombo: 0, damageTaken: 0, startedAt: now,
       damageAtWaveStart: 0,
       lastBreathWave: -99,
-      missileCount: 0, enemyCount: 0, screenShake: 0, flashRed: 0, waveFlashTimer: 2000, waveFlashStart: now, threatKind: null, lowAmmoTimer: 0, shotTokens: 0, shotTokenAt: 0, floatingTexts: [], blasts: [], groundHits: [],
+      missileCount: 0, enemyCount: 0, screenShake: 0, flashRed: 0, waveFlashTimer: 2000, waveFlashStart: now, cardPending: 0, threatKind: null, lowAmmoTimer: 0, shotTokens: 0, shotTokenAt: 0, floatingTexts: [], blasts: [], groundHits: [],
       pressure: initialPressure, perf: [], pressureSeed: initialPressure,
       handicapSum: 0, handicapMs: 0,
       surgeEase: 0, boostEase: 1, zoneEase: 1,
@@ -2267,6 +2267,12 @@ export default function App() {
         const w = engineW;
         const h = engineH;
 
+        // One rule for every scene change: nothing is announced over a burning
+        // sky. The last kill of a wave is still a fireball for a second after
+        // it scores, and a card laid on top of it reads as interrupting the
+        // payoff the player just earned.
+        const skyBusy = () => g.blasts.length > 0 || g.missiles.some(m => m.state === 'exploding');
+
         const music = (window as any).__odesaMusic;
         const track = music?.track as string | undefined;
         const data = track ? energyRef.current?.[ENERGY_KEY[track] ?? track] as EnergyMap | undefined : undefined;
@@ -2306,7 +2312,10 @@ export default function App() {
           // looked like a bug, not a beat.
           if (finished === 'blackout' && wasShort) {
             g.calmUntil = 0;
-            g.fakeBlackoutAt = timeMs + 1500;
+            // The joke needs room to land: "back to sleep" promises calm, so
+            // give it six seconds of actual calm and traffic before the grid
+            // drops again. At 1.5 s the wave had barely sent one drone.
+            g.fakeBlackoutAt = timeMs + 6000;
             g.swallowFakeOut = true;
           } else {
             // The lights are back: the sky should get busy again straight away,
@@ -2362,7 +2371,7 @@ export default function App() {
           && g.wave !== g.lastScheduledWave;
         const halfway = Math.ceil(g.waveTargets * 0.5);
         if (!g.disruptKind && !g.holdKind && scheduled && g.waveKills >= halfway
-          && g.manifestIndex < g.manifest.length) {
+          && g.manifestIndex < g.manifest.length && !skyBusy()) {
           const kind = hard
             ? (g.disruptCount % 2 === 0 ? 'starlink' : 'blackout')
             : (g.wave === 2 ? 'blackout'
@@ -2580,7 +2589,11 @@ export default function App() {
         while (g.perf.length && timeMs - g.perf[0].t > SKILL_WINDOW_MS) g.perf.shift();
 
         if (timeMs > g.nextSpawn) {
-          if (g.holdKind) {
+          if (g.cardPending > 0 || g.waveFlashTimer > 0) {
+            // A card is owed or readable: the wave has not started yet, so
+            // nothing arrives while the sky is still being announced.
+            g.nextSpawn = timeMs + 300;
+          } else if (g.holdKind) {
             // A hold is a held tableau: nothing new arrives while the blackout
             // counts down or the Starlink craft is failing. The event is the
             // only thing on screen, which is what makes it read.
@@ -2756,6 +2769,9 @@ export default function App() {
               // to arrive as a surprise. Play the held sky for two seconds with
               // "SKY HELD" over it, then hand over to the card.
               if (g.winAt === 0) {
+                // The final kill is still a fireball: the held sky starts when
+                // the sky is actually held.
+                if (skyBusy()) return;
                 g.winAt = timeMs + 2000;
                 g.flashRed = 0;
                 g.screenShake = 0;
@@ -2848,7 +2864,10 @@ export default function App() {
               }
               g.threatKind = fresh.length ? fresh[0] : null;
               g.waveFlashStart = timeMs;
-              g.waveFlashTimer = cardMs;
+              g.waveFlashTimer = 0;
+              // The card waits for the last explosion of the wave that just
+              // ended to finish burning. It starts on the frame after that.
+              g.cardPending = cardMs;
             }
           }
         }
@@ -3300,6 +3319,14 @@ export default function App() {
 
         if (g.flashRed > 0) g.flashRed = Math.max(0, g.flashRed - dt / 500);
         if (g.waveFlashTimer > 0) g.waveFlashTimer -= dt;
+        // A card that was held back for the fireball starts here, and the wave
+        // waits with it: nothing new flies while its announcement is readable.
+        if (g.cardPending > 0 && !skyBusy()) {
+          g.waveFlashTimer = g.cardPending;
+          g.waveFlashStart = timeMs;
+          g.cardPending = 0;
+          g.nextSpawn = Math.max(g.nextSpawn, timeMs + g.waveFlashTimer);
+        }
         if (g.lowAmmoTimer > 0) g.lowAmmoTimer -= dt;
 
         // Live motion probe: ordnance should show vx ~0 and rotation 0.
