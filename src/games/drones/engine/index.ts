@@ -456,7 +456,7 @@ export class Engine {
     this.sky.draw(
       w, h, this.dpr, view.now, view.blackout, this.post.isHdr,
       view.portalPos, view.spawnPulses, view.blasts,
-      view.groundHits ?? [], view.wave,
+      view.groundHits ?? [], view.wave, view.skyTurn ?? view.now,
     );
 
     this.alpha.begin();
@@ -486,32 +486,40 @@ export class Engine {
     this.drawPlanets(view, w, h);
     this.drawTruck(view, ox, oy);
     this.drawEnemies(view, ox, oy);
-    this.fx.drawSmoke(this.alpha, view.blasts, view.now, this.quality.frameBlend);
+    // The sky card is a still life of one object. A frozen fireball or a bullet
+    // hanging mid-flight inside the spotlight is the one thing that breaks it,
+    // so none of the transient layers are drawn at all.
+    const quiet = !!view.quiet;
+    if (!quiet) this.fx.drawSmoke(this.alpha, view.blasts, view.now, this.quality.frameBlend);
 
     this.add.begin();
     // After begin(): the gas glows live in the additive batch, so pushing them
     // before it was cleared emptied the exhaust every frame. This also puts the
     // stream in front of the truck, where it can be seen.
-    this.pushPuffSmoke(ox, oy);
-    this.pushPuffHeat(ox, oy);
-    this.drawGroundFlash(view, ox, oy);
-    this.drawMissiles(view, ox, oy);
-    this.fx.drawParticles(this.add, view.particles, this.quality.maxParticles, this.post.isHdr);
-    this.fx.drawFire(
-      this.alpha, this.add, view.blasts, view.now,
-      this.quality.explosionCell, 90, view.wave <= 5,
-      this.post.isHdr, this.quality.frameBlend,
-    );
+    if (!quiet) {
+      this.pushPuffSmoke(ox, oy);
+      this.pushPuffHeat(ox, oy);
+      this.drawGroundFlash(view, ox, oy);
+      this.drawMissiles(view, ox, oy);
+      this.fx.drawParticles(this.add, view.particles, this.quality.maxParticles, this.post.isHdr);
+      this.fx.drawFire(
+        this.alpha, this.add, view.blasts, view.now,
+        this.quality.explosionCell, 90, view.wave <= 5,
+        this.post.isHdr, this.quality.frameBlend,
+      );
+    }
 
     this.worldText.begin();
-    this.fx.drawSmokeTop(this.worldText, view.blasts, view.now, this.quality.frameBlend);
-    this.drawWorldText(view, ox, oy);
+    if (!quiet) {
+      this.fx.drawSmokeTop(this.worldText, view.blasts, view.now, this.quality.frameBlend);
+      this.drawWorldText(view, ox, oy);
+    }
 
-    if (view.flashRed > 0.01) {
+    if (view.flashRed > 0.01 && !quiet) {
       this.worldText.push({ tex: this.white, x: w / 2, y: h * 0.25, w, h: h * 0.5, color: 0x0057b7, alpha: view.flashRed * 0.3 });
       this.worldText.push({ tex: this.white, x: w / 2, y: h * 0.75, w, h: h * 0.5, color: 0xffdd00, alpha: view.flashRed * 0.18 });
     }
-    if (view.migFlash > 0.01) {
+    if (view.migFlash > 0.01 && !quiet) {
       this.worldText.push({ tex: this.white, x: w / 2, y: h / 2, w, h, color: 0xffffff, alpha: Math.min(0.22, view.migFlash / 900 * 0.22) });
     }
 
@@ -523,9 +531,11 @@ export class Engine {
     this.worldText.flush(this.spriteProg, this.uRes, this.uTex, this.uCam, this.uOrigin, w, h, this.camZoom);
 
     const chroma = view.migFlash > 0 ? Math.min(1.4, view.migFlash / 700) : 0;
-    this.post.present(view.now, chroma, this.quality.tier === 'low' ? 0 : 0.045, {
-      shocks: this.shocks,
-      flash: this.flash,
+    this.post.present(view.now, quiet ? 0 : chroma, this.quality.tier === 'low' ? 0 : 0.045, {
+      // A shockwave lens over the spotlight would bend the one object the
+      // player stopped to look at.
+      shocks: quiet ? [] : this.shocks,
+      flash: quiet ? 0 : this.flash,
       zoom: this.camZoom,
     });
 
@@ -589,6 +599,23 @@ export class Engine {
         line.map(([ra, dec]) => projectSkyStereographic(ra, dec, lst, w, h)));
       if (lines.some(line => line.some(p => !p))) continue;
       const pts = lines.flat() as { x: number; y: number }[];
+      // The same gate the sky uses before it draws a figure: fully on screen, a
+      // readable size, no limb stretched across the sky. Without it a press
+      // could open a card for a constellation that was never drawn, which is
+      // how an empty halo got the label CASSIOPEIA.
+      if (!pts.every(p => p.x > w * 0.05 && p.x < w * 0.95 && p.y > h * 0.05 && p.y < h * 0.84)) continue;
+      const x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x));
+      const y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y));
+      if (Math.hypot(x1 - x0, y1 - y0) < Math.min(w, h) * 0.14) continue;
+      const maxLimb = Math.min(w, h) * 0.3;
+      let tooLong = false;
+      for (const line of lines as { x: number; y: number }[][]) {
+        for (let k = 0; k < line.length - 1; k++) {
+          if (Math.hypot(line[k + 1].x - line[k].x, line[k + 1].y - line[k].y) > maxLimb) { tooLong = true; break; }
+        }
+        if (tooLong) break;
+      }
+      if (tooLong) continue;
       let d = Infinity;
       for (const line of lines as { x: number; y: number }[][]) {
         for (let k = 0; k < line.length - 1; k++) d = Math.min(d, segmentDistance(x, y, line[k], line[k + 1]));
@@ -596,10 +623,7 @@ export class Engine {
       if (d < bestD) {
         bestD = d;
         best = { en: figure.en, uk: figure.uk };
-        box = {
-          x0: Math.min(...pts.map(p => p.x)), y0: Math.min(...pts.map(p => p.y)),
-          x1: Math.max(...pts.map(p => p.x)), y1: Math.max(...pts.map(p => p.y)),
-        };
+        box = { x0, y0, x1, y1 };
       }
     }
     if (!best) return null;
@@ -714,6 +738,17 @@ export class Engine {
     const map = retro ? this.threatKeysRetro : this.threatKeys;
     const key = map.get(kind) ?? this.threatKeys.get(kind);
     return (key ? this.store.get(key) : null) ?? this.store.get('drone');
+  }
+
+  /** How far a threat is drawn below its own centre. The sprite is centred on
+   *  (x, y), so a long missile reaches half its art past the point the game
+   *  calls its position; the city line has to be tested against the nose, not
+   *  the middle, or the art sinks into the ground before it counts as a leak. */
+  threatHalfHeight(kind: string, scale: number, retro = false): number {
+    const t = this.threatTex(kind, retro);
+    if (!t) return 15 * Math.min(scale, 3.4);
+    const s = Math.min(scale, 3.4) * 40 / Math.max(1, t.w, t.h);
+    return (t.h * s) / 2;
   }
 
   private truckBox(view: FrameView) {
@@ -891,6 +926,13 @@ export class Engine {
     for (const e of view.enemies) {
       if (e.kind !== 'aviation') continue;
       const dir = e.flip ? 1 : -1;
+      // The plume is altitude physics, not decoration. At height a D-30F6 burns
+      // clean and the exhaust freezes into a contrail; near the ground it is a
+      // smoky turbojet. One number drives both, so a low pass smokes and a high
+      // one draws a thin white line.
+      const alt = Math.max(0, Math.min(1, 1 - e.y / Math.max(1, this.h)));
+      const soot = 0.08 + (1 - alt) * 0.62;
+      const heat = 0.3 + alt * 0.35;
       // Drawn length is capped near 40 * scale; the tail sits just inside it.
       const tail = e.x - dir * Math.min(e.scale, 3.4) * 15;
       const ty = e.y + 1;
@@ -913,16 +955,17 @@ export class Engine {
           spin: (Math.random() - 0.5) * 1.6,
           drag: 0.88,
           lift: 2,
-          soot: 0.4 + r * 0.3,
-          heat: 0.6 + r * 0.4,
+          soot: Math.min(1, soot + r * 0.15),
+          heat,
           stretch: 1.35,
         });
       }
 
-      // One near-still puff per ~90 ms: the pass leaves a line, not a cloud.
-      const contrails = Math.max(1, Math.round(dtSec * 11));
+      // Contrails: dense and long at altitude, sparse near the deck. One
+      // near-still puff per ~60 ms; the pass leaves a line, not a cloud.
+      const contrails = Math.max(1, Math.round(dtSec * (alt > 0.4 ? 17 : 6)));
       for (let i = 0; i < contrails; i++) {
-        const life = 2.4 + Math.random() * 1.2;
+        const life = (2.4 + Math.random() * 1.2) * (0.7 + alt * 0.6);
         this.pushPuff({
           x: tail, y: ty + (Math.random() - 0.5) * 4,
           vx: -dir * 12, vy: 1 + Math.random() * 4,
@@ -1239,17 +1282,23 @@ export class Engine {
     this.label(String(hud.score), 50, 28, 24, 0xffffff, 1, 'left');
     // Wave and ammo are back: the header was so bare that only the flag and the
     // score read as "the HUD is missing".
-    // The wave owns the top middle: the number, the campaign it belongs to,
-    // and how much of this one is down. It moved off the left because the left
-    // is the score's, and "WAVE 12" under a score read as part of it.
-    const waveText = `${this.config.waveLabel} ${hud.wave} / ${this.config.maxWave}`;
-    this.label(waveText, w / 2, 20, 13, 0xe2e8f0, 1, 'center');
+    // The wave owns the top middle, and the current level and the campaign are
+    // one atom: "12 / 21", the current at full weight, the total muted. A stray
+    // "/21" in another corner was the thing that made them read as unrelated.
+    const cur = this.text.get(String(hud.wave), 15, 0xe2e8f0);
+    const tot = this.text.get(`/ ${this.config.maxWave}`, 10, 0x64748b);
+    const atomGap = 3;
+    const atomW = cur.w + atomGap + tot.w;
+    const left = w / 2 - atomW / 2;
+    this.label(this.config.waveLabel.toUpperCase(), w / 2, 12, 7, 0x64748b, 1, 'center');
+    this.alpha.push({ tex: cur.tex, x: left + cur.w / 2, y: 24, w: cur.w, h: cur.h, alpha: 1 });
+    this.alpha.push({ tex: tot.tex, x: left + cur.w + atomGap + tot.w / 2, y: 25, w: tot.w, h: tot.h, alpha: 1 });
     if (hud.waveTargets > 0) {
       const pw = Math.min(148, w * 0.42);
       const prog = Math.max(0, Math.min(1, hud.waveKills / hud.waveTargets));
-      this.alpha.push({ tex: this.white, x: w / 2, y: 31, w: pw, h: 3, color: 0x1e293b, alpha: 0.85 });
+      this.alpha.push({ tex: this.white, x: w / 2, y: 34, w: pw, h: 3, color: 0x1e293b, alpha: 0.85 });
       if (prog > 0.001) {
-        this.alpha.push({ tex: this.white, x: w / 2 - pw / 2 + (pw * prog) / 2, y: 31, w: pw * prog, h: 3, color: 0x67e8f9, alpha: 1 });
+        this.alpha.push({ tex: this.white, x: w / 2 - pw / 2 + (pw * prog) / 2, y: 34, w: pw * prog, h: 3, color: 0x67e8f9, alpha: 1 });
       }
     }
 
@@ -1292,6 +1341,10 @@ export class Engine {
     const bw = (w - gap * (blocks - 1)) / blocks;
     const lit = Math.round(Math.max(0, Math.min(1, hud.health / 100)) * blocks);
     const barY = h - 60;
+    // Early waves wear the retro art, and the bar is part of that art: a flat
+    // stepped fill, no wisps, no breathing, no glow. The gas is the reward for
+    // getting past wave 5, not the first thing the player sees.
+    const retroBar = view.wave <= 5;
     this.alpha.push({ tex: this.white, x: w / 2, y: barY + 30, w, h: 60, color: 0x0f172a, alpha: 0.45 });
     // The bar is a row of empty boxes. Nothing in them is coloured until the
     // truck's exhaust falls in: the gas is the only colour the bar has, and
@@ -1335,8 +1388,26 @@ export class Engine {
         // The gas itself: a shallow body, two wisps climbing through it, and a
         // soft surface instead of a hard cut. At 24 px a flat rect with a bright
         // line on top is a filled gauge; the wisps and the soft edge are what
-        // make the same shape read as smoke.
-        if (show > 0.01) {
+        // make the same shape read as smoke. Waves 1-5 get the flat version:
+        // the bar is pixel art with the rest of the retro pack.
+        if (show > 0.01 && retroBar) {
+          // Four-pixel steps, no wobble, no pulse: the level clicks up like a
+          // segmented meter rather than flowing.
+          const hgt = Math.min(23.2, Math.round(23.2 * show / 4) * 4);
+          if (hgt > 0) {
+            const surf = y + 12.4 - hgt;
+            this.alpha.push({
+              tex: this.white, x, y: y + 12.4 - hgt / 2,
+              w: bw - 2.4, h: hgt,
+              color: gasCol, alpha: 0.62,
+            });
+            this.alpha.push({
+              tex: this.white, x, y: surf,
+              w: bw - 2.4, h: 2,
+              color: row === 0 ? 0xcfe4ff : 0xfff3b8, alpha: 0.85,
+            });
+          }
+        } else if (show > 0.01) {
           const wob = this.barVel[idx] * 0.6 + breathe * 0.3;
           const hgt = 23.2 * show;
           const cy = y + 12.4 - hgt / 2 - wob * 0.3;

@@ -33,10 +33,14 @@
   .flag i { flex: 1; }
   .flag .w { background: #fff; } .flag .b { background: #0039a6; } .flag .r { background: #d52b1e; }
   .score b { font-size: 21px; font-weight: 900; color: #fff; line-height: 1; font-variant-numeric: tabular-nums; }
-  .wflag { width: 46px; text-align: center; flex: 0 0 auto; }
-  .wflag b { display: block; background: #0057b7; color: #fff; font-size: 14px; font-weight: 900; padding: 1px 0; font-variant-numeric: tabular-nums; }
+  .wflag { width: 52px; text-align: center; flex: 0 0 auto; }
+  .wflag b { display: flex; align-items: baseline; justify-content: center; gap: 2px; background: #0057b7; color: #fff; font-size: 14px; font-weight: 900; padding: 1px 0; font-variant-numeric: tabular-nums; }
+  .wflag b .of { font-size: 8px; font-weight: 700; color: rgba(255,255,255,.65); }
   .wflag span { display: block; height: 3px; background: #ffd700; }
   .wflag em { display: block; font-style: normal; font-size: 7px; letter-spacing: .14em; color: #94a3b8; margin-top: 1px; }
+  .wtext { display: flex; align-items: baseline; gap: 2px; flex: 0 0 auto; }
+  .wtext .n { font-size: 15px; font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums; }
+  .wtext .of { font-size: 9px; color: #64748b; }
   .ammo { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
   .ammo b { font-size: 17px; font-weight: 900; color: #ffdd00; font-variant-numeric: tabular-nums; line-height: 1; }
   .ammo svg { width: 9px; height: 20px; }
@@ -121,7 +125,8 @@
   const pct = () => (state.alive / UNITS) * 100;
 
   const score = () => `<div class="score"><span class="flag"><i class="w"></i><i class="b"></i><i class="r"></i></span><b>${state.score}</b></div>`;
-  const wave = (sub) => `<div class="wflag"><b>${state.wave}</b><span></span>${sub ? '<em>/ 21</em>' : ''}</div>`;
+  const wave = (sub) => `<div class="wflag"><b>${state.wave}<span class="of">/ ${21}</span></b><span></span>${sub ? '<em>this wave</em>' : ''}</div>`;
+  const waveText = () => `<div class="wtext"><span class="n">${state.wave}</span><span class="of">/ 21</span></div>`;
   const ammo = () => `<div class="ammo"><svg viewBox="0 0 10 22"><rect x="2" y="0" width="6" height="12" rx="3" fill="#cbd5e1"/><rect x="3" y="12" width="4" height="9" fill="#94a3b8"/></svg><b>${state.ammo}</b></div>`;
   const gauge = () => `<div class="gauge"><span class="b" style="width:${pct()}%"></span><span class="y" style="width:${pct()}%"></span><span class="ticks"></span></div>`;
   const rail = () => `<div class="rail"><i style="width:${prog() * 100}%"></i></div>`;
@@ -132,7 +137,7 @@
     3: () => `<div class="v3"><div class="top">${score()}${ammo()}</div><div class="bottom">${gauge()}${wave()}</div>${rail()}</div>`,
     4: () => `<div class="v4"><div class="row">${score()}<span class="rails"><span class="rail blue"><i style="width:${pct()}%"></i></span><span class="rail gold"><i style="width:${pct()}%"></i></span></span>${wave()}${ammo()}</div>${rail()}</div>`,
     5: () => `<div class="v5"><div class="row">${score()}<span class="cells">${Array.from({ length: UNITS }, (_, i) => `<i class="${i >= state.alive ? 'off' : ''} ${i % 2 ? 'y' : ''}"></i>`).join('')}</span>${wave()}</div><div class="row">${ammo()}${rail()}</div></div>`,
-    6: () => `<div class="v6"><div class="row">${score()}${gauge()}<span class="big">${state.wave}<i>/21</i></span></div><div class="foot"><span class="hp">${state.alive}/20</span>${rail()}${ammo()}</div></div>`,
+    6: () => `<div class="v6"><div class="row">${score()}${gauge()}${waveText()}</div><div class="foot"><span class="hp">${state.alive}/20</span>${rail()}${ammo()}</div></div>`,
   };
 
   const render = () => {
