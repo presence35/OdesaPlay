@@ -966,21 +966,6 @@ export default function App() {
     flashDev('MIG');
   };
   devActionRef.current = devAction;
-  // Hold the version number to unlock the owner tools: a phone has no keyboard.
-  const versionHoldRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const versionDown = () => {
-    if (versionHoldRef.current) clearTimeout(versionHoldRef.current);
-    versionHoldRef.current = setTimeout(() => {
-      versionHoldRef.current = null;
-      setAdminUnlocked(true);
-      adminUnlockedRef.current = true;
-      try { localStorage.setItem('drones_admin', '1'); } catch {}
-      flashDev('ADMIN');
-    }, 700);
-  };
-  const versionUp = () => {
-    if (versionHoldRef.current) { clearTimeout(versionHoldRef.current); versionHoldRef.current = null; }
-  };
   const setDisruptionKind = (kind: 'starlink' | 'blackout' | null) => {
     if (disruptionRef.current === kind) return;
     disruptionRef.current = kind;
@@ -3035,18 +3020,27 @@ export default function App() {
             }
           }
 
-          if (e.y > h - 60) {
+          // The city line is where the art stops, not where its centre is. A
+          // long missile is drawn centred on y, so testing y alone let half of
+          // it sink through the ground before the leak registered. The engine
+          // knows how far each threat reaches below its own centre; the nose
+          // hits the ground, and then it is a leak.
+          const ground = h - 60;
+          const halfH = engineRef.current
+            ? engineRef.current.threatHalfHeight(e.kind, DRONES[e.kind].scale * (e.z ?? 1), g.wave <= 5)
+            : e.height / 2;
+          if (e.y + halfH > ground) {
             // A doomed MiG's last salvo: it hit the dirt and takes the block
             // with it. Some of these are white-flash bombs.
             if (e.doom) {
               g.blasts.push({
-                id: Math.random(), x: e.x, y: h - 60, born: timeMs,
+                id: Math.random(), x: e.x, y: ground, born: timeMs,
                 style: 'bloom', kind: 'kab', mid: 0xffb060, tint: 0xfdba74,
                 droneScale: 1.4, radius: Math.min(260, w * 0.55), seed: Math.random() * Math.PI * 2,
                 retro: g.wave <= 5,
               });
               g.blasts.push({
-                id: Math.random(), x: clamp(e.x + (Math.random() - 0.5) * 120, 40, w - 40), y: h - 60, born: timeMs,
+                id: Math.random(), x: clamp(e.x + (Math.random() - 0.5) * 120, 40, w - 40), y: ground, born: timeMs,
                 style: 'advanced', kind: 'kab', mid: 0xff9040, tint: 0xfdba74,
                 droneScale: 1.2, radius: Math.min(150, w * 0.34), seed: Math.random() * Math.PI * 2,
                 retro: g.wave <= 5,
@@ -4032,15 +4026,22 @@ export default function App() {
                         </span>
                       </button>
                     ) : (
-                      // Hold the version to unlock the owner tools. A phone has
-                      // no keyboard, so typing "admin" was never an option there.
-                      <span
-                        onPointerDown={versionDown}
-                        onPointerUp={versionUp}
-                        onPointerCancel={versionUp}
-                        onPointerLeave={versionUp}
-                        onContextMenu={e => e.preventDefault()}
-                        className="font-mono text-[10px] font-bold tabular-nums text-slate-400 select-none touch-none">{APP_VERSION}</span>
+                      // The owner switch, in plain sight. It only unlocks the
+                      // tuning panel; nothing a player would meet by accident.
+                      <button
+                        onClick={() => {
+                          const on = !adminUnlocked;
+                          setAdminUnlocked(on);
+                          adminUnlockedRef.current = on;
+                          try { localStorage.setItem('drones_admin', on ? '1' : '0'); } catch {}
+                        }}
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-black uppercase tracking-widest ${
+                          adminUnlocked
+                            ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200'
+                            : 'border-slate-700 bg-slate-900/60 text-slate-400'
+                        }`}>
+                        {APP_VERSION} · admin
+                      </button>
                     )}
                   </div>
                   {alertSeen >= 2 && (
