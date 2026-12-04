@@ -3,241 +3,271 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Drones — footer layouts</title>
+<title>Drones — HUD builder</title>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; background: #05080f; }
   body {
     min-height: 100vh; color: #cbd5e1;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 12px 60px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 12px 60px;
   }
   h1 { font-size: 11px; letter-spacing: .26em; text-transform: uppercase; color: #67e8f9; margin: 0; font-weight: 800; }
-  .note { font-size: 11px; color: #64748b; margin: 0; max-width: 460px; text-align: center; line-height: 1.6; }
-  .rig { width: min(412px, 100%); }
-  .label { display: flex; justify-content: space-between; font-size: 8px; letter-spacing: .2em; text-transform: uppercase; color: #64748b; margin: 0 2px 5px; }
-  .stage {
-    position: relative; height: 92px; overflow: hidden; border-radius: 10px;
-    background: linear-gradient(180deg, #0c1322, #070c17);
-    border: 1px solid rgba(148,163,184,.14);
-  }
-  .stage::before {
-    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .4;
-    background-image: radial-gradient(rgba(148,163,184,.10) 1px, transparent 1px);
-    background-size: 4px 4px;
-  }
-  .spark { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fef3c7; animation: spark .5s ease-out forwards; pointer-events: none; }
-  @keyframes spark { to { transform: translate(var(--dx), var(--dy)); opacity: 0 } }
-  .stage.shake { animation: shake .18s linear; }
-  @keyframes shake { 0%,100%{transform:translate(0,0)} 25%{transform:translate(-2px,1px)} 60%{transform:translate(2px,-1px)} }
+  .note { font-size: 11px; color: #64748b; margin: 0; max-width: 470px; text-align: center; line-height: 1.55; }
 
-  /* shared primitives */
-  .pairs { display: flex; gap: 4px; }
+  .phone { position: relative; width: min(412px, 100%); height: 420px; overflow: hidden; border-radius: 14px; border: 1px solid rgba(148,163,184,.16); background: #04070e; }
+  .sky { position: absolute; inset: 0 0 92px 0; }
+  .sky i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #e2e8f0; animation: twinkle 4s ease-in-out infinite; }
+  @keyframes twinkle { 0%,100%{opacity:.25} 50%{opacity:.9} }
+  .moon { position: absolute; right: 34px; top: 30px; width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle at 34% 32%, #f8fafc, #cbd5e1 60%, #94a3b8); box-shadow: 0 0 22px rgba(226,232,240,.35); }
+  .city { position: absolute; left: 0; right: 0; bottom: 0; height: 54px; background: #060a13; clip-path: polygon(0 100%,0 42%,7% 42%,7% 22%,13% 22%,13% 55%,20% 55%,20% 30%,28% 30%,28% 12%,34% 12%,34% 48%,41% 48%,41% 26%,48% 26%,48% 60%,55% 60%,55% 34%,62% 34%,62% 8%,68% 8%,68% 46%,75% 46%,75% 24%,82% 24%,82% 56%,90% 56%,90% 32%,96% 32%,96% 50%,100% 50%,100% 100%); }
+
+  .dock { position: absolute; left: 0; right: 0; bottom: 0; height: 92px; display: none; }
+  .dock.on { display: block; }
+  .dock.asphalt { background: linear-gradient(180deg,#0c1322,#070c17); border-top: 1px solid rgba(148,163,184,.16); }
+  .dock.glass { background: rgba(12,19,34,.55); backdrop-filter: blur(10px); border-top: 1px solid rgba(148,163,184,.18); }
+  .dock.plain { background: #060a12; border-top: 1px solid rgba(148,163,184,.12); }
+  .dock::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .35; background-image: radial-gradient(rgba(148,163,184,.10) 1px, transparent 1px); background-size: 4px 4px; }
+
+  .hud { position: absolute; inset: 0; pointer-events: none; }
+  .el { position: absolute; }
+
+  .flag { display: flex; height: 14px; width: 22px; flex-direction: column; border-radius: 1px; overflow: hidden; }
+  .flag span { flex: 1; }
+  .flag .w { background: #fff; } .flag .b { background: #0039a6; } .flag .r { background: #d52b1e; }
+  .scorerow { display: flex; align-items: center; gap: 6px; }
+  .score { font-size: 22px; font-weight: 900; color: #fff; font-variant-numeric: tabular-nums; line-height: 1; }
+
+  .ammo { display: flex; align-items: center; gap: 4px; }
+  .ammo b { font-size: 18px; font-weight: 900; color: #ffdd00; font-variant-numeric: tabular-nums; }
+  .ammo svg { width: 10px; height: 22px; }
+
+  .pairs { display: flex; gap: 3px; }
   .pairs .u { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-  .pairs .u i { height: 8px; border-radius: 1px; background: #0a1120; transition: background .2s, box-shadow .2s; }
-  .pairs .u i.b { background: linear-gradient(180deg,#93c5fd,#3b82f6); box-shadow: 0 0 6px rgba(59,130,246,.5); }
-  .pairs .u i.y { background: linear-gradient(180deg,#fde68a,#eab308); box-shadow: 0 0 6px rgba(234,179,8,.45); }
+  .pairs .u i { height: 7px; border-radius: 1px; background: #0a1120; }
+  .pairs .u i.b { background: linear-gradient(180deg,#93c5fd,#3b82f6); box-shadow: 0 0 5px rgba(59,130,246,.45); }
+  .pairs .u i.y { background: linear-gradient(180deg,#fde68a,#eab308); box-shadow: 0 0 5px rgba(234,179,8,.4); }
   .pairs .u.dead i { background: #0b1220; box-shadow: none; }
+
+  .gauge { height: 14px; border-radius: 3px; overflow: hidden; background: #0a1120; position: relative; }
+  .gauge .b { position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg,#60a5fa,#1d4ed8); }
+  .gauge .y { position: absolute; left: 0; bottom: 0; height: 50%; background: linear-gradient(180deg,#fde047,#ca8a04); }
+  .gauge .seg { position: absolute; inset: 0; background-image: repeating-linear-gradient(90deg, transparent 0 16px, rgba(2,6,23,.85) 16px 18px); }
+
+  .ticks { display: flex; gap: 1px; align-items: flex-end; height: 16px; }
+  .ticks i { flex: 1; height: 14px; background: #1d4ed8; }
+  .ticks i.y { height: 9px; background: #eab308; }
+  .ticks i.off { height: 3px; background: #0b1220; }
+
+  .rounds { display: flex; gap: 2px; align-items: center; height: 12px; }
+  .rounds i { flex: 1; height: 10px; border-radius: 5px 2px 2px 5px; background: linear-gradient(90deg,#60a5fa,#1d4ed8); }
+  .rounds i.y { background: linear-gradient(90deg,#fde047,#ca8a04); }
+  .rounds i.spent { background: #0b1220; }
+
   .rail { height: 3px; background: #0a1120; overflow: hidden; border-radius: 1px; }
-  .rail > i { display: block; height: 100%; background: linear-gradient(90deg,#0e7490,#67e8f9); box-shadow: 0 0 6px rgba(103,232,249,.5); transition: width .3s; }
-  .wavenum { font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums; line-height: 1; }
-  .wavelabel { font-size: 7px; letter-spacing: .2em; text-transform: uppercase; color: #94a3b8; }
-  .pct { font-size: 8px; color: #67e8f9; font-variant-numeric: tabular-nums; }
+  .rail > i { display: block; height: 100%; background: linear-gradient(90deg,#0e7490,#67e8f9); box-shadow: 0 0 5px rgba(103,232,249,.5); }
+  .pips { display: flex; gap: 3px; height: 4px; }
+  .pips i { flex: 1; background: #0a1120; }
+  .pips i.on { background: #67e8f9; }
+  .fillbar { height: 4px; background: linear-gradient(90deg, rgba(103,232,249,.5), rgba(103,232,249,.08)); }
 
-  /* A — half, then stack */
-  .layA { position: absolute; inset: 8px 10px; display: flex; gap: 10px; }
-  .layA .h { flex: 1.1; display: flex; align-items: center; }
-  .layA .r { flex: .9; display: flex; flex-direction: column; justify-content: center; gap: 7px; }
-  .layA .r .top { display: flex; align-items: baseline; justify-content: space-between; }
-  .layA .r .top .wavenum { font-size: 20px; }
+  .wplate { display: flex; align-items: baseline; gap: 4px; padding: 2px 6px; border-radius: 4px; background: #0a111d; border: 1px solid rgba(148,163,184,.2); }
+  .wplate b { font-size: 14px; font-weight: 900; color: #e2e8f0; }
+  .wplate span { font-size: 7px; letter-spacing: .18em; color: #94a3b8; text-transform: uppercase; }
+  .wbig { font-size: 26px; font-weight: 900; color: #e2e8f0; line-height: 1; }
+  .wbig i { font-style: normal; font-size: 9px; color: #64748b; }
+  .wstencil { font-size: 8px; letter-spacing: .2em; text-transform: uppercase; color: #94a3b8; text-align: right; }
+  .wstencil b { display: block; font-size: 13px; color: #67e8f9; letter-spacing: .04em; }
+  .wflag { text-align: center; width: 44px; }
+  .wflag b { display: block; background: #0057b7; color: #fff; font-size: 13px; font-weight: 900; padding: 1px 0; }
+  .wflag span { display: block; height: 3px; background: #ffd700; }
 
-  /* B — three long bands */
-  .layB { position: absolute; inset: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; }
-  .layB .row { display: flex; align-items: center; gap: 8px; }
-  .layB .row .grow { flex: 1; }
-  .layB .row .wavenum { font-size: 12px; letter-spacing: .12em; }
-
-  /* C — ends and a rail between */
-  .layC { position: absolute; inset: 8px 10px; display: flex; align-items: center; gap: 10px; }
-  .layC .h { flex: 1 1 auto; min-width: 0; }
-  .layC .mid { flex: 0 0 72px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
-  .layC .mid .wavenum { font-size: 15px; }
-  .layC .mid .rail { width: 100%; }
-  .layC .pctw { flex: 0 0 auto; }
-
-  /* D — progress as a band under everything */
-  .layD { position: absolute; inset: 8px 10px 9px; display: flex; flex-direction: column; justify-content: space-between; }
-  .layD .row { display: flex; align-items: center; gap: 10px; }
-  .layD .row .h { flex: 1; }
-  .layD .row .w { display: flex; align-items: baseline; gap: 4px; }
-  .layD .row .w .wavenum { font-size: 20px; }
-
-  /* E — wave as the centrepiece */
-  .layE { position: absolute; inset: 8px 10px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
-  .layE .h { min-width: 0; }
-  .layE .c { text-align: center; }
-  .layE .c .wavenum { font-size: 26px; }
-  .layE .c .wavelabel { display: block; margin-top: 1px; }
-  .layE .right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-  .layE .right .rail { width: 100%; }
-
-  /* F — health halves, wave over one, progress over the other */
-  .layF { position: absolute; inset: 8px 10px; display: flex; gap: 10px; }
-  .layF .half { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
-  .layF .half .head { display: flex; align-items: baseline; justify-content: space-between; }
-  .layF .half .head .wavenum { font-size: 16px; }
-
-  .chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-  .chips button {
-    font: 700 10px/1 ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase;
-    color: #cbd5e1; background: #0f172a; border: 1px solid rgba(148,163,184,.28);
-    padding: 9px 12px; border-radius: 7px; cursor: pointer;
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: 470px; }
+  .grp { display: flex; align-items: center; gap: 4px; }
+  .grp > em { font-style: normal; font-size: 7px; letter-spacing: .18em; text-transform: uppercase; color: #475569; margin-right: 2px; }
+  .grp button {
+    font: 700 9px/1 ui-monospace, monospace; letter-spacing: .06em; text-transform: uppercase;
+    color: #94a3b8; background: #0b1220; border: 1px solid rgba(148,163,184,.22);
+    padding: 6px 7px; border-radius: 5px; cursor: pointer;
   }
-  .chips button:hover { border-color: #38bdf8; color: #e0f2fe; }
-  .chips button:active { transform: translateY(1px); }
+  .grp button.on { color: #0b1220; background: #67e8f9; border-color: #67e8f9; }
+  .act { font: 700 10px/1 ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase; color: #cbd5e1; background: #0f172a; border: 1px solid rgba(148,163,184,.28); padding: 9px 12px; border-radius: 7px; cursor: pointer; }
+  .act:hover { border-color: #38bdf8; color: #e0f2fe; }
+  .count { font-size: 10px; color: #64748b; }
+  .count b { color: #67e8f9; }
 </style>
 </head>
 <body>
-  <h1>footer layouts</h1>
-  <p class="note">All three coexist. Six arrangements, same language: health is the blue-over-yellow pairs, the wave is the number, the progress is the cyan rail.</p>
+  <h1>hud builder</h1>
+  <p class="note">Six axes, toggle anything. The dock shows how it reads in the footer; the sky shows what happens when a piece lives up there instead. Every combination is valid.</p>
 
-  <div class="chips">
-    <button data-act="hit">hit</button>
-    <button data-act="heal">heal</button>
-    <button data-act="wave">next wave</button>
-    <button data-act="auto">auto</button>
+  <div class="phone">
+    <div class="sky" id="sky"><span class="moon"></span><div class="city"></div></div>
+    <div class="dock" id="dock"></div>
+    <div class="hud" id="hud"></div>
   </div>
 
-  <div class="rig"><p class="label"><span>A — half, then stack</span><span>health left, wave over progress</span></p>
-    <div class="stage" data-lay="A"></div></div>
+  <div class="count" id="count"></div>
 
-  <div class="rig"><p class="label"><span>B — three long bands</span><span>one on top of another</span></p>
-    <div class="stage" data-lay="B"></div></div>
-
-  <div class="rig"><p class="label"><span>C — ends, rail between</span><span>health left, wave right, rail mid</span></p>
-    <div class="stage" data-lay="C"></div></div>
-
-  <div class="rig"><p class="label"><span>D — progress under all</span><span>health + wave in one row</span></p>
-    <div class="stage" data-lay="D"></div></div>
-
-  <div class="rig"><p class="label"><span>E — wave centred</span><span>health each side, progress right</span></p>
-    <div class="stage" data-lay="E"></div></div>
-
-  <div class="rig"><p class="label"><span>F — two halves</span><span>wave over health, progress over health</span></p>
-    <div class="stage" data-lay="F"></div></div>
+  <div class="chips" id="chips"></div>
+  <div class="chips">
+    <button class="act" data-act="hit">hit</button>
+    <button class="act" data-act="heal">heal</button>
+    <button class="act" data-act="wave">next wave</button>
+    <button class="act" data-act="random">random</button>
+  </div>
 
 <script>
   const UNITS = 20;
-  const state = { alive: 18, wave: 12, killed: 4, targets: 10 };
-  let auto = null;
-  const prog = () => Math.min(1, state.killed / state.targets);
+  const state = { alive: 18, wave: 12, killed: 4, targets: 10, score: 1240, ammo: 42 };
+  const prog = () => state.killed / state.targets;
 
-  const pairs = () => `<div class="pairs">${Array.from({ length: UNITS }, (_, i) => {
-    const on = i < state.alive;
-    return `<span class="u${on ? '' : ' dead'}"><i class="b"></i><i class="y"></i></span>`;
-  }).join('')}</div>`;
-
-  const rail = () => `<div class="rail"><i style="width:${prog() * 100}%"></i></div>`;
-  const wave = (size) => `<span class="wavenum" style="font-size:${size}px">${state.wave}</span><span class="wavelabel" style="margin-left:4px">/ 21</span>`;
-  const pct = () => `<span class="pct">${Math.round(prog() * 100)}%</span>`;
-
-  const LAY = {
-    A: () => `<div class="layA">
-      <div class="h">${pairs()}</div>
-      <div class="r">
-        <div class="top">${wave(20)}</div>
-        ${rail()}
-      </div>
-    </div>`,
-    B: () => `<div class="layB">
-      <div class="row"><span>${wave(12)}</span><span class="grow"></span>${pct()}</div>
-      <div class="row"><span class="grow">${pairs()}</span></div>
-      <div class="row"><span class="grow">${rail()}</span></div>
-    </div>`,
-    C: () => `<div class="layC">
-      <div class="h">${pairs()}</div>
-      <div class="mid">${wave(15)}${rail()}</div>
-      <div class="pctw">${pct()}</div>
-    </div>`,
-    D: () => `<div class="layD">
-      <div class="row">
-        <span class="h">${pairs()}</span>
-        <span class="w">${wave(20)}</span>
-      </div>
-      ${rail()}
-    </div>`,
-    E: () => `<div class="layE">
-      <div class="h">${pairs()}</div>
-      <div class="c">${wave(26)}<span class="wavelabel">wave</span></div>
-      <div class="right">${pct()}${rail()}</div>
-    </div>`,
-    F: () => `<div class="layF">
-      <div class="half">
-        <div class="head">${wave(16)}</div>
-        ${pairs()}
-      </div>
-      <div class="half">
-        <div class="head">${pct()}</div>
-        ${rail()}
-      </div>
-    </div>`,
+  const AXES = {
+    layout: ['footer', 'over-sky', 'mixed'],
+    health: ['pairs', 'gauge', 'ticks', 'rounds'],
+    waveStyle: ['plate', 'big', 'stencil', 'flag'],
+    progStyle: ['rail', 'pips', 'fill', 'none'],
+    scorePos: ['top-left', 'dock-left', 'off'],
+    ammoPos: ['top-right', 'dock-right', 'off'],
+    skin: ['asphalt', 'glass', 'plain'],
   };
+  const pick = { layout: 'footer', health: 'pairs', waveStyle: 'plate', progStyle: 'rail', scorePos: 'top-left', ammoPos: 'top-right', skin: 'asphalt' };
+
+  // deterministic variant number: every axis is a digit
+  const variant = () => {
+    const order = ['layout', 'health', 'waveStyle', 'progStyle', 'scorePos', 'ammoPos', 'skin'];
+    let n = 0;
+    for (const k of order) n = n * AXES[k].length + AXES[k].indexOf(pick[k]);
+    return n + 1;
+  };
+  const total = Object.values(AXES).reduce((a, b) => a * b.length, 1);
+
+  // stars
+  const sky = document.getElementById('sky');
+  for (let i = 0; i < 46; i++) {
+    const s = document.createElement('i');
+    s.style.left = Math.random() * 100 + '%';
+    s.style.top = Math.random() * 72 + '%';
+    s.style.animationDelay = (Math.random() * 4) + 's';
+    sky.appendChild(s);
+  }
+
+  const healthHTML = () => {
+    const a = state.alive;
+    switch (pick.health) {
+      case 'gauge':
+        return `<div class="gauge"><span class="b" style="width:${(a / UNITS) * 100}%"></span><span class="y" style="width:${(a / UNITS) * 100}%"></span><span class="seg"></span></div>`;
+      case 'ticks':
+        return `<div class="ticks">${Array.from({ length: UNITS }, (_, i) => `<i class="${i >= a ? 'off' : ''} ${i % 2 ? 'y' : ''}"></i>`).join('')}</div>`;
+      case 'rounds':
+        return `<div class="rounds">${Array.from({ length: UNITS }, (_, i) => `<i class="${i >= a ? 'spent' : ''} ${i % 2 ? 'y' : ''}"></i>`).join('')}</div>`;
+      default:
+        return `<div class="pairs">${Array.from({ length: UNITS }, (_, i) => `<span class="u${i < a ? '' : ' dead'}"><i class="b"></i><i class="y"></i></span>`).join('')}</div>`;
+    }
+  };
+  const waveHTML = () => {
+    switch (pick.waveStyle) {
+      case 'big': return `<div class="wbig">${state.wave}<i> /21</i></div>`;
+      case 'stencil': return `<div class="wstencil">wave<b>${state.wave} / 21</b></div>`;
+      case 'flag': return `<div class="wflag"><b>${state.wave}</b><span></span></div>`;
+      default: return `<div class="wplate"><b>${state.wave}</b><span>wave</span></div>`;
+    }
+  };
+  const progHTML = () => {
+    const p = prog();
+    if (pick.progStyle === 'none') return '';
+    if (pick.progStyle === 'pips') return `<div class="pips">${Array.from({ length: 12 }, (_, i) => `<i class="${i < p * 12 ? 'on' : ''}"></i>`).join('')}</div>`;
+    if (pick.progStyle === 'fill') return `<div class="fillbar" style="width:${p * 100}%"></div>`;
+    return `<div class="rail"><i style="width:${p * 100}%"></i></div>`;
+  };
+  const scoreHTML = () => `<div class="scorerow"><span class="flag"><span class="w"></span><span class="b"></span><span class="r"></span></span><span class="score">${state.score}</span></div>`;
+  const ammoHTML = () => `<div class="ammo"><svg viewBox="0 0 10 22"><rect x="2" y="0" width="6" height="12" rx="3" fill="#cbd5e1"/><rect x="3" y="12" width="4" height="9" fill="#94a3b8"/></svg><b>${state.ammo}</b></div>`;
+
+  const dock = document.getElementById('dock');
+  const hud = document.getElementById('hud');
 
   const render = () => {
-    document.querySelectorAll('.stage').forEach(el => {
-      el.innerHTML = LAY[el.dataset.lay]();
-    });
+    const inDock = pick.layout !== 'over-sky';
+    dock.className = 'dock on ' + pick.skin;
+    hud.innerHTML = '';
+    dock.innerHTML = '';
+
+    const waveInSky = pick.layout === 'over-sky';
+    const scoreInSky = pick.layout === 'over-sky' ? pick.scorePos === 'top-left' : pick.scorePos === 'top-left';
+    const ammoInSky = pick.layout === 'over-sky' ? pick.ammoPos === 'top-right' : pick.ammoPos === 'top-right';
+
+    // sky layer
+    if (scoreInSky && pick.scorePos !== 'off') {
+      hud.insertAdjacentHTML('beforeend', `<div class="el" style="left:12px; top:12px">${scoreHTML()}</div>`);
+    }
+    if (ammoInSky && pick.ammoPos !== 'off') {
+      hud.insertAdjacentHTML('beforeend', `<div class="el" style="right:12px; top:18px">${ammoHTML()}</div>`);
+    }
+    if (waveInSky) {
+      hud.insertAdjacentHTML('beforeend', `<div class="el" style="left:50%; transform:translateX(-50%); top:14px">${waveHTML()}</div>`);
+    }
+    if (pick.layout === 'over-sky') {
+      hud.insertAdjacentHTML('beforeend', `<div class="el" style="left:12px; right:12px; bottom:104px">${healthHTML()}</div>`);
+      if (pick.progStyle !== 'none') {
+        hud.insertAdjacentHTML('beforeend', `<div class="el" style="left:12px; right:12px; bottom:96px">${progHTML()}</div>`);
+      }
+    } else {
+      // footer composition
+      const left = (pick.scorePos === 'dock-left' && pick.scorePos !== 'off') ? scoreHTML() : '';
+      const right = (pick.ammoPos === 'dock-right' && pick.ammoPos !== 'off') ? ammoHTML() : '';
+      dock.innerHTML = `
+        <div class="el" style="left:10px; right:10px; top:10px; display:flex; align-items:center; gap:10px">
+          ${left ? `<span>${left}</span>` : ''}
+          <span style="flex:1">${healthHTML()}</span>
+          <span>${waveHTML()}</span>
+          ${right ? `<span>${right}</span>` : ''}
+        </div>
+        <div class="el" style="left:10px; right:10px; bottom:8px">${progHTML()}</div>`;
+    }
+    document.getElementById('count').innerHTML = `variant <b>${variant()}</b> / ${total} · <span style="color:#475569">${Object.entries(pick).map(([k, v]) => v).join(' · ')}</span>`;
   };
 
-  const sparkAll = () => {
-    document.querySelectorAll('.stage').forEach(stage => {
-      const f = stage.getBoundingClientRect();
-      for (let i = 0; i < 5; i++) {
-        const p = document.createElement('span');
-        p.className = 'spark';
-        p.style.left = (f.width * 0.2 + Math.random() * f.width * 0.5) + 'px';
-        p.style.top = (f.height * 0.6) + 'px';
-        p.style.setProperty('--dx', (Math.random() * 24 - 12) + 'px');
-        p.style.setProperty('--dy', (-Math.random() * 16 - 2) + 'px');
-        stage.appendChild(p);
-        setTimeout(() => p.remove(), 520);
-      }
-      stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
+  const chips = document.getElementById('chips');
+  const LABEL = { layout: 'place', health: 'health', waveStyle: 'wave', progStyle: 'progress', scorePos: 'score', ammoPos: 'ammo', skin: 'skin' };
+  chips.innerHTML = '';
+  for (const [key, list] of Object.entries(AXES)) {
+    const g = document.createElement('div');
+    g.className = 'grp';
+    g.innerHTML = `<em>${LABEL[key]}</em>`;
+    list.forEach(v => {
+      const b = document.createElement('button');
+      b.textContent = v;
+      b.className = pick[key] === v ? 'on' : '';
+      b.onclick = () => {
+        pick[key] = v;
+        [...g.querySelectorAll('button')].forEach(x => x.classList.toggle('on', x.textContent === v));
+        render();
+      };
+      g.appendChild(b);
     });
-  };
+    chips.appendChild(g);
+  }
 
   const hit = () => {
-    if (state.alive <= 0) return;
-    state.alive--;
-    state.killed = Math.min(state.targets, state.killed + 1);
-    sparkAll(); render();
+    if (state.alive > 0) { state.alive--; state.killed = Math.min(state.targets, state.killed + 1); }
+    render();
   };
-  const heal = () => { state.alive = UNITS; render(); };
-
   document.querySelectorAll('button[data-act]').forEach(b => b.addEventListener('click', () => {
     const a = b.dataset.act;
-    if (a === 'hit') { stop(); hit(); }
-    if (a === 'heal') { stop(); heal(); }
-    if (a === 'wave') { stop(); state.wave = state.wave % 21 + 1; state.killed = 0; render(); }
-    if (a === 'auto') auto ? stop() : start();
+    if (a === 'hit') hit();
+    if (a === 'heal') { state.alive = UNITS; render(); }
+    if (a === 'wave') { state.wave = state.wave % 21 + 1; state.killed = 0; render(); }
+    if (a === 'random') {
+      for (const k of Object.keys(AXES)) pick[k] = AXES[k][Math.floor(Math.random() * AXES[k].length)];
+      [...chips.querySelectorAll('.grp')].forEach((g, gi) => {
+        const key = Object.keys(AXES)[gi];
+        [...g.querySelectorAll('button')].forEach(x => x.classList.toggle('on', x.textContent === pick[key]));
+      });
+      render();
+    }
   }));
 
-  const start = () => {
-    if (auto) return;
-    document.querySelector('[data-act="auto"]').textContent = 'stop';
-    auto = setInterval(() => {
-      if (state.alive > 4) hit(); else heal();
-      if (Math.random() > 0.75) { state.wave = state.wave % 21 + 1; state.killed = 0; render(); }
-    }, 950);
-  };
-  const stop = () => {
-    if (!auto) return;
-    clearInterval(auto); auto = null;
-    document.querySelector('[data-act="auto"]').textContent = 'auto';
-  };
-
   render();
-  setTimeout(start, 700);
 </script>
 </body>
 </html>
