@@ -55,6 +55,12 @@ interface Puff {
   stretch: number;
   /** Overrides the smoke and glow hue: the truck burns blue and yellow. */
   tint?: number;
+  /**
+   * How much of the soft haze the puff wears, 0-1. The truck's plume is chunky
+   * pixels on wave 1 and soft diesel haze later in the run, the same ramp the
+   * rest of the art takes: the early levels must not look finished.
+   */
+  haze?: number;
 }
 
 const PUFF_LIMIT = 340;
@@ -906,6 +912,10 @@ export class Engine {
       // Strictly alternating blue and yellow: a random mix clumps into an
       // orange streak.
       this.exhaustFlip = !this.exhaustFlip;
+      // The plume is part of the ramp, not a fixed effect: wave 1 emits chunky
+      // opaque pixels with no halo, and the soft diesel haze fades in over the
+      // next six waves. Same volume of gas either way — the strip still fills.
+      const haze = Math.min(1, Math.max(0, (view.hud.wave - 1) / 6));
       this.pushPuff({
         // Just outside the rear bumper: inside the silhouette the trail fell
         // behind the body and never read as gas leaving the truck.
@@ -928,6 +938,7 @@ export class Engine {
         heat: 0,
         tint: this.exhaustFlip ? 0xfde047 : 0x3b82f6,
         stretch: 1.0 + Math.min(0.25, speed / 900),
+        haze,
       });
     }
   }
@@ -1005,22 +1016,40 @@ export class Engine {
       // is a dark cloud, so tinting it just made a brown smudge, and a square
       // core of white read as a pixel. Two soft glows: a hot core, a haze.
       if (p.tint !== undefined) {
-        this.add.push({
-          tex: this.glow,
-          x: p.x + ox, y: p.y + oy,
-          w: size * 0.8, h: size * 0.8,
-          color: p.tint,
-          alpha: a * 0.9,
-          hdr: hdr ? 1.8 : 1,
-        });
-        this.add.push({
-          tex: this.glow,
-          x: p.x + ox, y: p.y + oy,
-          w: size * 2.1, h: size * 2.1,
-          color: p.tint,
-          alpha: a * 0.36,
-          hdr: hdr ? 1.4 : 1,
-        });
+        const haze = p.haze ?? 1;
+        const hard = 1 - haze;
+        // A soft radial glow at any size is still a soft radial glow. The early
+        // levels get a flat square instead, the same flat pixels as the retro
+        // health bar, and the two cross over as the run goes on.
+        if (hard > 0.02) {
+          const px = size * 0.55 * (1 + 0.4 * hard);
+          this.add.push({
+            tex: this.white,
+            x: p.x + ox, y: p.y + oy,
+            w: px, h: px,
+            color: p.tint,
+            alpha: a * 0.95 * hard,
+            hdr: 1,
+          });
+        }
+        if (haze > 0.02) {
+          this.add.push({
+            tex: this.glow,
+            x: p.x + ox, y: p.y + oy,
+            w: size * 0.8, h: size * 0.8,
+            color: p.tint,
+            alpha: a * 0.9 * haze,
+            hdr: hdr ? 1.8 : 1,
+          });
+          this.add.push({
+            tex: this.glow,
+            x: p.x + ox, y: p.y + oy,
+            w: size * 2.1, h: size * 2.1,
+            color: p.tint,
+            alpha: a * 0.36 * haze,
+            hdr: hdr ? 1.4 : 1,
+          });
+        }
         continue;
       }
       const frame = Math.min(3, Math.floor(age * 4));
