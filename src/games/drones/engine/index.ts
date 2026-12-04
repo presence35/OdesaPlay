@@ -110,6 +110,9 @@ export class Engine {
   private barLand = new Array(40).fill(0);
   /** How much gas each health cell holds, 0-1. The truck's exhaust feeds it. */
   private barFill = new Array(40).fill(0);
+  /** What the cell is drawn at, chasing barFill. A cell that snapped from 0 to
+   *  1 in the frame a puff landed read as a solid block appearing, not gas. */
+  private barShow = new Array(40).fill(0);
   /** Gas velocity per cell, so a landing puff sloshes instead of snapping. */
   private barVel = new Array(40).fill(0);
   private exhaustFlip = false;
@@ -376,6 +379,7 @@ export class Engine {
   resetBar() {
     this.barLand.fill(0);
     this.barFill.fill(0);
+    this.barShow.fill(0);
     this.barVel.fill(0);
   }
 
@@ -531,9 +535,13 @@ export class Engine {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     this.alpha.begin();
     this.drawHud(view, w, h);
-    // No reticle: the finger is the aim, and a crosshair sitting under it just
-    // covered the thing being shot at.
+    // Touch gets no reticle: the finger is the aim, and a crosshair sitting
+    // under it just covered the thing being shot at.
     if (view.helper) this.fx.drawHelper(this.alpha, view.helper.x, view.helper.y, view.now);
+    // A mouse is different: the cursor is hidden over the canvas, so without
+    // this the desktop has no pointer at all. Small and drawn last, on top of
+    // the HUD, so it never loses the thing it is pointing at.
+    if (view.mouse && view.aim) this.fx.drawReticle(this.alpha, view.aim.x, view.aim.y, true);
     this.alpha.flush(this.spriteProg, this.uRes, this.uTex, this.uCam, this.uOrigin, w, h, 1);
   }
 
@@ -617,7 +625,7 @@ export class Engine {
     return { ...best, alt, az };
   }
 
-  private drawPlanets(view: FrameView, w: number, h: number) {
+  private drawPlanets(_view: FrameView, w: number, h: number) {
     const now = new Date();
     const lst = localSidereal(now);
     this.planetPts = [];
@@ -818,11 +826,12 @@ export class Engine {
     if (box.left + box.tw < 10 || box.left > this.w - 10) return;
     const speed = Math.abs(this.truckVx);
     // A wave starts a pour with a hard deadline. The cells decide how much
-    // exhaust it takes; the clock decides when it stops giving. Two and a half
-    // seconds is a visible event, and then the pipe is quiet for the wave.
+    // exhaust it takes; the clock decides when it stops giving. Four seconds
+    // covers the fill plus the fall of the last puff, and then the pipe is
+    // quiet for the wave.
     if (view.hud.wave !== this.pourWave) {
       this.pourWave = view.hud.wave;
-      this.pourUntil = view.now + 3000;
+      this.pourUntil = view.now + 4200;
     }
     if (view.now > this.pourUntil) { this.truckEmitAcc = 0; return; }
     // The exhaust is the health display: the truck pours until every square
@@ -832,16 +841,22 @@ export class Engine {
     for (let i = 0; i < lit; i++) {
       deficit += Math.max(0, 0.97 - this.barFill[i]) + Math.max(0, 0.97 - this.barFill[20 + i]);
     }
-    // Fast: the strip is full within half a second of the wave starting, so
-    // play begins with a full tank and the exhaust is a quick pour, not a
-    // fifteen-second drizzle.
+    // Done means done: the strip is filled by the pipe and then holds, so the
+    // pipe stops the moment the last square health allows has gas.
     if (deficit < 0.6) { this.truckEmitAcc = 0; return; }
-    this.truckEmitAcc += dtSec * Math.min(1.1, 0.5 + deficit * 0.02);
+    // Slow enough that the strip fills over a couple of seconds. The old rate
+    // leaned on most puffs dying in the air: only one in seven reached the bar,
+    // so pouring had to be violent to fill anything. Now almost every puff
+    // lands, and this is the whole event — a steady feed, not a burst.
+    this.truckEmitAcc += dtSec * (0.18 + Math.min(0.12, deficit * 0.006));
     const facing = this.truckFacing;
     while (this.truckEmitAcc > 0.016) {
       this.truckEmitAcc -= 0.016;
       const r = Math.random();
-      const life = 0.55 + r * 0.35;
+      // Long enough to cross the 33 px between the pipe and the strip. At 0.55
+      // to 0.9 s most puffs expired a few pixels short and the square never
+      // filled, which is why the bar sometimes stayed empty.
+      const life = 1.25 + r * 0.45;
       // Strictly alternating blue and yellow: a random mix clumps into an
       // orange streak.
       this.exhaustFlip = !this.exhaustFlip;
@@ -1290,6 +1305,12 @@ export class Engine {
         // The fill is gas that arrived, not a target being approached: only the
         // pipe puts anything in these boxes. barVel just wobbles the surface.
         const gas = Math.min(1, this.barFill[idx]);
+        // The drawn level chases the real one. A landed puff used to set the
+        // square from empty to full in a single frame, so the strip read as
+        // solid blocks switching on rather than smoke settling. ~0.3 s to rise
+        // is slow enough to watch and still finishes before the next landing.
+        this.barShow[idx] += (gas - this.barShow[idx]) * Math.min(1, dtSec * 7);
+        const show = this.barShow[idx];
         this.barVel[idx] *= Math.pow(0.03, dtSec);
         const pulse = Math.max(0, 1 - (view.now - this.barLand[idx]) / 420);
         const breathe = 0.5 + 0.5 * Math.sin(view.now * 0.0023 + i * 0.7 + row * 1.9);
@@ -1311,30 +1332,55 @@ export class Engine {
         this.alpha.push({ tex: this.white, x, y: y + 12.4, w: bw, h: b, color: frame, alpha: edge });
         this.alpha.push({ tex: this.white, x: x - bw / 2 + b / 2, y, w: b, h: 26, color: frame, alpha: edge });
         this.alpha.push({ tex: this.white, x: x + bw / 2 - b / 2, y, w: b, h: 26, color: frame, alpha: edge });
-        // The gas itself: a level rising from the floor of the square, with a
-        // bright surface that wobbles where a puff just landed.
-        if (gas > 0.01) {
+        // The gas itself: a shallow body, two wisps climbing through it, and a
+        // soft surface instead of a hard cut. At 24 px a flat rect with a bright
+        // line on top is a filled gauge; the wisps and the soft edge are what
+        // make the same shape read as smoke.
+        if (show > 0.01) {
           const wob = this.barVel[idx] * 0.6 + breathe * 0.3;
-          const hgt = 23.2 * gas;
+          const hgt = 23.2 * show;
           const cy = y + 12.4 - hgt / 2 - wob * 0.3;
+          const surf = y + 12.4 - hgt - wob * 0.5;
+          const a0 = Math.min(1, show * 2.2);
           this.alpha.push({
             tex: this.white, x, y: cy,
             w: bw - 2.4, h: hgt,
             color: gasCol,
-            alpha: (0.34 + 0.2 * gas + 0.18 * pulse) * Math.min(1, gas * 2.2),
+            alpha: (0.2 + 0.16 * show + 0.14 * pulse) * a0,
+          });
+          if (hgt > 7) {
+            // Two billows per cell, rising and fading as they reach the
+            // surface, on a phase that differs per cell so the row never
+            // pulses in unison.
+            const t = view.now * 0.0009 + i * 0.61 + row * 1.7;
+            for (let k = 0; k < 2; k++) {
+              const ph = t + k * 5.1;
+              const rise = ph - Math.floor(ph);
+              this.alpha.push({
+                tex: this.glow,
+                x: x + Math.sin(ph * 2.3) * bw * 0.2,
+                y: y + 12.4 - hgt * (0.18 + rise * 0.82),
+                w: bw * 0.85, h: Math.max(6, hgt * 0.55),
+                color: gasCol,
+                alpha: (0.17 - 0.09 * rise) * a0,
+              });
+            }
+          }
+          // The surface: a soft band that lifts and thickens with the level,
+          // with a faint hairline for the eye to read the height by.
+          this.alpha.push({
+            tex: this.glow, x, y: surf + 1,
+            w: (bw - 1.2) * (0.99 + 0.02 * breathe), h: 7,
+            color: row === 0 ? 0xbcd8ff : 0xfff0a8,
+            alpha: (0.2 + 0.22 * show + 0.18 * pulse) * a0,
           });
           this.alpha.push({
-            tex: this.glow, x, y: cy,
-            w: (bw - 1.5) * (0.99 + 0.02 * breathe), h: hgt + 3,
-            color: gasCol,
-            alpha: (0.16 + 0.16 * gas + 0.16 * pulse) * Math.min(1, gas * 2.2),
-            hdr: this.post.isHdr ? 1.15 : 1,
-          });
-          this.alpha.push({
-            tex: this.white, x, y: y + 12.4 - hgt - wob * 0.5,
-            w: bw - 2.4, h: 1.3,
+            tex: this.white, x, y: surf,
+            w: bw - 2.4, h: 1.2,
             color: row === 0 ? 0xcfe4ff : 0xfff3b8,
-            alpha: (0.35 + 0.35 * gas) * Math.min(1, gas * 2),
+            // Fades as the square fills: a full cell is gas to the lid, not a
+            // gauge with a line drawn across it.
+            alpha: (0.28 + 0.12 * show) * (1 - 0.55 * show) * a0,
           });
         }
       }

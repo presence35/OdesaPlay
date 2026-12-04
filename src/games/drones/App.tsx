@@ -132,6 +132,12 @@ type SkyCard = { x: number; y: number; r: number } & (
   | { kind: 'const'; names: { en: string; uk: string } }
 );
 
+/** The pause card's spotlight: the sky goes almost black, with a hole and a
+ *  thin ring around the one thing being looked at. Shared with the render loop,
+ *  which re-aims it at a satellite while the card is open. */
+const skySpot = (x: number, y: number, r: number) =>
+  `radial-gradient(circle at ${x}px ${y}px, rgba(2,6,23,0.06) 0px, rgba(2,6,23,0.06) ${r + 10}px, rgba(2,6,23,0.93) ${r + 58}px)`;
+
 // Four planets, the ones a person can actually find from a city.
 const PLANET_NAMES: Record<string, { en: string; uk: string }> = {
   venus: { en: 'Venus', uk: 'Венера' },
@@ -991,6 +997,14 @@ export default function App() {
   // A long press on the moon or a satellite pauses into its details instead of
   // the ceasefire card.
   const [skyCard, setSkyCard] = useState<SkyCard | null>(null);
+  // The loop needs the open card without re-subscribing to state.
+  const skyCardRef = useRef<SkyCard | null>(null);
+  useEffect(() => { skyCardRef.current = skyCard; }, [skyCard]);
+  // The spotlight and its ring are DOM, not React: a satellite is a CSS
+  // animation and keeps crossing the sky while the game is paused, so the loop
+  // re-aims these at the live element every frame.
+  const skySpotRef = useRef<HTMLDivElement | null>(null);
+  const skyRingRef = useRef<HTMLDivElement | null>(null);
   // Hold the pause card and it steps aside: some people pause precisely to
   // look at the sky. Let go and it is a pause screen again, not a resume.
   const [peeking, setPeeking] = useState(false);
@@ -1105,6 +1119,32 @@ export default function App() {
   const pauseGuardRef = useRef(0);
   const resumeAtRef = useRef(0);
   const resumeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Resume is a ramp, not a delay: the clock starts near zero and eases up to
+  // full speed. Both knobs are adjustable from the admin panel so the feel can
+  // be tried rather than argued about.
+  const resumeRampAtRef = useRef(0);
+  const resumeRampRef = useRef(690);
+  const resumeTapRef = useRef<'count' | 'ignore'>('count');
+  const [resumeRamp, setResumeRamp] = useState(690);
+  const [resumeTap, setResumeTap] = useState<'count' | 'ignore'>('count');
+  useEffect(() => {
+    try {
+      const ms = Number(localStorage.getItem('drones_resume_ramp'));
+      if (Number.isFinite(ms) && ms >= 0) { resumeRampRef.current = ms; setResumeRamp(ms); }
+      const tap = localStorage.getItem('drones_resume_tap');
+      if (tap === 'ignore' || tap === 'count') { resumeTapRef.current = tap; setResumeTap(tap); }
+    } catch {}
+  }, []);
+  const pickRamp = (ms: number) => {
+    resumeRampRef.current = ms;
+    setResumeRamp(ms);
+    try { localStorage.setItem('drones_resume_ramp', String(ms)); } catch {}
+  };
+  const pickTap = (v: 'count' | 'ignore') => {
+    resumeTapRef.current = v;
+    setResumeTap(v);
+    try { localStorage.setItem('drones_resume_tap', v); } catch {}
+  };
   // The truck reuses the shooter's car engine sample when it drives in.
   const truckEngineRef = useRef<HTMLAudioElement | null>(null);
   // The MiG's engine loops while a jet is on screen; the volume is ramped every
@@ -1144,6 +1184,7 @@ export default function App() {
     if (resumeFallbackRef.current) clearTimeout(resumeFallbackRef.current);
     resumeFallbackRef.current = null;
     resumeAtRef.current = 0;
+    resumeRampAtRef.current = 0;
     // The gesture that paused is still landing. Without this the release of
     // that same tap arrives on the fresh pause card and resumes instantly.
     pauseGuardRef.current = performance.now() + 550;
@@ -1157,19 +1198,15 @@ export default function App() {
   // Resuming always takes a deliberate tap, space press or host resume call.
   const beginResume = () => {
     holdPausedIdRef.current = null;
-    resumeAtRef.current = performance.now() + 420;
-    // The ticker normally clears this, but a frozen GPU loop must not trap the
-    // player in a paused state where the pause button never comes back.
+    // No dead beat: the run is live again on the next frame, but the clock
+    // starts at a crawl and eases up to full speed over the chosen window.
+    pausedRef.current = false;
+    resumeAtRef.current = 0;
+    setPaused(false);
+    setPauseFading(false);
+    resumeRampAtRef.current = performance.now();
     if (resumeFallbackRef.current) clearTimeout(resumeFallbackRef.current);
-    resumeFallbackRef.current = setTimeout(() => {
-      if (!pausedRef.current) return;
-      pausedRef.current = false;
-      resumeAtRef.current = 0;
-      setPaused(false);
-      setPauseFading(false);
-      logHost('resume fallback: ticker did not clear pause');
-    }, 650);
-    setPauseFading(true);
+    resumeFallbackRef.current = null;
     notifyMusicPaused(false);
     // Resuming can happen after the browser dropped fullscreen (tab switch,
     // address bar, orientation change). Recheck now instead of trusting the
@@ -2165,6 +2202,9 @@ export default function App() {
         // counter for a minute, which read as a broken counter — and the
         // counter is the feedback that a shot happened.
         const shotAt = gameNow();
+        // The "ignore" scenario: taps during the resume ramp are refused, so the
+        // first press after a pause is never a shot. Testable, not assumed.
+        if (resumeTapRef.current === 'ignore' && resumeRampAtRef.current > 0) return;
         const relief = g.relief > 0.02;
         // Refill, then spend: the reserve allows a volley, the rate decides how
         // long a hand can keep one going.
@@ -3455,6 +3495,7 @@ export default function App() {
                 y: clamp(pointerRef.current.y + aimOffsetRef.current.y, 0, h),
                 active: true }
             : null,
+          mouse: mouseModeRef.current,
           helper: g.helperCircle ? { x: g.helperCircle.x, y: g.helperCircle.y } : null,
           screenShake: isPaused ? 0 : g.screenShake,
           flashRed: g.flashRed,
@@ -3490,7 +3531,16 @@ export default function App() {
           engineH = Math.max(1, parent.clientHeight);
           if (!pausedRef.current && !airPausedRef.current && !alertCardRef.current) {
             const g = game.current;
-            const scale = g.slowMoRemaining > 0 ? 0.25 : 1;
+            // The ramp: smoothstep from 0 to 1 over the chosen window, so the
+            // whole world — enemies, puffs, timers — eases in together.
+            let ramp = 1;
+            if (resumeRampAtRef.current > 0) {
+              const ms = resumeRampRef.current;
+              const t = ms <= 0 ? 1 : (now - resumeRampAtRef.current) / ms;
+              if (t >= 1) resumeRampAtRef.current = 0;
+              else ramp = t * t * (3 - 2 * t);
+            }
+            const scale = (g.slowMoRemaining > 0 ? 0.25 : 1) * ramp;
             g.slowMoRemaining = Math.max(0, g.slowMoRemaining - realDt);
             gameClockRef.current += realDt * scale;
             updatePhysics(gameNow());
@@ -3514,6 +3564,35 @@ export default function App() {
               frozenRendered = pausedNow && !watching;
               frozenW = engineW;
               frozenH = engineH;
+            }
+          }
+
+          // A satellite is the one thing up there that is not the engine's: it
+          // is a CSS animation, so it goes on crossing the sky while the pause
+          // card is open. The spotlight was pinned where the press landed and
+          // the craft slid out of its ring; re-aim it at the live glyph.
+          const card = skyCardRef.current;
+          if (card && card.kind === 'sat' && skySpotRef.current && skyRingRef.current) {
+            const host = containerRef.current;
+            let glyph: Element | null = null;
+            for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-sat]'))) {
+              if (el.dataset.sat === card.name) {
+                glyph = el.querySelector('svg') ?? el;
+                break;
+              }
+            }
+            if (host && glyph) {
+              const b = glyph.getBoundingClientRect();
+              const hb = host.getBoundingClientRect();
+              const x = b.left + b.width / 2 - hb.left;
+              const y = b.top + b.height / 2 - hb.top;
+              const r = Math.max(b.width, b.height) / 2;
+              skySpotRef.current.style.background = skySpot(x, y, r);
+              const ring = skyRingRef.current.style;
+              ring.left = `${x - r - 12}px`;
+              ring.top = `${y - r - 12}px`;
+              ring.width = `${(r + 12) * 2}px`;
+              ring.height = `${(r + 12) * 2}px`;
             }
           }
 
@@ -3825,6 +3904,31 @@ export default function App() {
                         </button>
                       ))}
                     </div>
+                    {/* Resume feel: try the ramp lengths and both tap policies
+                        instead of picking one in the abstract. */}
+                    <div className="mt-2 border-t border-slate-700/70 pt-2">
+                      <div className="mb-1 font-mono text-[8px] uppercase tracking-widest text-slate-500">resume ramp</div>
+                      <div className="flex gap-1">
+                        {[0, 420, 690, 900, 1200].map(ms => (
+                          <button key={ms} onClick={() => pickRamp(ms)}
+                            className={`flex-1 rounded border py-1 font-mono text-[9px] font-black ${resumeRamp === ms
+                              ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                              : 'border-slate-600 bg-slate-800/70 text-slate-300'}`}>
+                            {ms === 0 ? 'off' : ms}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="mt-1 flex gap-1">
+                        {([['count', 'tap counts'], ['ignore', 'tap ignored']] as const).map(([v, label]) => (
+                          <button key={v} onClick={() => pickTap(v)}
+                            className={`flex-1 rounded border py-1 font-mono text-[9px] font-black ${resumeTap === v
+                              ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                              : 'border-slate-600 bg-slate-800/70 text-slate-300'}`}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 )}
                 {setupOpen && (
@@ -4009,13 +4113,15 @@ export default function App() {
               }}
               onPointerCancel={() => { holdPausedIdRef.current = null; }}
               className="absolute inset-0 z-[80]"
+              ref={skySpotRef}
               style={{
                 // The rest of the sky goes almost black so the figure is the
                 // only thing lit; a thin ring marks the edge of the spot.
-                background: `radial-gradient(circle at ${skyCard.x}px ${skyCard.y}px, rgba(2,6,23,0.06) 0px, rgba(2,6,23,0.06) ${skyCard.r + 10}px, rgba(2,6,23,0.93) ${skyCard.r + 58}px)`,
+                background: skySpot(skyCard.x, skyCard.y, skyCard.r),
               }}>
               <div
                 aria-hidden
+                ref={skyRingRef}
                 className="absolute rounded-full border border-cyan-300/25"
                 style={{
                   left: skyCard.x - skyCard.r - 12,

@@ -97,6 +97,9 @@ export interface FrameView {
   blasts: BlastView[];
   texts: TextView[];
   aim: { x: number; y: number; active: boolean } | null;
+  /** Desktop pointer: the native cursor is hidden over the canvas, so the
+   *  engine draws the reticle. Touch never needs one — the finger is there. */
+  mouse?: boolean;
   helper: { x: number; y: number } | null;
   screenShake: number;
   flashRed: number;
