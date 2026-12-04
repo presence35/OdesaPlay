@@ -1720,6 +1720,7 @@ export default function App() {
       threatArt: THREAT_ART as Record<string, string>,
       lowAmmoLabel: TRANSLATIONS[lang].lowAmmo,
       outOfAmmoLabel: TRANSLATIONS[lang].outOfAmmo,
+      waveLabel: TRANSLATIONS[lang].wave,
     };
 
     (async () => {
@@ -3973,27 +3974,46 @@ export default function App() {
           )}
           {feedWarn && gameState === 'playing' && !paused && !disruption && (
             <motion.div
-              initial={{ opacity: 0, y: -10 }}
+              initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, ease: 'easeOut' }}
-              className="pointer-events-none absolute left-1/2 top-[22%] z-[66] w-[84%] -translate-x-1/2 rounded-xl border-2 border-amber-400/80 bg-slate-950/95 px-4 py-2 text-center shadow-[0_0_28px_rgba(251,191,36,0.35)]">
-              <div className="font-mono text-xs font-black uppercase tracking-[0.16em] text-amber-300">
-                {t.starlinkWarning.split('\n')[0]}
-              </div>
-              <div className="mt-0.5 text-[11px] leading-snug text-slate-200">
-                {t.starlinkWarning.split('\n')[1]}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="pointer-events-none absolute left-1/2 top-[20%] z-[66] -translate-x-1/2">
+              <div className="flex flex-col items-center rounded-lg border border-amber-400/40 bg-slate-950/90 px-2.5 pb-1 pt-1.5">
+                <div className="relative h-8 w-14">
+                  <StarlinkMark className="h-8 w-full object-contain opacity-85" />
+                  <motion.svg viewBox="0 0 64 36" className="absolute inset-0 h-full w-full"
+                    animate={{ opacity: [0.2, 1, 0.2] }}
+                    transition={{ duration: 0.7, repeat: Infinity, ease: 'easeInOut' }}>
+                    <path d="M13 5 L51 31 M51 5 L13 31" stroke="#ef4444" strokeWidth="5" strokeLinecap="round" />
+                  </motion.svg>
+                </div>
+                <div className="mt-0.5 font-mono text-[8px] font-black uppercase tracking-[0.32em] text-slate-200">
+                  STARLINK
+                </div>
               </div>
             </motion.div>
           )}
           {strikeOver && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-              className="pointer-events-none absolute left-1/2 top-[34%] z-[65] w-auto max-w-[84%] -translate-x-1/2 whitespace-pre-line rounded-lg border border-emerald-400/50 bg-slate-950/92 px-3 py-1.5 text-center font-mono text-[11px] font-black uppercase tracking-widest text-emerald-200 shadow-lg">
-              {strikeOver === 'blackout' ? t.lightsBack.replace('{city}', city) : t.strikeOverPark}
+              className="pointer-events-none absolute left-1/2 top-[25%] z-[65] -translate-x-1/2">
+              {strikeOver === 'starlink' ? (
+                <div className="flex flex-col items-center rounded-lg border border-emerald-400/40 bg-slate-950/90 px-2.5 pb-1 pt-1.5">
+                  <StarlinkMark className="h-8 w-14 object-contain" />
+                  <div className="mt-0.5 font-mono text-[8px] font-black uppercase tracking-[0.32em] text-slate-200">
+                    STARLINK
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-slate-950/90 px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-widest text-emerald-200">
+                  <BoltLine className="h-3 w-7 shrink-0" />
+                  {t.lightsBack.replace('{city}', city)}
+                </div>
+              )}
             </motion.div>
           )}
           {fakeOut && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-              className="pointer-events-none absolute left-1/2 top-[34%] z-[65] -translate-x-1/2 whitespace-nowrap rounded-xl border-2 border-red-400/70 bg-slate-950/92 px-4 py-2 font-mono text-sm font-black uppercase tracking-[0.25em] text-red-300 shadow-xl">
+              className="pointer-events-none absolute left-1/2 top-[34%] z-[65] -translate-x-1/2 whitespace-nowrap rounded-lg border border-red-400/50 bg-slate-950/92 px-3 py-1 font-mono text-sm font-black uppercase tracking-[0.25em] text-red-300 shadow-lg">
               {t.orNot}
             </motion.div>
           )}

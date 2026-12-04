@@ -121,4 +121,5 @@ export interface EngineConfig {
   threatArt: Record<string, string>;
   lowAmmoLabel: string;
   outOfAmmoLabel: string;
+  waveLabel: string;
 }

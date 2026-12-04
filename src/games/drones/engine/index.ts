@@ -660,7 +660,7 @@ export class Engine {
             // A landed puff fills its square outright. Partial heights made the
             // strip look half-broken while it was working; a cell that is lit is
             // a cell the pipe has reached.
-            this.barFill[slot] = Math.min(1, this.barFill[slot] + 0.55);
+            this.barFill[slot] = 1;
             this.barVel[slot] += 2.4;
           }
           this.puffs.splice(i, 1);
@@ -720,10 +720,11 @@ export class Engine {
     for (let i = 0; i < lit; i++) {
       deficit += Math.max(0, 0.97 - this.barFill[i]) + Math.max(0, 0.97 - this.barFill[20 + i]);
     }
-    // The pipe pours until the strip is full, then stops: a fill, not a
-    // fountain. About twelve puffs a second, so the squares light one by one.
+    // Fast: the strip is full within half a second of the wave starting, so
+    // play begins with a full tank and the exhaust is a quick pour, not a
+    // fifteen-second drizzle.
     if (deficit < 0.04) { this.truckEmitAcc = 0; return; }
-    this.truckEmitAcc += dtSec * Math.min(0.28, 0.12 + deficit * 0.008);
+    this.truckEmitAcc += dtSec * Math.min(1.1, 0.5 + deficit * 0.02);
     const facing = this.truckFacing;
     while (this.truckEmitAcc > 0.016) {
       this.truckEmitAcc -= 0.016;
@@ -1105,12 +1106,26 @@ export class Engine {
     // the old y it hung six pixels above the flag and made the score look low.
     this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 18, color: 0x334155, alpha: 0.15 });
     this.label(String(hud.score), 50, 28, 24, 0xffffff, 1, 'left');
+    // Wave and ammo are back: the header was so bare that only the flag and the
+    // score read as "the HUD is missing".
+    this.label(`${this.config.waveLabel} ${hud.wave}`, 16, 52, 10, 0x94a3b8, 0.95, 'left');
 
-    // The wave number, the wave rail and the ammo count are gone: nobody reads
-    // that strip, and the wave announces itself on a card anyway. Only the two
-    // labels that matter - low ammo, out of ammo - still appear.
-    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, w - 16, 28, 14, 0xef4444, 1, 'right');
-    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, w - 16, 28, 11, 0xfca5a5, 1, 'right');
+    const ammo = Math.floor(hud.ammo);
+    const ammoColor = ammo <= 5 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffdd00;
+    this.label(String(ammo), w - 16, 28, 22, ammoColor, 1, 'right');
+    const bullet = this.tex('bullet');
+    if (bullet) {
+      const s = 26 / bullet.h;
+      this.alpha.push({
+        tex: bullet.tex,
+        x: w - 16 - (String(ammo).length * 13) - 15,
+        y: 28,
+        w: bullet.w * s,
+        h: bullet.h * s,
+      });
+    }
+    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, w - 16, 50, 12, 0xef4444, 1, 'right');
+    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, w - 16, 50, 10, 0xfca5a5, 1, 'right');
 
     this.drawWaveCard(view, w, h);
     if (hud.hint) {
