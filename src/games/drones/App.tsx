@@ -162,7 +162,7 @@ const threatArtUrl = (kind: string, pack: string) =>
 // slows to a stop, holds while the player reads three short lines, then blinks
 // in and out like a dropped connection and fades where it hangs. It never
 // leaves the sky: losing the feed is the point, not losing the satellite.
-const SatFall = ({ title, lines }: { title: string; lines: string[] }) => (
+const SatFall = ({ lines }: { lines: string[] }) => (
   <motion.div
     className="pointer-events-none absolute top-[22%] z-[18] flex flex-col items-center will-change-[left]"
     initial={{ left: '-22%' }}
@@ -178,18 +178,14 @@ const SatFall = ({ title, lines }: { title: string; lines: string[] }) => (
       >
         <SatGlyph width={44} tint="#fca5a5" />
       </motion.div>
-      {/* A short red pulse instead of smoke: the link dropping, not the craft. */}
-      <motion.span
-        className="absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border border-red-400/50"
-        animate={{ scale: [0.5, 1.6], opacity: [0.55, 0] }}
-        transition={{ duration: 1.6, times: [0.5, 0.72], repeat: Infinity, ease: 'easeOut' }}
-      />
+      {/* No pulse ring: after the craft fades it left a red circle hanging in
+          an empty sky. The logo is the only mark this needs. */}
       <motion.div
-        className="mt-2 flex w-[168px] flex-col items-stretch rounded-md border border-red-400/40 bg-slate-950/92 px-2.5 py-1.5"
+        className="mt-2 flex w-[168px] flex-col items-stretch gap-1 rounded-md border border-red-400/40 bg-slate-950/92 px-2.5 py-1.5"
         animate={{ opacity: [1, 1, 0.35, 1, 0.2, 0] }}
         transition={{ duration: 6.4, times: [0, 0.82, 0.87, 0.91, 0.96, 1], ease: 'linear' }}
       >
-        <span className="font-mono text-[10px] font-black uppercase leading-tight tracking-[0.22em] text-red-200">{title}</span>
+        <StarlinkMark className="h-4 w-auto opacity-90" />
         {lines.map(line => (
           <span key={line} className="font-mono text-[9px] uppercase leading-tight tracking-widest text-slate-300">{line}</span>
         ))}
@@ -4163,7 +4159,7 @@ export default function App() {
             </>
           )}
           {satFall > 0 && gameState === 'playing' && !paused && (
-            <SatFall key={satFall} title={t.satFallTitle} lines={t.satFallLines} />
+            <SatFall key={satFall} lines={t.satFallLines} />
           )}
           {strikeOver && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}

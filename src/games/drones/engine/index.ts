@@ -623,21 +623,31 @@ export class Engine {
     const y = bottom - lift * (bottom - top);
     const x = w * Math.min(0.93, Math.max(0.07, (this.moonAz - 45) / 270));
     const d = tier === 0 ? 40 : tier === 1 ? 50 : 60;
-    const a = 1 - 0.72 * view.blackout;
-    const halo = (0.05 + 0.10 * this.moonIllum) * a;
+    // The city losing power is the moon's best night: nothing else is lit, so
+    // the lit limb carries the sky. The disc never dims, and the haze around it
+    // grows as the blackout deepens.
+    const night = view.blackout;
+    const a = 1;
+    const halo = (0.05 + 0.10 * this.moonIllum) * (1 + 1.8 * night);
     const hdr = this.post.isHdr;
     // The band opens a dark lane where the moon sits: a soft patch of shadow, so
     // the galaxy never runs a bright stripe through the disc.
     this.alpha.push({
       tex: this.glow, x, y,
       w: d * 5.4, h: d * 5.4,
-      color: 0x02040a, alpha: 0.3 * a,
+      color: 0x02040a, alpha: 0.3 * (1 - 0.4 * night),
     });
     // What the galaxy puts on the Moon: a cool haze around it, tinted like the
     // band, then the warm haze every moon has.
     this.alpha.push({ tex: this.glow, x, y, w: d * 3.6, h: d * 3.6, color: 0x9db2ff, alpha: halo * 0.45, hdr: hdr ? 1.3 : 1 });
     this.alpha.push({ tex: this.glow, x, y, w: d * 3.2, h: d * 3.2, color: 0xfff1cf, alpha: halo, hdr: hdr ? 1.5 : 1 });
     this.alpha.push({ tex: this.glow, x, y, w: d * 1.5, h: d * 1.5, color: 0xfff8e6, alpha: halo * 0.55, hdr: hdr ? 1.9 : 1 });
+    // With the street dark the moon is the only lamp: a tight core glow over the
+    // disc and a wide cool one around it, both only in the blackout.
+    if (night > 0.01) {
+      this.alpha.push({ tex: this.glow, x, y, w: d * 2.1, h: d * 2.1, color: 0xfffdf2, alpha: 0.42 * night });
+      this.alpha.push({ tex: this.glow, x, y, w: d * 6.5, h: d * 6.5, color: 0xcfdcff, alpha: 0.13 * night });
+    }
     this.alpha.push({ tex: tex.tex, x, y, w: d, h: d, alpha: a });
   }
 

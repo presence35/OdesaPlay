@@ -154,13 +154,16 @@ void main() {
     vec3 cCool = mix(vec3(58.0, 86.0, 196.0), vec3(118.0, 152.0, 236.0), hue) / 255.0;
     vec3 cWarm = vec3(255.0, 206.0, 158.0) / 255.0;
     vec3 tint = mix(cCool, cWarm, warm);
-    float light = (lum * (0.36 + wisps * 0.56) + bulge * 0.82) * ext;
+    // The band is still there with the lights out, but it is night, not a
+    // searchlight: the scale keeps the whole sky under a fifth of white so the
+    // moon is the only thing the eye lands on.
+    float light = (lum * (0.36 + wisps * 0.56) + bulge * 0.82) * ext * 0.18;
     col = mix(vec3(2.0, 4.0, 11.0), vec3(5.0, 9.0, 20.0), uv.y) / 255.0 + tint * light;
 
-    // Colourful stars sit where the dust is brightest — the one place they read
-    // against a nearly white band.
+    // Colourful stars sit where the dust is brightest — the few pixels that
+    // still carry colour against a dark band.
     vec4 gems = bandGems(g, uSeed + 23.0);
-    col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.2, 0.9, band));
+    col = mix(col, clamp(gems.rgb, 0.0, 1.0) * 0.7, gems.a * smoothstep(0.2, 0.9, band));
   }
 
   // 8-bit dither. The dust band is a very dark, very smooth gradient, and once
