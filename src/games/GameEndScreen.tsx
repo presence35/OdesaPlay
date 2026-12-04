@@ -217,13 +217,15 @@ export default function GameEndScreen({ score, won, imageSrc, title, subtitle, o
       <div className="relative z-10 flex min-h-0 w-full flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-2 pt-6 landscape:px-3 landscape:pt-3">
         {(isWin ? title.win : title.lose) && (
-          <h2 className={`text-4xl sm:text-6xl font-black mb-2 landscape:text-3xl landscape:mb-1 ${
+          // Mono, black, spaced: the same voice as the HUD. The old rounded sans
+          // next to the flag's yellow blocks read as two different posters.
+          <h2 className={`mb-2 font-mono text-3xl font-black uppercase tracking-[0.16em] sm:text-5xl landscape:mb-1 landscape:text-2xl ${
             isWin ? 'text-[var(--text-primary)] drop-shadow-[0_6px_6px_rgba(0,0,0,0.4)]' : 'text-[var(--text-error)] drop-shadow-lg'
           }`}>
             {isWin ? title.win : title.lose}
           </h2>
         )}
-        {subtitle && <p className="mb-4 landscape:mb-2 mx-auto opacity-80 max-w-sm text-base landscape:text-sm text-[var(--text-muted)]">{subtitle}</p>}
+        {subtitle && <p className="mb-4 landscape:mb-2 mx-auto max-w-sm font-mono text-[11px] uppercase tracking-[0.12em] opacity-80 text-[var(--text-muted)]">{subtitle}</p>}
         <div className="flex gap-6 sm:gap-10 mb-4 landscape:mb-3 bg-[var(--bg-overlay)] px-6 py-4 landscape:px-5 landscape:py-2 rounded-2xl backdrop-blur-md border border-[var(--border-default)] items-center justify-center shadow-2xl">
           <div className="flex flex-col items-center">
             {imageSrc && (
