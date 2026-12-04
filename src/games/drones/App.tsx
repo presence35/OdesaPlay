@@ -63,7 +63,7 @@ const FINE_POINTER = typeof window !== 'undefined'
 import LoadingTrident from '../../components/LoadingTrident';
 import { paletteFor, styleForKind, blastMs, type Blast } from './blastStyle';
 import { Engine } from './engine';
-import { ensureSatellites, ensureStarlink, satelliteOverUkraine, starlinkCountTonight } from './satellites';
+import { ensureSatellites, ensureStarlink, satelliteOverUkraine, starlinkCountOverUkraine } from './satellites';
 
 // The Starlink mark is the supplied logo's X, cropped by the art pass; drawing
 // a satellite instead was inventing a brand.
@@ -126,9 +126,18 @@ type GameState = 'menu' | 'playing' | 'gameover' | 'win';
 interface ArcadeScore { i: string; s: number; w?: number }
 type SkyCard = { x: number; y: number; r: number } & (
   | { kind: 'moon'; illum: number; alt: number; az: number; waxing: boolean }
-  | { kind: 'sat'; name: string }
+  | { kind: 'sat'; name: string; altKm: number; periodMin: number; incDeg: number }
+  | { kind: 'planet'; key: string; alt: number; az: number; dist: number }
   | { kind: 'const'; names: { en: string; uk: string } }
 );
+
+// Four planets, the ones a person can actually find from a city.
+const PLANET_NAMES: Record<string, { en: string; uk: string }> = {
+  venus: { en: 'Venus', uk: 'Венера' },
+  mars: { en: 'Mars', uk: 'Марс' },
+  jupiter: { en: 'Jupiter', uk: 'Юпітер' },
+  saturn: { en: 'Saturn', uk: 'Сатурн' },
+};
 
 type KindStat = { shots: number; hits: number; kills: number; seen: number };
 const emptyKindStats = (): Record<DroneKind, KindStat> => {
@@ -692,6 +701,7 @@ export default function App() {
   // real TLEs and lets one cross the sky when it genuinely is. If the fetch
   // fails, nothing pretends to be a pass.
   const [satPass, setSatPass] = useState<string | null>(null);
+  const lastPassRef = useRef<{ altKm: number; periodMin: number; incDeg: number } | null>(null);
   const satShownRef = useRef<string | null>(null);
   // The Starlink shell: a train of dots, real sub-points, same rule as the ISS.
   const [starTrain, setStarTrain] = useState(0);
@@ -706,6 +716,7 @@ export default function App() {
       if (!over) { satShownRef.current = null; return; }
       if (satShownRef.current === over.name) return;
       satShownRef.current = over.name;
+      lastPassRef.current = { altKm: over.altKm, periodMin: over.periodMin, incDeg: over.incDeg };
       setSatPass(over.name);
       if (hideTimer) clearTimeout(hideTimer);
       // One crossing per pass: the dot does not loop while the satellite is
@@ -713,7 +724,7 @@ export default function App() {
       hideTimer = setTimeout(() => { if (alive) setSatPass(null); }, 52000);
     };
     const tickStars = () => {
-      const count = starlinkCountTonight();
+      const count = starlinkCountOverUkraine();
       if (!alive) return;
       if (!count) { starShownRef.current = false; return; }
       if (starShownRef.current) return;
@@ -1881,12 +1892,27 @@ export default function App() {
             const glyph = el.querySelector('svg') ?? el;
             const r = glyph.getBoundingClientRect();
             if (cx >= r.left - 8 && cx <= r.right + 8 && cy >= r.top - 8 && cy <= r.bottom + 8) {
+              const name = el.dataset.sat || 'SATELLITE';
+              // The Starlink shell is a known orbit; a station's comes from the
+              // TLE that placed it on screen. No number is invented.
+              const train = name.startsWith('STARLINK');
+              const orbit = train
+                ? { altKm: 550, periodMin: 95, incDeg: 53.0 }
+                : lastPassRef.current ?? { altKm: 0, periodMin: 0, incDeg: 0 };
               return {
-                kind: 'sat', name: el.dataset.sat || 'SATELLITE',
+                kind: 'sat', name,
                 x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top,
                 r: Math.max(r.width, r.height) / 2,
+                ...orbit,
               };
             }
+          }
+          const planet = engine?.planetAt(ex, ey) ?? null;
+          if (planet) {
+            return {
+              kind: 'planet', key: planet.key, x: planet.x, y: planet.y, r: 10,
+              alt: planet.alt, az: planet.az, dist: planet.dist,
+            };
           }
           const figure = engine?.constellationAt(ex, ey) ?? null;
           if (figure) return { kind: 'const', names: figure.names, x: figure.x, y: figure.y, r: figure.r };
@@ -2040,29 +2066,28 @@ export default function App() {
         const dx = tx - startX, dy = ty - startY;
         const dist = Math.hypot(dx, dy);
         if (dist === 0 || g.health <= 0 || gameNow() < chillUntilRef.current) return;
-        // A manic tapper is venting, not cheating. Eight taps inside three
-        // seconds opens a minute of relief: ammo stops being the punishment,
-        // and the discount wears off by itself instead of ending the run.
+        // A manic tapper is venting, not cheating: rapid taps buy a faster
+        // volley (more tokens), never free bullets. Free bullets froze the ammo
+        // counter for a minute, which read as a broken counter — and the
+        // counter is the feedback that a shot happened.
         const shotAt = gameNow();
+        const relief = g.relief > 0.02;
         // Refill, then spend: the reserve allows a volley, the rate decides how
         // long a hand can keep one going.
-        const refill = ((shotAt - g.shotTokenAt) / 1000) * SHOT_RATE[g.mode];
-        g.shotTokens = Math.min(SHOT_BURST[g.mode], g.shotTokens + Math.max(0, refill));
+        const refill = ((shotAt - g.shotTokenAt) / 1000) * SHOT_RATE[g.mode] * (relief ? 2.5 : 1);
+        g.shotTokens = Math.min(SHOT_BURST[g.mode] * (relief ? 3 : 1), g.shotTokens + Math.max(0, refill));
         g.shotTokenAt = shotAt;
         if (g.shotTokens < 1) return;
         g.shotTokens -= 1;
         g.shotTimes.push(shotAt);
         while (g.shotTimes.length && shotAt - g.shotTimes[0] > 3000) g.shotTimes.shift();
-        if (g.wave <= 8 && g.shotTimes.length >= 8) {
+        if (g.wave <= 8 && g.shotTimes.length >= 10 && g.relief <= 0.01) {
           g.relief = 1;
           g.shotTimes.length = 0;
         }
-        const free = g.relief > 0.02 && Math.random() < g.relief;
-        if (!free) {
-          if (g.ammo <= 0) return;
-          g.ammo--;
-          if (g.ammo <= 5) g.lowAmmoTimer = 1000;
-        }
+        if (g.ammo <= 0) return;
+        g.ammo--;
+        if (g.ammo <= 5) g.lowAmmoTimer = 1000;
         g.hintDone = true;
         g.perf.push({ t: shotAt, kind: 'shot' });
         g.shots++;
@@ -2306,7 +2331,7 @@ export default function App() {
         if (g.screenShake > 0) g.screenShake *= Math.pow(0.9, dt / 16.667);
         if (g.screenShake < 0.5) g.screenShake = 0;
         // The relief winds down over a full minute: no cliff, no punishment.
-        if (g.relief > 0) g.relief = Math.max(0, g.relief - dt / 60000);
+        if (g.relief > 0) g.relief = Math.max(0, g.relief - dt / 14000);
 
         // Cheat detection is a storm-only rule. Shore and sea are for
         // unwinding, and late waves are too dense for a pace signal to mean
@@ -3886,7 +3911,10 @@ export default function App() {
                 })()}>
 
                 <div className="font-mono text-[10px] font-black uppercase tracking-[0.22em] text-cyan-300">
-                  {skyCard.kind === 'moon' ? t.moonTitle : skyCard.kind === 'sat' ? skyCard.name : (lang === 'uk' ? skyCard.names.uk : skyCard.names.en)}
+                  {skyCard.kind === 'moon' ? t.moonTitle
+                    : skyCard.kind === 'sat' ? skyCard.name
+                      : skyCard.kind === 'planet' ? (lang === 'uk' ? PLANET_NAMES[skyCard.key].uk : PLANET_NAMES[skyCard.key].en)
+                        : (lang === 'uk' ? skyCard.names.uk : skyCard.names.en)}
                 </div>
                 {skyCard.kind === 'moon' ? (
                   <>
@@ -3901,7 +3929,21 @@ export default function App() {
                 ) : skyCard.kind === 'sat' ? (
                   <>
                     <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.satReal}</div>
-                    <div className="mt-0.5 font-mono text-[10px] text-slate-400">{t.satOrbit}</div>
+                    <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                      {skyCard.altKm > 0
+                        ? `${Math.round(skyCard.altKm)} km · ${Math.round(skyCard.periodMin)} min · ${skyCard.incDeg.toFixed(1)}°`
+                        : t.satOrbit}
+                    </div>
+                  </>
+                ) : skyCard.kind === 'planet' ? (
+                  <>
+                    <div className="mt-1.5 font-mono text-[10px] text-slate-400">
+                      {t.moonAlt} {Math.round(skyCard.alt)}° · {t.moonAz} {Math.round(skyCard.az)}°
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                      {skyCard.dist.toFixed(2)} {t.planetAu} {t.planetFromEarth}
+                    </div>
+                    <div className="mt-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">{t.planetNaked}</div>
                   </>
                 ) : (
                   <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.constReal}</div>

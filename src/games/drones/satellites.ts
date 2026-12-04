@@ -27,6 +27,10 @@ export interface SatPass {
   name: string;
   lat: number;
   lon: number;
+  /** Orbit geometry straight from the TLE: km, minutes, degrees. */
+  altKm: number;
+  periodMin: number;
+  incDeg: number;
 }
 
 interface Tle {
@@ -262,9 +266,17 @@ export function satelliteOverUkraine(now = Date.now()): SatPass | null {
     const { lat, lon } = subPoint(s.orb, now);
     if (lat < UKRAINE.latMin || lat > UKRAINE.latMax) continue;
     if (lon < UKRAINE.lonMin || lon > UKRAINE.lonMax) continue;
-    return { name: s.name, lat, lon };
+    return { name: s.name, lat, lon, ...orbitOf(s.orb) };
   }
   return null;
+}
+
+/** The orbit a TLE actually describes: height, lap time, inclination. */
+function orbitOf(o: Orb) {
+  const mm = o[6] * 1e-6;               // rev/day
+  const periodMin = 1440 / mm;
+  const a = Math.cbrt(MU * (periodMin * 60 / (2 * Math.PI)) ** 2);
+  return { altKm: a - EARTH_R, periodMin, incDeg: o[1] * 1e-3 };
 }
 
 /**
@@ -282,28 +294,6 @@ export function starlinkCountOverUkraine(now = Date.now(), limit = 999): number 
     if (lon < UKRAINE.lonMin || lon > UKRAINE.lonMax) continue;
     n++;
     if (n >= limit) break;
-  }
-  return n;
-}
-
-/**
- * The count shown to the player. The raw number moves by several satellites a
- * minute, so two runs a few minutes apart said "×36" and "×42" and the label
- * read as random. It is counted once per night and then held: still tonight's
- * real shell, no longer a different figure every launch.
- */
-export function starlinkCountTonight(): number {
-  const day = new Date().toISOString().slice(0, 10);
-  try {
-    const raw = localStorage.getItem('drones_starlink_night');
-    if (raw) {
-      const v = JSON.parse(raw) as { day?: string; n?: number };
-      if (v.day === day && typeof v.n === 'number' && v.n > 0) return v.n;
-    }
-  } catch {}
-  const n = starlinkCountOverUkraine();
-  if (n > 0) {
-    try { localStorage.setItem('drones_starlink_night', JSON.stringify({ day, n })); } catch {}
   }
   return n;
 }

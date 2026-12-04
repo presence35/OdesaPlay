@@ -1,5 +1,13 @@
 import { SpriteBatch } from './batch';
 import { CONSTELLATIONS, localSidereal, projectSkyStereographic } from './bake/nebula';
+import { planetPositions, altAz, type PlanetKey } from './bake/planets';
+
+const PLANET_TINT: Record<PlanetKey, number> = {
+  venus: 0xfff1cc,
+  mars: 0xff9a6a,
+  jupiter: 0xffe2b0,
+  saturn: 0xf3e2ad,
+};
 import { createProgram, createTexture, whiteTexture, SPRITE_FS, SPRITE_VS } from './gl';
 import { loadImage, TextureStore, type TextureEntry } from './assets';
 import { TextCache } from './text';
@@ -471,6 +479,7 @@ export class Engine {
     }
 
     this.drawMoon(view, w, h);
+    this.drawPlanets(view, w, h);
     this.drawTruck(view, ox, oy);
     this.drawEnemies(view, ox, oy);
     this.fx.drawSmoke(this.alpha, view.blasts, view.now, this.quality.frameBlend);
@@ -538,6 +547,9 @@ export class Engine {
    */
   /** Where the moon is on screen, with the real numbers behind the disc. The
    *  long-press card reads exactly what was drawn, not a second guess. */
+  /** The moon's screen position, and the planets' — refreshed every frame. */
+  private planetPts: { key: PlanetKey; x: number; y: number; ra: number; dec: number; dist: number }[] = [];
+
   moonInfo() {
     if (!this.moonTex || this.moonIllum < 0.03) return null;
     const top = this.h * 0.16;
@@ -588,6 +600,38 @@ export class Engine {
       y: (box.y0 + box.y1) / 2,
       r: Math.hypot(box.x1 - box.x0, box.y1 - box.y0) / 2,
     };
+  }
+
+  /** The planet under a finger, if any. Same wide margin as the other sky
+   *  objects: a steady point is small, a fingertip is not. */
+  planetAt(x: number, y: number) {
+    let best: { key: PlanetKey; x: number; y: number; ra: number; dec: number; dist: number } | null = null;
+    let bestD = 26;
+    for (const p of this.planetPts) {
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < bestD) { bestD = d; best = p; }
+    }
+    if (!best) return null;
+    const { alt, az } = altAz(best.ra, best.dec, localSidereal(new Date()));
+    return { ...best, alt, az };
+  }
+
+  private drawPlanets(view: FrameView, w: number, h: number) {
+    const now = new Date();
+    const lst = localSidereal(now);
+    this.planetPts = [];
+    for (const p of planetPositions(now)) {
+      const pt = projectSkyStereographic(p.ra, p.dec, lst, w, h);
+      if (!pt) continue; // below the horizon: not there, so not drawn
+      this.planetPts.push({ key: p.key, x: pt.x, y: pt.y, ra: p.ra, dec: p.dec, dist: p.dist });
+      // Venus and Jupiter are the two that stop people in the street; give them
+      // the bigger halo. A planet does not twinkle, so no phase is passed.
+      const big = p.key === 'venus' || p.key === 'jupiter';
+      const d = big ? 5 : 4;
+      const tint = PLANET_TINT[p.key];
+      this.alpha.push({ tex: this.glow, x: pt.x, y: pt.y, w: d * (big ? 9 : 7), h: d * (big ? 9 : 7), color: tint, alpha: big ? 0.22 : 0.16 });
+      this.alpha.push({ tex: this.white, x: pt.x, y: pt.y, w: d, h: d, color: 0xfffdf6, alpha: 0.95 });
+    }
   }
 
   private drawMoon(view: FrameView, w: number, h: number) {
