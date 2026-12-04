@@ -1601,7 +1601,7 @@ export default function App() {
     // blast that killed the run is still on screen when it lands.
     dyingUntil: 0,
     statsCaptured: false,
-    gameOverReported: false
+    gameOverReported: false, winAt: 0
   });
 
   const t = TRANSLATIONS[lang];
@@ -1869,7 +1869,7 @@ export default function App() {
       relief: 0, shotTimes: [],
       dyingUntil: 0,
       statsCaptured: false,
-      gameOverReported: false,
+      gameOverReported: false, winAt: 0,
     };
     playTruckEngine(truckEngineRef.current, game.current.muted);
     setDisruptionKind(null);
@@ -2726,22 +2726,25 @@ export default function App() {
               g.ammo += Math.ceil(remaining * 1.5);
               g.nextSpawn = timeMs + 900;
             } else if (g.wave >= MAX_WAVE && g.waveKills > 0) {
-              // Wave 21 cleared: the campaign is won. Freeze the run and show
-              // a victory card instead of sailing into endless waves.
-              if (!g.gameOverReported) {
-                g.gameOverReported = true;
-                notifyMusicPaused(false);
-                // The win is the one moment the music must be deliberate: the
-                // host replaces the playlist with the anthem.
+              // The last wave is cleared. Do not cut to the card on the frame the
+              // final drone dies: that is the adrenaline peak, and the win used
+              // to arrive as a surprise. Play the held sky for two seconds with
+              // "SKY HELD" over it, then hand over to the card.
+              if (g.winAt === 0) {
+                g.winAt = timeMs + 2000;
+                g.flashRed = 0;
+                g.screenShake = 0;
+                setFinalScore(g.score);
+                captureEndStats();
+                g.floatingTexts.push({
+                  id: 'sky-held', text: 'SKY HELD', x: w / 2, y: h * 0.34, life: 2000, big: true,
+                });
                 try {
                   window.parent.postMessage({ type: 'ODESAPLAY_STING', track: 'anthem' }, window.location.origin);
                 } catch {}
-                setFinalScore(g.score);
-                captureEndStats();
-                // No red wash over the ending: the win screen is the last
-                // thing anyone sees on wave 21.
-                g.flashRed = 0;
-                g.screenShake = 0;
+              } else if (timeMs >= g.winAt && !g.gameOverReported) {
+                g.gameOverReported = true;
+                notifyMusicPaused(false);
                 setGameState('win');
                 if (window.Odesa) window.Odesa.gameOver(g.score, g.wave);
               }
