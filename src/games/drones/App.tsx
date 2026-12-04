@@ -1551,7 +1551,7 @@ export default function App() {
     const range = Math.max(36, (parentW - TRUCK_BODY_W) / 2 - 12);
     const target = (Math.random() * 2 - 1) * range;
     const face: 1 | -1 = target >= 0 ? 1 : -1;
-    const start = target >= 0 ? -(parentW + 180) : parentW + 180;
+    const start = target >= 0 ? -(parentW / 2 + TRUCK_BODY_W / 2 + 16) : parentW / 2 + TRUCK_BODY_W / 2 + 16;
     return { x: start, target, face };
   };
 
@@ -3170,6 +3170,7 @@ export default function App() {
             migFlash: g.migFlash,
           },
           truck: { x: g.truckX, spin: g.truckSpin, visible: true, pitch: g.truckPitch, face: g.truckFace },
+          alert: !!(airAlertRef.current?.active),
           groundHits: g.groundHits,
           enemies: enemyViews, missiles: missileViews, particles: particleViews,
           blasts: blastViews, texts: textViews,
@@ -3809,16 +3810,16 @@ export default function App() {
               </button>
             </div>
           )}
-          {/* Always-on marker: a real alert is worth seeing from inside a run
-              without covering it. Tap opens a card, not a browser tooltip. */}
+          {/* Live raid: Oko takes the flag's slot, quiet enough not to shout. */}
           {airAlert?.active && gameState === 'playing' && !airPaused && (
             <button onClick={() => setAlertOpen(v => !v)}
               aria-expanded={alertOpen}
               aria-label={t.airAlert}
-              className="absolute left-2 top-12 z-[66] flex h-6 w-6 items-center justify-center rounded-full bg-red-950/80 border border-red-500/70">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
+              className="absolute left-3 top-2 z-[66] flex flex-col items-center gap-0.5">
+              <img src="/images/oko-icon.png" alt=""
+                className="h-7 w-7 rounded-md border border-red-500/50 object-cover" />
+              <span className="font-mono text-[8px] font-black uppercase tracking-[0.2em] text-red-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                LIVE
               </span>
             </button>
           )}

@@ -1211,7 +1211,7 @@ export class Sky {
       gl.uniform2f(this.uConst.portalUV, px, py);
       gl.uniform1f(this.uConst.portalRadius, portalRadius);
       gl.uniform1f(this.uConst.portalLensing, this.quality.portalLensing ? 1 : 0);
-      gl.uniform1f(this.uConst.alpha, 0.14 + blackoutFade * 0.14);
+      gl.uniform1f(this.uConst.alpha, 0.22 + blackoutFade * 0.14);
       gl.drawArrays(gl.LINES, 0, this.constVertexCount);
     }
 

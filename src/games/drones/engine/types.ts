@@ -102,6 +102,8 @@ export interface FrameView {
   flashRed: number;
   blackout: number;
   migFlash: number;
+  /** A live air-raid alert: the flag is replaced by the Oko mark. */
+  alert?: boolean;
   event: SkyEventKind | null;
   portalPos?: { x: number; y: number } | null;
   spawnPulses?: SpawnPulseView[];

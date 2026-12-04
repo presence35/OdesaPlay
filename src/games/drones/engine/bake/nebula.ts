@@ -128,6 +128,6 @@ export function projectSkyStereographic(
   const scale = Math.max(w, h) * 0.56;
   const x = w * 0.5 + sx * scale;
   const y = h * 0.44 + sy * scale;
-  if (x < -20 || x > w + 20 || y < -20 || y > h * 0.87) return null;
+  if (x < -20 || x > w + 20 || y < -20 || y > h * 0.95) return null;
   return { x, y };
 }

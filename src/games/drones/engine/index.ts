@@ -689,7 +689,7 @@ export class Engine {
         // keep their gas — the strip is not a fountain, it is filled by the pipe
         // once and then holds.
         if (i >= lit && this.barFill[idx] > 0) {
-          this.barFill[idx] = Math.max(0, this.barFill[idx] - 1.6 * dtSec);
+          this.barFill[idx] = Math.max(0, this.barFill[idx] - 2.6 * dtSec);
         }
       }
       for (let i = 0; i < blocks - 1; i++) {
@@ -1099,16 +1099,20 @@ export class Engine {
     // A blackout takes the interface with it: no score, no wave, no ammo, no
     // health. The footer strip is the only thing left, and that is the point.
     if (view.blackout > 0.55) return;
-    this.alpha.push({ tex: this.white, x: 29.5, y: 22, w: 27, h: 6, color: 0xffffff });
-    this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 6, color: 0x0039a6 });
-    this.alpha.push({ tex: this.white, x: 29.5, y: 34, w: 27, h: 6, color: 0xd52b1e });
-    // The tint sits over the whole tricolour, centred on the middle stripe; on
-    // the old y it hung six pixels above the flag and made the score look low.
-    this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 18, color: 0x334155, alpha: 0.15 });
+    // With a live raid the flag's slot belongs to Oko; the app draws its mark
+    // over this spot in the DOM.
+    if (!view.alert) {
+      this.alpha.push({ tex: this.white, x: 29.5, y: 22, w: 27, h: 6, color: 0xffffff });
+      this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 6, color: 0x0039a6 });
+      this.alpha.push({ tex: this.white, x: 29.5, y: 34, w: 27, h: 6, color: 0xd52b1e });
+      // The tint sits over the whole tricolour, centred on the middle stripe; on
+      // the old y it hung six pixels above the flag and made the score look low.
+      this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 18, color: 0x334155, alpha: 0.15 });
+    }
     this.label(String(hud.score), 50, 28, 24, 0xffffff, 1, 'left');
     // Wave and ammo are back: the header was so bare that only the flag and the
     // score read as "the HUD is missing".
-    this.label(`${this.config.waveLabel} ${hud.wave}`, 16, 52, 10, 0x94a3b8, 0.95, 'left');
+    this.label(`${this.config.waveLabel} ${hud.wave}`, view.alert ? 50 : 16, 54, 12, 0xcbd5e1, 1, 'left');
 
     const ammo = Math.floor(hud.ammo);
     const ammoColor = ammo <= 5 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffdd00;
