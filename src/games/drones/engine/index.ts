@@ -531,7 +531,8 @@ export class Engine {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     this.alpha.begin();
     this.drawHud(view, w, h);
-    if (view.aim?.active) this.fx.drawReticle(this.alpha, view.aim.x, view.aim.y, true);
+    // No reticle: the finger is the aim, and a crosshair sitting under it just
+    // covered the thing being shot at.
     if (view.helper) this.fx.drawHelper(this.alpha, view.helper.x, view.helper.y, view.now);
     this.alpha.flush(this.spriteProg, this.uRes, this.uTex, this.uCam, this.uOrigin, w, h, 1);
   }

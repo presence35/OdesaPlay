@@ -169,12 +169,47 @@ const threatArtUrl = (kind: string, pack: string) =>
 // it, so the outage announces itself instead of cutting in.
 // How long the Starlink failure plays. The outage starts when this ends, so the
 // constant is shared: the craft fades, and the portal opens on the same beat.
-const STARLINK_FALL_MS = 10000;
+const STARLINK_FALL_MS = 8000;
 
 // The Starlink outage, shown rather than announced. The satellite drifts in and
 // slows to a stop, holds while the player reads three short lines, then blinks
 // in and out like a dropped connection and fades where it hangs. It never
 // leaves the sky: losing the feed is the point, not losing the satellite.
+// A bigger, draughtsman's satellite for the outage: two solar wings with cell
+// lines, a body with a shadow band, a dish. Vector, so it stays sharp at any
+// size and matches the flat sky art — a photographic cut-out would not.
+const SatArt = ({ width = 96 }: { width?: number }) => (
+  <svg width={width} height={width * (56 / 120)} viewBox="0 0 120 56" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="satPanel" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#24428e" />
+        <stop offset="50%" stopColor="#1d4ed8" />
+        <stop offset="100%" stopColor="#0b1a3a" />
+      </linearGradient>
+      <linearGradient id="satBody" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#e2e8f0" />
+        <stop offset="45%" stopColor="#94a3b8" />
+        <stop offset="100%" stopColor="#3f4a5c" />
+      </linearGradient>
+    </defs>
+    {[6, 78].map(x => (
+      <g key={x}>
+        <rect x={x} y={18} width="36" height="20" fill="url(#satPanel)" stroke="#0b1a3a" />
+        {[1, 2, 3].map(i => (
+          <line key={i} x1={x} y1={18 + i * 5} x2={x + 36} y2={18 + i * 5} stroke="#3b82f6" strokeOpacity="0.35" strokeWidth="0.8" />
+        ))}
+        <line x1={x + 18} y1={18} x2={x + 18} y2={38} stroke="#3b82f6" strokeOpacity="0.25" strokeWidth="0.8" />
+      </g>
+    ))}
+    <rect x="46" y="14" width="28" height="28" rx="3" fill="url(#satBody)" stroke="#0b1a3a" strokeOpacity="0.6" />
+    <rect x="46" y="24" width="28" height="6" fill="#1e293b" opacity="0.55" />
+    <path d="M60 14v-5" stroke="#cbd5e1" strokeWidth="1.2" />
+    <circle cx="60" cy="7" r="2.6" fill="#f8fafc" />
+    <path d="M74 28h9" stroke="#94a3b8" strokeWidth="1.2" />
+    <ellipse cx="85" cy="28" rx="4.5" ry="6" fill="none" stroke="#cbd5e1" strokeWidth="1.1" />
+  </svg>
+);
+
 const SatFall = ({ lines }: { lines: string[] }) => (
   <motion.div
     className="pointer-events-none absolute top-[22%] z-[18] flex flex-col items-center will-change-[left]"
@@ -188,20 +223,26 @@ const SatFall = ({ lines }: { lines: string[] }) => (
       <motion.div
         animate={{ opacity: [1, 1, 0.18, 1, 0.12, 1, 0.4, 0.9, 0.15, 0.75, 0.1, 0], rotate: [0, 0, -3, 2, -2, 1, 0] }}
         transition={{ duration: STARLINK_FALL_MS / 1000, times: [0, 0.62, 0.67, 0.72, 0.77, 0.82, 0.86, 0.89, 0.92, 0.95, 0.98, 1], ease: 'linear' }}
+        className="relative"
       >
-        <SatGlyph width={44} tint="#fca5a5" />
+        {/* A red warning haze rather than a red-tinted craft: the fault is in
+            the link, not in the paintwork. */}
+        <span className="pointer-events-none absolute left-1/2 top-1/2 h-16 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500/12 blur-xl" />
+        <SatArt width={96} />
       </motion.div>
       {/* No pulse ring: after the craft fades it left a red circle hanging in
           an empty sky. The logo is the only mark this needs. */}
       <motion.div
-        className="mt-2 flex w-[168px] flex-col items-stretch gap-1 rounded-md border border-red-400/40 bg-slate-950/92 px-2.5 py-1.5"
+        className="mt-2 flex w-[196px] items-center gap-2 rounded-md border border-red-400/40 bg-slate-950/92 px-2.5 py-1.5"
         animate={{ opacity: [1, 1, 0.35, 1, 0.2, 0] }}
         transition={{ duration: STARLINK_FALL_MS / 1000, times: [0, 0.9, 0.93, 0.96, 0.985, 1], ease: 'linear' }}
       >
-        <StarlinkMark className="h-4 w-auto self-start opacity-90" />
-        {lines.map(line => (
-          <span key={line} className="font-mono text-[9px] uppercase leading-tight tracking-widest text-slate-300">{line}</span>
-        ))}
+        <StarlinkMark className="h-4 w-auto shrink-0 opacity-90" />
+        <div className="flex min-w-0 flex-col">
+          {lines.map(line => (
+            <span key={line} className="font-mono text-[9px] uppercase leading-tight tracking-widest text-slate-300">{line}</span>
+          ))}
+        </div>
       </motion.div>
     </div>
   </motion.div>
@@ -846,6 +887,20 @@ export default function App() {
   // The Starlink train and the failing craft are the same system: while the
   // feed is going down, no healthy Starlink crosses the sky.
   const [starlinkOut, setStarlinkOut] = useState(false);
+  // The portal is armed on a plain wall-clock timer the moment the fall starts.
+  // The game clock scales and stalls with the frame rate, so timing the outage
+  // off it left the fall over and nothing happening after it.
+  const starlinkDoneRef = useRef(false);
+  const starlinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armStarlinkEnd = () => {
+    if (starlinkTimerRef.current) clearTimeout(starlinkTimerRef.current);
+    starlinkDoneRef.current = false;
+    starlinkTimerRef.current = setTimeout(() => { starlinkDoneRef.current = true; }, STARLINK_FALL_MS);
+  };
+  const disarmStarlinkEnd = () => {
+    if (starlinkTimerRef.current) clearTimeout(starlinkTimerRef.current);
+    starlinkTimerRef.current = null;
+  };
   // A one-line confirmation for the owner's test keys, in the footer where the
   // player already looks for events. Silence made a working key look dead.
   const [devFlash, setDevFlash] = useState<string | null>(null);
@@ -887,6 +942,10 @@ export default function App() {
       setPeeking(true);
     }, 420);
   };
+  // A pause freezes the fall on screen; the outage must not open behind it.
+  useEffect(() => {
+    if (paused) disarmStarlinkEnd();
+  }, [paused]);
   const peekUp = () => {
     if (peekTimerRef.current) { clearTimeout(peekTimerRef.current); peekTimerRef.current = null; }
     if (peekedRef.current) {
@@ -1021,11 +1080,12 @@ export default function App() {
   const beginResume = () => {
     holdPausedIdRef.current = null;
     // A Starlink failure is a replay: the craft remounts and starts again, so
-    // the hold gets a fresh full window with it, not the seconds it had left.
+    // the outage is re-armed for a full fall with it.
     const g = game.current;
     if (g.holdKind === 'starlink') {
-      g.holdUntil = gameNow() + STARLINK_FALL_MS;
+      g.holdUntil = gameNow() + STARLINK_FALL_MS * 2;
       setSatFall(gameNow());
+      armStarlinkEnd();
     }
     resumeAtRef.current = performance.now() + 420;
     // The ticker normally clears this, but a frozen GPU loop must not trap the
@@ -1579,10 +1639,11 @@ export default function App() {
           // the craft failing is the only thing on screen.
           g.enemies.length = 0;
           g.holdKind = 'starlink';
-          g.holdUntil = gameNow() + STARLINK_FALL_MS;
+          g.holdUntil = gameNow() + STARLINK_FALL_MS * 2;
           if (breathDelayRef.current) { clearTimeout(breathDelayRef.current); breathDelayRef.current = null; }
           setBreathOn(false);
           setStarlinkOut(true);
+          armStarlinkEnd();
           setSatFall(gameNow());
           flashDev('STARLINK');
           return;
@@ -1702,6 +1763,8 @@ export default function App() {
     powerWarnRef.current = 0;
     setDevFlash(null);
     setStarlinkOut(false);
+    starlinkDoneRef.current = false;
+    disarmStarlinkEnd();
     initialsTouchedRef.current = false;
     setActiveInitial(null);
     if (signTimerRef.current) clearTimeout(signTimerRef.current);
@@ -2267,17 +2330,23 @@ export default function App() {
         if (g.starlinkQueued && g.enemies.length === 0 && !g.holdKind && !g.disruptKind && !breathOnRef.current) {
           g.starlinkQueued = false;
           g.holdKind = 'starlink';
-          g.holdUntil = timeMs + STARLINK_FALL_MS;
+          g.holdUntil = timeMs + STARLINK_FALL_MS * 2;
           if (breathDelayRef.current) { clearTimeout(breathDelayRef.current); breathDelayRef.current = null; }
           setBreathOn(false);
           setStarlinkOut(true);
+          armStarlinkEnd();
           setSatFall(gameNow());
         }
         if (g.holdKind) {
-          if (timeMs >= g.holdUntil) {
+          const holdDone = g.holdKind === 'starlink'
+            ? starlinkDoneRef.current || timeMs >= g.holdUntil
+            : timeMs >= g.holdUntil;
+          if (holdDone) {
             const held = g.holdKind;
             g.holdKind = null;
             g.holdUntil = 0;
+            starlinkDoneRef.current = false;
+            disarmStarlinkEnd();
             g.disruptKind = held;
             g.disruptUntil = timeMs + duration;
             g.disruptDur = duration;
