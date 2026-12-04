@@ -942,9 +942,19 @@ export default function App() {
       setPeeking(true);
     }, 420);
   };
-  // A pause freezes the fall on screen; the outage must not open behind it.
+  // A pause ends the fall rather than freezing a frame of it. It used to
+  // unmount and remount the craft, so the warning went away and then flew back
+  // in from the left, which read as a second event.
   useEffect(() => {
-    if (paused) disarmStarlinkEnd();
+    if (!paused) return;
+    disarmStarlinkEnd();
+    const g = game.current;
+    if (g.holdKind === 'starlink') {
+      g.holdKind = null;
+      g.holdUntil = 0;
+      setStarlinkOut(false);
+      setSatFall(0);
+    }
   }, [paused]);
   const peekUp = () => {
     if (peekTimerRef.current) { clearTimeout(peekTimerRef.current); peekTimerRef.current = null; }
@@ -1079,14 +1089,6 @@ export default function App() {
   // Resuming always takes a deliberate tap, space press or host resume call.
   const beginResume = () => {
     holdPausedIdRef.current = null;
-    // A Starlink failure is a replay: the craft remounts and starts again, so
-    // the outage is re-armed for a full fall with it.
-    const g = game.current;
-    if (g.holdKind === 'starlink') {
-      g.holdUntil = gameNow() + STARLINK_FALL_MS * 2;
-      setSatFall(gameNow());
-      armStarlinkEnd();
-    }
     resumeAtRef.current = performance.now() + 420;
     // The ticker normally clears this, but a frozen GPU loop must not trap the
     // player in a paused state where the pause button never comes back.
@@ -2007,8 +2009,10 @@ export default function App() {
           // A still pointer is a pause request after 420 ms; a tap is a shot
           // and a drag is an aim, so neither of those is affected. The mouse
           // gets the same rule: it only ever paused in the footer, which made
-          // the two inputs feel like two different games.
-          if (e.pointerType === 'touch' || e.button === 0) {
+          // the two inputs feel like two different games. The Starlink fall is
+          // the one exception: it is an event, not a thing to inspect, and a
+          // long press on it did nothing but stop the event mid-sentence.
+          if ((e.pointerType === 'touch' || e.button === 0) && game.current.holdKind !== 'starlink') {
             if (holdPauseRef.current) clearTimeout(holdPauseRef.current.timer);
             holdPauseRef.current = {
               id: e.pointerId, x: p.x, y: p.y,
