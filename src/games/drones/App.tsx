@@ -953,6 +953,9 @@ export default function App() {
     if (g.holdKind === 'starlink') {
       g.holdKind = null;
       g.holdUntil = 0;
+      // A pause also drops a queued outage: resuming should return to the run
+      // the player paused, not start an event they stopped.
+      g.starlinkQueued = false;
       setStarlinkOut(false);
       setSatFall(0);
     }
@@ -4194,7 +4197,7 @@ export default function App() {
               </div>
             </>
           )}
-          {starTrain > 0 && !starlinkOut && gameState === 'playing' && !paused && (
+          {starTrain > 0 && !starlinkOut && gameState === 'playing' && (
             <motion.div
               key={`star-${starTrain}`}
               data-sat={starTrain > 1 ? `STARLINK ×${starTrain}` : 'STARLINK'}
@@ -4215,7 +4218,7 @@ export default function App() {
               </span>
             </motion.div>
           )}
-          {satPass && !starlinkOut && gameState === 'playing' && !paused && (
+          {satPass && !starlinkOut && gameState === 'playing' && (
             <motion.div
               key={satPass}
               data-sat={satPass}
