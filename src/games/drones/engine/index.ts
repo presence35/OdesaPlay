@@ -1289,6 +1289,12 @@ export class Engine {
     const curW = this.text.get(String(hud.wave), 14, 0xe2e8f0).w;
     const totW = this.text.get(`/ ${this.config.maxWave}`, 9, 0x64748b).w;
     const waveLeft = w / 2 - (curW + 2 + totW) / 2;
+    // A dark plate behind the atom: the truck's exhaust is additive and blooms
+    // right over this row, and a number you cannot read is worse than no number.
+    this.alpha.push({
+      tex: this.white, x: w / 2, y: stripTop + 8,
+      w: curW + 2 + totW + 12, h: 19, color: 0x070c16, alpha: 0.9,
+    });
     this.label(String(hud.wave), waveLeft + curW, stripTop + 8, 14, 0xe2e8f0, 1, 'right');
     this.label(`/ ${this.config.maxWave}`, waveLeft + curW + 2, stripTop + 9, 9, 0x64748b, 1, 'left');
 

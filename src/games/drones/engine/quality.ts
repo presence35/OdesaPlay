@@ -54,7 +54,9 @@ const TIERS: Record<QualityTier, QualitySettings> = {
     hdr: false,
     bloomLevels: 2,
     portalOctaves: 3,
-    portalLensing: false,
+    // The Einstein ring is the point of the portal, and a mid-tier phone is
+    // exactly where the portal still has to read. One extra texture sample.
+    portalLensing: true,
     maxShockwaves: 1,
     maxParticles: 450,
     explosionCell: 160,
@@ -67,7 +69,7 @@ const TIERS: Record<QualityTier, QualitySettings> = {
     hdr: false,
     bloomLevels: 0,
     portalOctaves: 0,
-    portalLensing: false,
+    portalLensing: true,
     maxShockwaves: 0,
     maxParticles: 150,
     explosionCell: 128,
