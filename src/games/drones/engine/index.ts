@@ -18,7 +18,6 @@ import type { EngineConfig, FrameView, QualityTier, SkyEventKind } from './types
 
 const TRUCK_SCALE = 0.21;
 const TRUCK_BOTTOM_GAP = 60;
-const TRUCK_IMG_H = 265;
 const GUN_SCALE = 0.10;
 const GUN_ANCHOR = { x: 88, y: 246 };
 const GUN_BASE_ANGLE = Math.atan2(20 - GUN_ANCHOR.y, 238 - GUN_ANCHOR.x);
@@ -81,11 +80,15 @@ export class Engine {
   private puffs: Puff[] = [];
   private moonTex: TextureEntry | null = null;
   private moonMap: HTMLImageElement | null = null;
+  // One attempt only: a blocked or missing JPEG used to queue a fresh Image on
+  // every frame, which is sixty requests a second for a garnish.
+  private moonMapTried = false;
   private moonHasMap = false;
   private moonAt = 0;
   private moonAlt = -90;
   private moonAz = 0;
   private moonIllum = 0;
+  private moonWaxing = true;
   private moonTier: 0 | 1 | 2 = 2;
   /** When the last truck puff landed in each health cell (20 blue + 20 yellow). */
   private barLand = new Array(40).fill(0);
@@ -154,7 +157,7 @@ export class Engine {
     this.smokeAtlas = atlases.smoke;
     this.glow = createTexture(gl, bakeGlow(128), true, true);
     this.ringTex = createTexture(gl, bakeRing(160), true, true);
-    this.fx = new Fx(this.explosionAtlas, this.explosionAtlasRetro, this.smokeAtlas, this.glow, this.ringTex, this.white);
+    this.fx = new Fx(this.explosionAtlas, this.explosionAtlasRetro, this.smokeAtlas, this.glow, this.white);
     this.threatFamily = config.threatArt;
 
     this.canvas.addEventListener('webglcontextlost', (e) => {
@@ -217,7 +220,7 @@ export class Engine {
     this.smokeAtlas = atlases.smoke;
     this.glow = createTexture(gl, bakeGlow(128), true, true);
     this.ringTex = createTexture(gl, bakeRing(160), true, true);
-    this.fx = new Fx(this.explosionAtlas, this.explosionAtlasRetro, this.smokeAtlas, this.glow, this.ringTex, this.white);
+    this.fx = new Fx(this.explosionAtlas, this.explosionAtlasRetro, this.smokeAtlas, this.glow, this.white);
     await this.loadBase();
     await this.setIconPack(this.iconPack);
   }
@@ -299,7 +302,7 @@ export class Engine {
       this.gl.deleteTexture(oldAtlas);
       this.gl.deleteTexture(oldRetro);
       this.gl.deleteTexture(oldSmoke);
-      this.fx = new Fx(this.explosionAtlas, this.explosionAtlasRetro, this.smokeAtlas, this.glow, this.ringTex, this.white);
+      this.fx = new Fx(this.explosionAtlas, this.explosionAtlasRetro, this.smokeAtlas, this.glow, this.white);
     }
     this.resize();
   }
@@ -454,12 +457,15 @@ export class Engine {
     }
 
     this.drawMoon(view, w, h);
-    this.pushPuffSmoke(ox, oy);
     this.drawTruck(view, ox, oy);
     this.drawEnemies(view, ox, oy);
     this.fx.drawSmoke(this.alpha, view.blasts, view.now, this.quality.frameBlend);
 
     this.add.begin();
+    // After begin(): the gas glows live in the additive batch, so pushing them
+    // before it was cleared emptied the exhaust every frame. This also puts the
+    // stream in front of the truck, where it can be seen.
+    this.pushPuffSmoke(ox, oy);
     this.pushPuffHeat(ox, oy);
     this.drawGroundFlash(view, ox, oy);
     this.drawMissiles(view, ox, oy);
@@ -516,9 +522,29 @@ export class Engine {
    * exaggerated to 36 px — the true half-degree is two pixels — but the shape,
    * the side that is lit and the presence of it at all are honest.
    */
+  /** Where the moon is on screen, with the real numbers behind the disc. The
+   *  long-press card reads exactly what was drawn, not a second guess. */
+  moonInfo() {
+    if (!this.moonTex || this.moonIllum < 0.03) return null;
+    const top = this.h * 0.16;
+    const bottom = this.h * 0.36;
+    const shownAlt = Math.max(0, Math.min(70, this.moonAlt));
+    const lift = Math.pow(shownAlt / 70, 0.65);
+    return {
+      x: this.w * Math.min(0.93, Math.max(0.07, (this.moonAz - 45) / 270)),
+      y: bottom - lift * (bottom - top),
+      r: (this.moonTier === 0 ? 40 : this.moonTier === 1 ? 50 : 60) * 0.72,
+      illum: this.moonIllum,
+      alt: this.moonAlt,
+      az: this.moonAz,
+      waxing: this.moonWaxing,
+    };
+  }
+
   private drawMoon(view: FrameView, w: number, h: number) {
     const wall = Date.now();
-    if (!this.moonMap) {
+    if (!this.moonMap && !this.moonMapTried) {
+      this.moonMapTried = true;
       const map = new Image();
       map.onload = () => { this.moonMap = map; };
       map.src = MOON_MAP_URL;
@@ -537,6 +563,7 @@ export class Engine {
       this.moonAlt = m.alt;
       this.moonAz = m.az;
       this.moonIllum = m.illum;
+      this.moonWaxing = m.waxing;
       this.moonTier = tier;
       this.moonHasMap = mapReady;
     }
@@ -597,7 +624,6 @@ export class Engine {
     const dtSec = Math.min(0.05, Math.max(0, view.dt) / 1000);
     if (dtSec <= 0) return;
     const blocks = 20;
-    const barTop = this.h - 62;
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i];
       p.life -= dtSec;
@@ -652,10 +678,16 @@ export class Engine {
     const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
     for (let row = 0; row < 2; row++) {
       const base = row * blocks;
-      for (let i = lit; i < blocks; i++) {
+      for (let i = 0; i < blocks; i++) {
         const idx = base + i;
-        // Health no longer allows this square: it empties fast.
-        if (this.barFill[idx] > 0) this.barFill[idx] = Math.max(0, this.barFill[idx] - 1.6 * dtSec);
+        if (i < lit) {
+          // A slow leak even in the squares health allows: the pipe is always
+          // pouring, so the exhaust and the gas stay one visible system.
+          this.barFill[idx] = Math.max(0, this.barFill[idx] - 0.05 * dtSec);
+        } else if (this.barFill[idx] > 0) {
+          // Health no longer allows this square: it empties fast.
+          this.barFill[idx] = Math.max(0, this.barFill[idx] - 1.6 * dtSec);
+        }
       }
       for (let i = 0; i < blocks - 1; i++) {
         // Never push gas into a square health has taken away.
@@ -685,12 +717,13 @@ export class Engine {
     for (let i = 0; i < lit; i++) {
       deficit += Math.max(0, 0.97 - this.barFill[i]) + Math.max(0, 0.97 - this.barFill[20 + i]);
     }
-    if (deficit < 0.08 && speed < 55) { this.truckEmitAcc = 0; return; }
-    // Metered in time, not frames, so a 60 Hz and a 144 Hz screen lay down the
-    // same trail instead of one three times as dense.
+    // The pipe never fully stops. A thin idle trickle keeps the exhaust
+    // legible when the bar is already full; the same puffs land and fill it
+    // whenever there is room. Without this the pipe ran a burst every 1.4 s and
+    // every screenshot, and most glances, caught it silent.
     this.truckEmitAcc += dtSec * (deficit >= 0.08
       ? Math.min(1.1, 0.5 + deficit * 0.02)
-      : Math.min(1.6, speed / 180));
+      : Math.max(0.35, Math.min(1.6, speed / 180)));
     const facing = this.truckFacing;
     while (this.truckEmitAcc > 0.016) {
       this.truckEmitAcc -= 0.016;
@@ -700,20 +733,23 @@ export class Engine {
       // orange streak.
       this.exhaustFlip = !this.exhaustFlip;
       this.pushPuff({
-        x: box.left + (facing > 0 ? 6 : box.tw - 6),
+        // Just outside the rear bumper: inside the silhouette the trail fell
+        // behind the body and never read as gas leaving the truck.
+        x: box.left + (facing > 0 ? -4 : box.tw + 4),
         // Out of the pipe and up a little: the gas needs a real fall to read as
         // falling into the bar rather than appearing on it.
-        y: box.top + box.th * 0.58 - this.truckBounce,
+        y: box.top + box.th * 0.45 - this.truckBounce,
         vx: -facing * (30 + r * 50),
         vy: -20 + r * 30,
         life, max: life,
-        size: 6 + r * 6,
+        size: 9 + r * 8,
         grow: 1.7,
         rot: Math.random() * Math.PI * 2,
         spin: (Math.random() - 0.5) * 2.4,
         drag: 0.94,
-        // Heavy enough to fall the height of the truck and land in the bar.
-        lift: 640,
+        // Slow enough to watch: at 640 the gap was crossed in two frames and
+        // the trail only existed for a tenth of a second.
+        lift: 200,
         soot: 0.2,
         heat: 0,
         tint: this.exhaustFlip ? 0xfde047 : 0x3b82f6,

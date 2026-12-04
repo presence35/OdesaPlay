@@ -5,15 +5,24 @@ import { TRANSLATIONS, Lang } from './translations';
 import { motion, AnimatePresence } from 'motion/react';
 import { getAudioContext, resumeAudioContext, registerSoundPauser, unregisterSoundPauser } from '../../utils/audioContext';
 import { CheatWatch, isCheat } from './anticheat';
-import { loadRuns, saveRun, isOutlier, recentRuns, RunRecord, windowSize } from './history';
+import { loadRuns, saveRun, isOutlier, recentRuns, RunRecord } from './history';
 import EndStats from './EndStats';
 import BreathBreak from './BreathBreak';
 import { setObserver } from './engine/bake/nebula';
 import { loadComfort, saveComfort } from './skill';
 import { armReminder, clearReminder, readReminder, reminderDue } from './reminder';
-import { cachedCity, cachedLocation, resolveCity } from './city';
+import { cachedCity, cachedLocation } from './city';
 import { threatUrl } from './threatArt';
 import PMark from './PMark';
+import {
+  DRONES, MAX_WAVE, SKILL_WINDOW_MS, buildManifest, ammoForWave, leakPenalty, skillPressure,
+  difficultyFor, waveNewTypes, removeDead,
+  type DroneKind, type DroneSpec, type Mode, type PerfEvent,
+} from './rules';
+import { isDebug, debugProbe, debugPatch } from './debug';
+import type {
+  EnemyView, MissileView, ParticleView, BlastView as EngineBlastView, TextView, SpawnPulseView,
+} from './engine/types';
 
 // Injected by vite.config: the version the player sees is package.json's, and
 // every build carries its own id so a stale tab can ask for the new one.
@@ -33,23 +42,19 @@ const logHost = (message: string) => {
 
 // The real truck art (truck-bare.png is truck.png with its painted gun removed)
 // plus the separate gun.png, which pivots toward the last shot. Numbers are in
-// source-image pixels; GUN_BASE_ANGLE is where the artwork's barrel points.
+// source-image pixels.
 const TRUCK_SCALE = 0.21;
 const TRUCK_BOTTOM_GAP = 60;
 const TRUCK_IMG_H = 265;
 const WHEEL_RADIUS = 44;
 const TRUCK_DRIVE_SPEED = 520;
 const TRUCK_BODY_W = 534 * TRUCK_SCALE;
-const GUN_SCALE = 0.10;
-const GUN_PIVOT = { x: 55, y: 265 };
-const GUN_BASE_ANGLE = Math.atan2(20 - GUN_PIVOT.y, 238 - GUN_PIVOT.x);
 const MUZZLE_DIST = 30;
 // Pintle mount on the bed rail: source x 140, y 96 on the 534x265 body.
 const gunPivotAt = (w: number, h: number, offsetX = 0) => ({
   x: w / 2 - (534 * TRUCK_SCALE) / 2 + 140 * TRUCK_SCALE + offsetX,
   y: h - TRUCK_BOTTOM_GAP - TRUCK_IMG_H * TRUCK_SCALE + 96 * TRUCK_SCALE,
 });
-const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 // A fine pointer means a real keyboard is likely. Touch devices get tap-only
 // instructions; desktop gets space with a note that tapping works too.
@@ -119,7 +124,9 @@ const LoadingSky = ({ lang }: { lang: string }) => {
 
 type GameState = 'menu' | 'playing' | 'gameover' | 'win';
 interface ArcadeScore { i: string; s: number; w?: number }
-type DroneKind = 'basic' | 'swooper' | 'weaver' | 'swarm' | 'tank' | 'cruise' | 'fpv' | 'ballistic' | 'kab' | 'aviation' | 'diver';
+type SkyCard =
+  | { kind: 'moon'; illum: number; alt: number; az: number; waxing: boolean }
+  | { kind: 'sat'; name: string };
 
 type KindStat = { shots: number; hits: number; kills: number; seen: number };
 const emptyKindStats = (): Record<DroneKind, KindStat> => {
@@ -142,8 +149,8 @@ const THREAT_ART: Record<DroneKind, string> = {
   swarm: 'shahed', tank: 'ballistic', cruise: 'cruise', fpv: 'fpv',
   ballistic: 'ballistic', kab: 'kab', aviation: 'aviation', diver: 'fpv',
 };
-const threatArtUrl = (kind: DroneKind, pack: IconPack) =>
-  threatUrl(pack, THREAT_ART[kind]);
+const threatArtUrl = (kind: string, pack: string) =>
+  threatUrl(pack, THREAT_ART[kind as DroneKind] ?? THREAT_ART.basic);
 
 // The footer's broken power line: a jagged horizontal bolt, split in two so it
 // reads as snapped cable rather than a drawn squiggle. Vector, so it stays
@@ -182,30 +189,6 @@ const BoltLine = ({ className = '' }: { className?: string }) => {
   );
 };
 
-interface DroneSpec {
-  kind: DroneKind;
-  hp: number; speed: number; scale: number; tint: number; score: number; minWave: number; heavy: boolean;
-}
-
-// Speed/rate/size are per-kind. `heavy` kinds are withheld when the player is
-// struggling — a drowning player must not also get handed heavies.
-const DRONES: Record<DroneKind, DroneSpec> = {
-  basic:   { kind: 'basic',   hp: 1, speed: 1.0,  scale: 1.0,  tint: 0xffffff, score: 1, minWave: 1, heavy: false },
-  swooper: { kind: 'swooper', hp: 1, speed: 2.1,  scale: 0.75, tint: 0xfca5a5, score: 2, minWave: 1, heavy: false },
-  weaver:  { kind: 'weaver',  hp: 1, speed: 1.0,  scale: 1.05, tint: 0xfde68a, score: 2, minWave: 3, heavy: false },
-  swarm:   { kind: 'swarm',   hp: 1, speed: 1.2,  scale: 0.85, tint: 0x86efac, score: 2, minWave: 4, heavy: true },
-  tank:    { kind: 'tank',    hp: 3, speed: 0.45, scale: 1.7,  tint: 0xc4b5fd, score: 4, minWave: 6, heavy: true },
-  // oko's threat families. Palettes and blast personalities follow oko; the
-  // shapes stay as they are until we draw the retro art pass.
-  cruise:   { kind: 'cruise',   hp: 2, speed: 2.2, scale: 1.4,  tint: 0xffba63, score: 3, minWave: 3, heavy: false },
-  fpv:      { kind: 'fpv',      hp: 1, speed: 2.5, scale: 0.7,  tint: 0xffe08a, score: 3, minWave: 4, heavy: false },
-  ballistic:{ kind: 'ballistic',hp: 1, speed: 3.2, scale: 1.25, tint: 0xffffff, score: 4, minWave: 5, heavy: false },
-  kab:      { kind: 'kab',      hp: 2, speed: 2.0, scale: 1.25, tint: 0xfdba74, score: 4, minWave: 7, heavy: true },
-  aviation: { kind: 'aviation', hp: 4, speed: 0.5, scale: 3.1,  tint: 0xbfdbfe, score: 6, minWave: 8, heavy: true },
-  // Depth threat: enters from the side, grows as it closes in, dives across.
-  diver:    { kind: 'diver',    hp: 1, speed: 2.6, scale: 1.2,  tint: 0xffb38a, score: 3, minWave: 10, heavy: false },
-};
-
 // One roster, three jobs: scouts report, strike drones hunt, heavies carry
 // ordnance. The intro lists them this way so the wave you pick reads as a
 // cast, not a spreadsheet.
@@ -214,32 +197,6 @@ const THREAT_GROUPS: { key: 'scout' | 'strike' | 'heavy'; kinds: DroneKind[] }[]
   { key: 'strike', kinds: ['swooper', 'weaver', 'fpv', 'diver', 'swarm'] },
   { key: 'heavy', kinds: ['cruise', 'ballistic', 'kab', 'tank', 'aviation'] },
 ];
-
-// Three settings, named for the sea rather than the letter: Берег (shore) is
-// for unwinding, Море (sea) is the real game, Шторм (storm) is for people who
-// want the sky to fight back. Positive pressure means overwhelmed (slower),
-// negative means elite (faster).
-// Difficulty is two sliders on the way in, not three buttons: the stress you
-// bring pulls the sky back, the skill you claim pushes it forward. Only the gap
-// between them matters, and it resolves into ten equal steps — a 3% nudge was
-// never going to be perceptible, so every step here is a real one.
-type Mode = 'easy' | 'normal' | 'hard';
-const EASIEST = { pressure: 0.35, ammo: 1.3 };
-const HARDEST = { pressure: -0.15, ammo: 0.9 };
-const GRADES = 10;
-
-const difficultyFor = (stress: number, skill: number) => {
-  // Both sliders push the same way: the run gets harder with how much you say
-  // you can carry and how much you say you've got. Max on both is the storm.
-  const combined = Math.max(0, Math.min(1, (stress + skill) / 200));
-  const grade = Math.round(combined * GRADES) / GRADES;
-  return {
-    grade,
-    mode: (grade >= 0.8 ? 'hard' : grade <= 0.2 ? 'easy' : 'normal') as Mode,
-    pressure: EASIEST.pressure + (HARDEST.pressure - EASIEST.pressure) * grade,
-    ammo: EASIEST.ammo + (HARDEST.ammo - EASIEST.ammo) * grade,
-  };
-};
 
 type Copy = (typeof TRANSLATIONS)['en'];
 
@@ -386,117 +343,8 @@ const STRAIGHT_KINDS = new Set<DroneKind>(['cruise', 'ballistic', 'kab']);
 // Recon scouts report rather than attack: a leak costs no health or ammo.
 const SPOTTER_KINDS = new Set<DroneKind>(['basic']);
 
-// Skill is sampled over a rolling time window rather than once per wave, so an
-// elite player is recognised within the first seconds instead of ~9 waves.
-const SKILL_WINDOW_MS = 6000;
-const SKILL_MIN_SAMPLES = 4;
-const SKILL_SMOOTH_MS = 1200; // time constant; hides the adjustment from the player
-
-interface PerfEvent { t: number; kind: 'shot' | 'kill' | 'leak'; }
-
-const skillPressure = (events: PerfEvent[], now: number): number | null => {
-  let shots = 0, kills = 0, leaks = 0;
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if (now - e.t > SKILL_WINDOW_MS) break;
-    if (e.kind === 'shot') shots++;
-    else if (e.kind === 'kill') kills++;
-    else leaks++;
-  }
-  // Two taps are not evidence of anything; hold the seed until the window is real.
-  if (shots < SKILL_MIN_SAMPLES) return null;
-
-  const accuracy = Math.min(1, kills / shots);
-  const leakRate = Math.min(1, leaks / Math.max(4, shots * 0.6));
-
-  // 0 = flawless, 1 = drowning. Accuracy dominates because it is the sharper
-  // signal; leaks only ever push it up.
-  const strain = clamp(leakRate * 0.8 + (1 - accuracy) * 0.5, 0, 1);
-  return clamp(strain * 2 - 1, -1, 1);
-};
-
-// Builds the explicit ordered list of drones for a wave. Wave composition is the
-// primary difficulty lever, so it must be inspectable rather than a bare counter.
-const buildManifest = (wave: number, pressure: number, tier = 0): DroneSpec[] => {
-  // A high-tier player is an expert by definition; never withhold heavy types.
-  const struggling = pressure > 0.5 && tier < 4;
-  const pool = (Object.keys(DRONES) as DroneKind[]).filter(k => {
-    const d = DRONES[k];
-    if (d.minWave > wave) return false;
-    if (struggling && d.heavy) return false;
-    return true;
-  });
-  if (pool.length === 0) return [DRONES.basic];
-
-  // Weighted so newer/heavier kinds ramp in gradually, not all at once. A swarm
-  // pick consumes four slots, so its weight is divided down to stop clusters
-  // from crowding out every other kind (the wave would be all-swarm otherwise).
-  const weight = (k: DroneKind) => {
-    const d = DRONES[k];
-    const wavesSince = wave - d.minWave;
-    if (k === 'swarm') return Math.min(2, 0.35 + wavesSince * 0.06);
-    // Cap the heavy share: past wave ~12 an uncapped slope made every pick
-    // heavy and level 14 became a wall instead of a ramp.
-    if (d.heavy) return Math.min(3, 1 + wavesSince * 0.32);
-    return 1.2;
-  };
-  const totalW = pool.reduce((s, k) => s + weight(k), 0);
-
-  // Wave 1 is a fixed ten-target lesson, independent of tier.
-  let size = wave === 1 ? 10 : 10 + Math.floor(wave * 3) + tier * 3;
-  // Event waves already cost ~18 s of interruption (reveal, calm, surge), so
-  // they carry fewer targets — wave 5 was the first place that stacked up.
-  const eventWave = wave === 2 || wave === 3 || (wave >= 5 && wave % 3 === 2);
-  if (eventWave) size = Math.round(size * 0.85);
-  const specs: DroneSpec[] = [];
-
-  const addCluster = (kind: DroneKind) => {
-    if (kind === 'swarm') {
-      // A lone swarm drone does not read as a swarm; the cluster is the point.
-      const n = Math.min(4, size - specs.length);
-      for (let i = 0; i < n; i++) specs.push(DRONES.swarm);
-    } else {
-      specs.push(DRONES[kind]);
-    }
-  };
-
-  // Guarantee the wave's newest unlocked type actually appears, in enough
-  // numbers to be recognisable on its debut wave.
-  const newest = pool.reduce((best, k) => (DRONES[k].minWave > DRONES[best].minWave ? k : best), pool[0]);
-  addCluster(newest);
-
-  while (specs.length < size) {
-    let r = Math.random() * totalW;
-    let pick = pool[0];
-    for (const k of pool) { r -= weight(k); if (r <= 0) { pick = k; break; } }
-    addCluster(pick);
-  }
-  return specs;
-};
-
-// Ammo is derived from the wave's actual HP, not a flat drone count. Shots
-// miss — especially against fast or weaving threats — so one bullet per HP is
-// not a fair budget. The buffer still tightens with depth, but never below
-// ~2 shots per HP: level 18 must be hard, not mathematically unwinnable.
-// Tier deliberately does NOT cut ammo: it already adds drones and speed.
-const ammoForManifest = (specs: DroneSpec[], _tier = 0, wave = 1) => {
-  const totalHp = specs.reduce((s, d) => s + d.hp, 0);
-  const buffer = Math.max(2.1, 3.4 - ((Math.min(wave, 21) - 1) / 20) * 1.3);
-  return Math.max(1, Math.round(totalHp * buffer));
-};
-
-// Ammo follows the wave's real HP budget. Wave 1 gives ten targets, not ten
-// bullets — a missed shot must not end the lesson early. A player under help
-// gets a wider buffer: running dry is never a fun way to lose.
-const ammoForWave = (specs: DroneSpec[], tier: number, wave: number, ammoMult: number, anthem: boolean, pressure = 0) =>
-  Math.round(ammoForManifest(specs, tier, wave) * ammoMult * (anthem ? 1.21 : 1) * (1 + Math.max(0, pressure) * 0.4));
-
-// A leak costs more ammo the deeper into the campaign you are.
-const leakPenalty = (wave: number) => 8 + Math.round(Math.min(wave, 21) * 0.8);
-
-const waveNewTypes = (wave: number, pressure: number, tier = 0) =>
-  (Object.keys(DRONES) as DroneKind[])
-    .filter(k => DRONES[k].minWave === wave && !(pressure > 0.5 && tier < 4 && DRONES[k].heavy));
+// Time constant for the pressure ease; hides the adjustment from the player.
+const SKILL_SMOOTH_MS = 1200;
 
 interface Enemy { id: number; x: number; y: number; vx: number; vy: number; width: number; height: number; kind: DroneKind; hp: number; maxHp: number; phase: number; warp: number; bombed?: boolean; doom?: boolean; flash?: boolean; z?: number; }
 interface Missile {
@@ -526,6 +374,11 @@ const playSound = (type: 'shoot' | 'explosion' | 'hit', muted?: boolean, volMult
     const gainNode = audioCtx.createGain();
     osc.connect(gainNode);
     gainNode.connect(audioCtx.destination);
+    // One shot, one graph: disconnect when the source ends so a long run does
+    // not leave thousands of gain nodes wired to the destination.
+    osc.onended = () => {
+      try { osc.disconnect(); gainNode.disconnect(); } catch {}
+    };
     
     const now = audioCtx.currentTime;
     const vol = 0.15 * volMult;
@@ -547,6 +400,9 @@ const playSound = (type: 'shoot' | 'explosion' | 'hit', muted?: boolean, volMult
        gainLow.gain.exponentialRampToValueAtTime(0.0003, now + 1.5);
        oscLow.connect(gainLow);
        gainLow.connect(audioCtx.destination);
+       oscLow.onended = () => {
+         try { oscLow.disconnect(); gainLow.disconnect(); } catch {}
+       };
        oscLow.start(now);
        oscLow.stop(now + 1.5);
 
@@ -594,7 +450,7 @@ const playTruckEngine = (audio: HTMLAudioElement | null, muted?: boolean) => {
 // Patterns are long enough to actually be felt, not just technically "on".
 const triggerHaptic = (type: 'shot' | 'kill' | 'combo' | 'hit' | 'leak') => {
   if (!navigator.vibrate) {
-    (window as any).__lastHaptic = { type, supported: false };
+    if (isDebug()) debugProbe('__lastHaptic', { type, supported: false });
     return;
   }
   const patterns: Record<typeof type, number | number[]> = {
@@ -602,9 +458,9 @@ const triggerHaptic = (type: 'shot' | 'kill' | 'combo' | 'hit' | 'leak') => {
   };
   try {
     const ok = navigator.vibrate(patterns[type]);
-    (window as any).__lastHaptic = { type, supported: true, ok, at: Date.now() };
+    if (isDebug()) debugProbe('__lastHaptic', { type, supported: true, ok, at: Date.now() });
   } catch (e) {
-    (window as any).__lastHaptic = { type, supported: true, ok: false, error: String(e) };
+    if (isDebug()) debugProbe('__lastHaptic', { type, supported: true, ok: false, error: String(e) });
   }
 };
 
@@ -715,6 +571,10 @@ export default function App() {
 
   const captureEndStats = () => {
     const g = game.current;
+    // Four paths end a run (host stop, Escape, death, the win card). The run is
+    // recorded once: a second call would save the same run twice.
+    if (g.statsCaptured) return;
+    g.statsCaptured = true;
     // Record the wave best here, not in signScore — most players never sign.
     let stored: Record<number, number> = {};
     try { stored = JSON.parse(localStorage.getItem('drones_best_by_level') || '{}') || {}; } catch {}
@@ -729,7 +589,7 @@ export default function App() {
     const score = g.score;
     // The end screen's slider opens on the wave that just ended, so retrying
     // that wave is one tap.
-    setSelectedLevel(Math.max(1, Math.min(21, g.wave)));
+    setSelectedLevel(Math.max(1, Math.min(MAX_WAVE, g.wave)));
     // Average assistance the run actually received, 0..1.
     const handicap = g.handicapMs > 0 ? g.handicapSum / g.handicapMs : Math.max(0, g.pressure);
     const record: RunRecord = {
@@ -807,10 +667,10 @@ export default function App() {
       if (starTimer) clearTimeout(starTimer);
       starTimer = setTimeout(() => { if (alive) setStarTrain(0); }, 48000);
     };
-    void ensureSatellites().then(() => { if (alive) tick(); });
-    // The Starlink TLEs are a megabyte: fetch them after the stations have
-    // landed so the first pass of the evening never waits on them.
     void ensureSatellites()
+      .then(() => { if (alive) tick(); })
+      // The Starlink TLEs are a megabyte: fetch them after the stations have
+      // landed so the first pass of the evening never waits on them.
       .then(() => ensureStarlink())
       .then(() => { if (alive) tickStars(); });
     const id = setInterval(() => { tick(); tickStars(); }, 15000);
@@ -903,18 +763,14 @@ export default function App() {
   const [reminderPending, setReminderPending] = useState(() => readReminder());
   // The all-clear names the player's own city when the network says which.
   const [city, setCity] = useState(() => cachedCity());
-  const [addict, setAddict] = useState(false);
   // One art set. The pack picker was a second decision nobody needed.
   const iconPack: IconPack = 'russian';
   const [disruption, setDisruption] = useState<'starlink' | 'blackout' | null>(null);
   const disruptionRef = useRef<'starlink' | 'blackout' | null>(null);
-  const [disruptSeconds, setDisruptSeconds] = useState(0);
-  const [disruptTotal, setDisruptTotal] = useState(10);
   // The first seconds of an event are an announcement, not a status chip: the
   // sky itself changes, so the message has to win the player's attention.
   const [disruptAnnounce, setDisruptAnnounce] = useState(false);
   const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const disruptSecondsRef = useRef(0);
   // The outage announces itself before the lights go: the footer bolts flicker
   // and a countdown runs, so the blackout never feels like a bug.
   const [powerWarn, setPowerWarn] = useState(0);
@@ -927,9 +783,6 @@ export default function App() {
     if (disruptionRef.current === kind) return;
     disruptionRef.current = kind;
     setDisruption(kind);
-    const secs = kind ? 10 : 0;
-    disruptSecondsRef.current = secs;
-    setDisruptSeconds(secs);
     if (kind) {
       setDisruptAnnounce(true);
       if (announceTimerRef.current) clearTimeout(announceTimerRef.current);
@@ -943,6 +796,9 @@ export default function App() {
   // stops itself and asks whether they are still there.
   const [autoPause, setAutoPause] = useState(false);
   const autoPauseRef = useRef(false);
+  // A long press on the moon or a satellite pauses into its details instead of
+  // the ceasefire card.
+  const [skyCard, setSkyCard] = useState<SkyCard | null>(null);
   const lastTapRef = useRef(0);
   // Hold the pause card and it steps aside: some people pause precisely to
   // look at the sky. Let go and it is a pause screen again, not a resume.
@@ -1129,22 +985,8 @@ export default function App() {
     startGame();
   };
 
-  // Quitting shows the end card so the run can be reviewed. This puts the same
-  // run back where it was — no reset, no new game, no lost score.
-  const returnToGame = () => {
-    const g = game.current;
-    if (g.health <= 0) return;
-    g.gameOverReported = false;
-    pausedRef.current = false;
-    resumeAtRef.current = 0;
-    setPaused(false);
-    setPauseFading(false);
-    gameStateRef.current = 'playing';
-    setGameState('playing');
-    notifyMusicPaused(false);
-    if (window.parent) window.parent.postMessage({ type: 'ODESAPLAY_GAME_STARTED' }, window.location.origin);
-  };
-
+  // Quitting shows the end card so the run can be reviewed.
+  
   const [recovering, setRecovering] = useState(false);
   const recoveringRef = useRef(false);
   const [engineVersion, setEngineVersion] = useState(0);
@@ -1222,7 +1064,6 @@ export default function App() {
   const lastCheatCheckRef = useRef(0);
   const cheatLevelRef = useRef<'none' | 'soft' | 'hard'>('none');
   const chillUntilRef = useRef(0);
-  const [cheatNotice, setCheatNotice] = useState<'soft' | 'hard' | null>(null);
   const [runs, setRuns] = useState<RunRecord[]>(() => loadRuns());
   const runsRef = useRef(runs);
   useEffect(() => { runsRef.current = runs; }, [runs]);
@@ -1262,7 +1103,7 @@ export default function App() {
       const vw = window.innerWidth, vh = window.innerHeight;
       const sw = window.screen.width, sh = window.screen.height;
       const fills = Math.abs(vw - sw) <= 4 && Math.abs(vh - sh) <= 4;
-      (window as any).__fullscreenCheck = { api, fills, vw, vh, sw, sh };
+      debugProbe('__fullscreenCheck', { api, fills, vw, vh, sw, sh });
       return api || fills;
     } catch { return false; }
   };
@@ -1298,18 +1139,18 @@ export default function App() {
       const saved = tierOf(parseInt(localStorage.getItem('drones_tier') || '0', 10) || 0);
       tierRef.current = saved;
       setTier(saved);
-      const reached = clamp(parseInt(localStorage.getItem('drones_max_wave') || '1', 10) || 1, 1, 21);
+      const reached = clamp(parseInt(localStorage.getItem('drones_max_wave') || '1', 10) || 1, 1, MAX_WAVE);
       setMaxLevel(reached);
       // Start two levels back from the best run — a nudge to replay, not restart.
-      setSelectedLevel(clamp(reached - 2, 1, 21));
+      setSelectedLevel(clamp(reached - 2, 1, MAX_WAVE));
       // A shared challenge link carries the sender's score, wave and initials.
       const q = new URLSearchParams(window.location.search);
       const by = (q.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
       if (by) localStorage.setItem('drones_referrer', by);
-      const w = clamp(parseInt(q.get('w') || '', 10) || 0, 1, 21);
+      const w = clamp(parseInt(q.get('w') || '', 10) || 0, 1, MAX_WAVE);
       const beat = parseInt(q.get('beat') || '', 10) || 0;
-      if (w) { setMaxLevel(21); setSelectedLevel(w); }
-      if (beat > 0) setChallenge({ score: beat, wave: w || 21, by: by || 'AAA' });
+      if (w) { setMaxLevel(MAX_WAVE); setSelectedLevel(w); }
+      if (beat > 0) setChallenge({ score: beat, wave: w || MAX_WAVE, by: by || 'AAA' });
     } catch {}
   }, []);
 
@@ -1432,40 +1273,39 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (window.Odesa) {
-      if (window.Odesa.onConfig) {
-        window.Odesa.onConfig((config: any) => {
-          setLang(config.lang === 'uk' ? 'uk' : 'en');
-          setIsMuted(!(config.sound !== false && config.sfxEnabled !== false));
-          if (typeof config.sfxEnabled === 'boolean') _soundEnabled = config.sfxEnabled;
-          setSfxOn(config.sfxEnabled !== false);
-          setMusicOn(config.musicEnabled !== false);
-          setAnthem(config.anthem === true);
-          if (typeof config.dronesRank === 'number') setGlobalRank(config.dronesRank);
-          if (config.splashItems) setSplashItems(config.splashItems);
-        });
-      }
-      const stopHandler = () => {
-        const finalScore = game.current.score;
-        notifyMusicPaused(false);
-        setFinalScore(finalScore);
-        captureEndStats();
-        setGameState('gameover');
-        if (window.Odesa?.gameOver) window.Odesa.gameOver(finalScore, game.current.wave);
-        else if (window.Odesa?.saveScore) window.Odesa.saveScore(finalScore);
-      };
-      if (window.Odesa.onStop) {
-        window.Odesa.onStop(stopHandler);
-      }
-      if (window.Odesa.ready) window.Odesa.ready();
-      if (window.Odesa.onPause) window.Odesa.onPause(pauseGame);
-      if (window.Odesa.onResume) window.Odesa.onResume(resumeGame);
-      return () => {
-        if ((window.Odesa as any)?._removeStopListener) {
-          (window.Odesa as any)._removeStopListener(stopHandler);
-        }
-      };
-    }
+    const Odesa = window.Odesa;
+    if (!Odesa) return;
+    const onConfig = (config: any) => {
+      setLang(config.lang === 'uk' ? 'uk' : 'en');
+      setIsMuted(!(config.sound !== false && config.sfxEnabled !== false));
+      if (typeof config.sfxEnabled === 'boolean') _soundEnabled = config.sfxEnabled;
+      setSfxOn(config.sfxEnabled !== false);
+      setMusicOn(config.musicEnabled !== false);
+      setAnthem(config.anthem === true);
+      if (typeof config.dronesRank === 'number') setGlobalRank(config.dronesRank);
+      if (config.splashItems) setSplashItems(config.splashItems);
+    };
+    const stopHandler = () => {
+      const finalScore = game.current.score;
+      notifyMusicPaused(false);
+      setFinalScore(finalScore);
+      captureEndStats();
+      setGameState('gameover');
+      if (Odesa.gameOver) Odesa.gameOver(finalScore, game.current.wave);
+      else if (Odesa.saveScore) Odesa.saveScore(finalScore);
+    };
+    if (Odesa.onConfig) Odesa.onConfig(onConfig);
+    if (Odesa.onStop) Odesa.onStop(stopHandler);
+    if (Odesa.ready) Odesa.ready();
+    if (Odesa.onPause) Odesa.onPause(pauseGame);
+    if (Odesa.onResume) Odesa.onResume(resumeGame);
+    return () => {
+      const host = Odesa as unknown as Record<string, ((cb: unknown) => void) | undefined>;
+      host._removeConfigListener?.(onConfig);
+      host._removeStopListener?.(stopHandler);
+      host._removePauseListener?.(pauseGame);
+      host._removeResumeListener?.(resumeGame);
+    };
   }, []);
 
   // Host's Escape/back gesture asks this game for its end card, never a hard
@@ -1530,6 +1370,7 @@ export default function App() {
     // Set when health hits zero; the card waits until this passes so the
     // blast that killed the run is still on screen when it lands.
     dyingUntil: 0,
+    statsCaptured: false,
     gameOverReported: false
   });
 
@@ -1543,17 +1384,11 @@ export default function App() {
   }, [t.title]);
 
   useEffect(() => {
-    let live = true;
-    // The sky is the sky over this latitude, not a random field.
+    // The sky is the sky over Odesa, not a random field. The city line always
+    // speaks for Odesa: there is no third-party location lookup any more.
     const seed = cachedLocation();
     setObserver(seed.lat, seed.lon);
-    void resolveCity().then(c => {
-      if (!live || !c) return;
-      setCity(c);
-      const loc = cachedLocation();
-      setObserver(loc.lat, loc.lon);
-    });
-    return () => { live = false; };
+    setCity(cachedCity());
   }, []);
 
   // A real alert pauses the run once, silently, and only on the edge of
@@ -1612,6 +1447,9 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      // These are owner tools, not player controls: 'a' also has to stay out of
+      // the way of typing initials, and 'm' must not spawn a MiG mid-run.
+      if (!adminUnlockedRef.current) return;
       const k = e.key.toLowerCase();
       if (k === 'a') {
         e.preventDefault();
@@ -1673,7 +1511,7 @@ export default function App() {
     if (!el) return selectedLevel;
     const r = el.getBoundingClientRect();
     const t = clamp((clientX - r.left) / Math.max(1, r.width), 0, 1);
-    return clamp(Math.floor(t * 21) + 1, 1, maxLevel);
+    return clamp(Math.floor(t * MAX_WAVE) + 1, 1, maxLevel);
   };
   const onRailDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -1720,10 +1558,6 @@ export default function App() {
 
   // The start screen shows the same oko art that flies in play, not stand-in
   // glyphs — every row's picture now matches its threat type.
-  const threatPic = (kind: DroneKind, unlocked: boolean, size = 'h-4 w-4') => (
-    <img src={threatArtUrl(kind, iconPack)} alt="" className={`${size} shrink-0 object-contain`}
-      style={{ opacity: unlocked ? 0.9 : 0.25 }} />
-  );
 
   // Each wave the truck picks a new parking spot. The entry side is always the
   // far side, so it never creeps in for a token 1px, and that side is also the
@@ -1788,7 +1622,7 @@ export default function App() {
     gameClockRef.current = 0;
     aimPointRef.current = null;
     const now = gameNow();
-    const startWave = clamp(selectedLevel, 1, 21);
+    const startWave = clamp(selectedLevel, 1, MAX_WAVE);
     const startScore = 0;
 
     const preset = difficulty;
@@ -1829,6 +1663,7 @@ export default function App() {
       migAssists: 0,
       relief: 0, shotTimes: [],
       dyingUntil: 0,
+      statsCaptured: false,
       gameOverReported: false,
     };
     playTruckEngine(truckEngineRef.current, game.current.muted);
@@ -1844,6 +1679,7 @@ export default function App() {
     // A fresh run is watching: the idle check starts from zero.
     autoPauseRef.current = false;
     setAutoPause(false);
+    setSkyCard(null);
     lastTapRef.current = performance.now();
     setGameState('playing');
     if (window.parent) window.parent.postMessage({ type: 'ODESAPLAY_GAME_STARTED' }, window.location.origin);
@@ -1903,15 +1739,8 @@ export default function App() {
     const engineConfig = {
       iconPack,
       threatArt: THREAT_ART as Record<string, string>,
-      lang,
       lowAmmoLabel: TRANSLATIONS[lang].lowAmmo,
       outOfAmmoLabel: TRANSLATIONS[lang].outOfAmmo,
-      waveLabel: TRANSLATIONS[lang].wave,
-      newThreatLabel: TRANSLATIONS[lang].newThreat,
-      threatLabel: (kind: string) => {
-        const key = `drone${kind[0].toUpperCase()}${kind.slice(1)}`;
-        return (TRANSLATIONS[lang] as unknown as Record<string, string>)[key] || kind;
-      },
     };
 
     (async () => {
@@ -1939,6 +1768,19 @@ export default function App() {
             x: clamp((e.clientX - r.left) / Math.max(1, r.width) * engineW, 0, engineW),
             y: clamp((e.clientY - r.top) / Math.max(1, r.height) * engineH, 0, engineH),
           };
+        };
+        const skyTargetAt = (ex: number, ey: number, cx: number, cy: number): SkyCard | null => {
+          const moon = engine?.moonInfo() ?? null;
+          if (moon && Math.hypot(ex - moon.x, ey - moon.y) <= Math.max(26, moon.r)) {
+            return { kind: 'moon', illum: moon.illum, alt: moon.alt, az: moon.az, waxing: moon.waxing };
+          }
+          for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-sat]'))) {
+            const r = el.getBoundingClientRect();
+            if (cx >= r.left - 8 && cx <= r.right + 8 && cy >= r.top - 8 && cy <= r.bottom + 8) {
+              return { kind: 'sat', name: el.dataset.sat || 'SATELLITE' };
+            }
+          }
+          return null;
         };
         const down = (e: PointerEvent) => {
           const g = game.current;
@@ -1975,6 +1817,8 @@ export default function App() {
               timer: setTimeout(() => {
                 holdPauseRef.current = null;
                 if (!pausedRef.current) {
+                  const hit = skyTargetAt(p.x, p.y, e.clientX, e.clientY);
+                  if (hit) setSkyCard(hit);
                   holdPausedIdRef.current = e.pointerId;
                   pauseGame();
                 }
@@ -2024,7 +1868,7 @@ export default function App() {
           e.preventDefault();
           const off = aimOffsetRef.current;
           off.x = clamp(off.x + e.deltaX * 0.35, -120, 120);
-          (window as any).__mouseTuning = { ...(window as any).__mouseTuning, tilt: off.x };
+          debugPatch('__mouseTuning', { tilt: off.x });
         };
         const side = (e: MouseEvent) => {
           if (e.button !== 3 && e.button !== 4) return;
@@ -2127,7 +1971,7 @@ export default function App() {
         const pollMs = pollRef.current.ms;
         const fastAim = pollMs > 0 && pollMs < 8;
         const radius = assisted ? 60 : (precision ? 18 : 28) * (fastAim ? 1.08 : 1);
-        (window as any).__mouseTuning = { pollMs, fastAim, tilt: aimOffsetRef.current.x };
+        if (isDebug()) debugPatch('__mouseTuning', { pollMs, fastAim, tilt: aimOffsetRef.current.x });
         const speed = 900;
         const missileId = g.missileCount++;
         g.missiles.push({
@@ -2157,6 +2001,9 @@ export default function App() {
         y: clamp(pointerRef.current.y + aimOffsetRef.current.y, 0, engineH),
       });
 
+      // Reused by every frame: the set of enemy ids that died this frame.
+      const deadIds = new Set<number>();
+
       const updatePhysics = (timeMs: number) => {
         // Quitting to the end screen must freeze the run, not let drones keep
         // leaking behind the card. The death path has its own later guard.
@@ -2184,7 +2031,7 @@ export default function App() {
         // A blackout is a beat, not a level. Four seconds in the dark, six by
         // the end of the run; the old ramp ran to fifteen, and with the second
         // drop that was half a minute of a screen with nothing on it.
-        const maxDur = 3400 + (g.wave / 21) * 2800 * (hard ? 1 : 0.65);
+        const maxDur = 3400 + (g.wave / MAX_WAVE) * 2800 * (hard ? 1 : 0.65);
         const duration = 3200 + Math.random() * Math.max(0, maxDur - 3200);
 
         if (g.disruptKind && timeMs >= g.disruptUntil) {
@@ -2192,7 +2039,7 @@ export default function App() {
           // A short outage that snaps back is the tease, not the repair: the
           // grid drops again a moment later and stays down for a long stretch,
           // which is how it actually goes.
-          const wasShort = g.disruptDur > 0 && g.disruptDur <= 6500;
+          const wasShort = g.disruptDur > 0 && g.disruptDur <= 4200;
           g.disruptKind = null;
           setDisruptionKind(null);
           // The false calm: spawns stop for three seconds, then the fake-out.
@@ -2213,10 +2060,9 @@ export default function App() {
         if (g.fakeBlackoutAt > 0 && timeMs >= g.fakeBlackoutAt) {
           g.fakeBlackoutAt = 0;
           g.disruptKind = 'blackout';
-          g.disruptDur = 4000 + Math.random() * 2000;
+          g.disruptDur = 3500 + Math.random() * 1500;
           g.disruptUntil = timeMs + g.disruptDur;
           g.disruptSpawnAt = timeMs + 1200;
-          setDisruptTotal(g.disruptDur);
           setDisruptionKind('blackout');
           // "…or not" lands on the dark, not before it.
           setFakeOut(true);
@@ -2252,7 +2098,7 @@ export default function App() {
         }
 
         const scheduled = (g.wave === 2 || g.wave === 3
-          || (g.wave >= 5 && g.wave - g.lastScheduledWave >= 3))
+          || (g.wave >= 5 && g.wave - g.lastScheduledWave >= 4))
           && g.wave !== g.lastScheduledWave;
         const halfway = Math.ceil(g.waveTargets * 0.5);
         if (!g.disruptKind && !g.holdKind && scheduled && g.waveKills >= halfway
@@ -2291,7 +2137,6 @@ export default function App() {
               g.manifest.push(...buildManifest(g.wave, g.pressure, tier).slice(0, 4));
               g.waveTargets = g.manifest.length;
             }
-            setDisruptTotal(duration);
             setDisruptionKind(held);
             triggerHaptic('hit');
             powerWarnRef.current = 0;
@@ -2304,13 +2149,6 @@ export default function App() {
               powerWarnRef.current = secs;
               setPowerWarn(secs);
             }
-          }
-        }
-        if (g.disruptKind) {
-          const secs = Math.max(0, Math.ceil((g.disruptUntil - timeMs) / 1000));
-          if (secs !== disruptSecondsRef.current) {
-            disruptSecondsRef.current = secs;
-            setDisruptSeconds(secs);
           }
         }
         if (g.health <= 0 && g.dyingUntil === 0) {
@@ -2364,10 +2202,7 @@ export default function App() {
               g.ammo = Math.max(1, Math.round(g.ammo * 0.5));
               chillUntilRef.current = timeMs + 1500;
             }
-            if (level !== 'none') {
-              setCheatNotice(level);
-              setTimeout(() => setCheatNotice(null), 1600);
-            }
+            // The score and ammo already paid for the cadence; nothing is shown.
           }
         }
         if (g.migFlash > 0) g.migFlash = Math.max(0, g.migFlash - dt);
@@ -2407,9 +2242,11 @@ export default function App() {
 
         if (Math.abs(toTarget) < 0.5 && g.truckVX === 0) {
           const centre = w / 2 + g.truckX;
-          const threat = g.enemies
-            .filter(e => e.kind !== 'aviation' && e.y > h * 0.55)
-            .sort((a, b) => b.y - a.y)[0];
+          let threat: Enemy | null = null;
+          for (const e of g.enemies) {
+            if (e.kind === 'aviation' || e.y <= h * 0.55) continue;
+            if (!threat || e.y > threat.y) threat = e;
+          }
           if (threat && Math.abs(threat.x - centre) < 72) {
             const range = Math.max(36, (w - TRUCK_BODY_W) / 2 - 12);
             const dir = centre >= threat.x ? 1 : -1;
@@ -2441,9 +2278,11 @@ export default function App() {
         // where the nearest visible threat will be when the shot arrives.
         // It is gone for good after three assisted kills in a row.
         if (g.wave === 1 && g.tutorialStreak < 3 && !g.threatKind) {
-          const target = g.enemies
-            .filter(e => e.y > 30 && e.y < h - 90)
-            .sort((a, b) => b.y - a.y)[0];
+          let target: Enemy | null = null;
+          for (const e of g.enemies) {
+            if (e.y <= 30 || e.y >= h - 90) continue;
+            if (!target || e.y > target.y) target = e;
+          }
           if (target) {
             const pivot = gunPivotAt(w, h, g.truckX);
             const gx = pivot.x;
@@ -2634,7 +2473,7 @@ export default function App() {
               g.waveTargets = 10;
               g.ammo += Math.ceil(remaining * 1.5);
               g.nextSpawn = timeMs + 900;
-            } else if (g.wave >= 21 && g.waveKills > 0) {
+            } else if (g.wave >= MAX_WAVE && g.waveKills > 0) {
               // Wave 21 cleared: the campaign is won. Freeze the run and show
               // a victory card instead of sailing into endless waves.
               if (!g.gameOverReported) {
@@ -2655,7 +2494,7 @@ export default function App() {
                 if (window.Odesa) (window.Odesa as any).gameOver(g.score, g.wave);
               }
               return;
-            } else if (g.wave >= 21) {
+            } else if (g.wave >= MAX_WAVE) {
               // Seeded at wave 21 but nothing was ever shot down — a fast
               // restart must not insta-win. Re-seed the wave and play it.
               g.manifest = buildManifest(g.wave, g.pressure, tier);
@@ -2667,7 +2506,7 @@ export default function App() {
               g.wave++;
               try {
                 const seen = parseInt(localStorage.getItem('drones_max_wave') || '1', 10) || 1;
-                if (g.wave > seen) localStorage.setItem('drones_max_wave', String(Math.min(21, g.wave)));
+                if (g.wave > seen) localStorage.setItem('drones_max_wave', String(Math.min(MAX_WAVE, g.wave)));
               } catch (e) {}
               g.manifest = buildManifest(g.wave, g.pressure, tier);
               g.manifestIndex = 0;
@@ -2784,8 +2623,14 @@ export default function App() {
           }
         }
 
+        // One removal point for the whole enemy walk. Splicing inside it was
+        // what let a MiG clearance remove the indices under the outer loop and
+        // leave the dead MiG alive to score again. Kills are collected by id
+        // and dropped once, after the walk.
+        deadIds.clear();
         for (let i = g.enemies.length - 1; i >= 0; i--) {
           const e = g.enemies[i];
+          if (deadIds.has(e.id)) continue;
           e.x += e.vx * s; e.y += e.vy * s;
           // Bombs fall like bombs, not like balloons: gravity keeps the last
           // stretch short instead of a three-second crawl.
@@ -2807,15 +2652,7 @@ export default function App() {
             e.vy += (wantVy - e.vy) * pull * 0.5;
           }
 
-          if (e.warp > 0) {
-            e.warp = Math.max(0, e.warp - Math.min(dt, 50));
-            if (e.warp === 0) {
-              const spec = DRONES[e.kind];
-              // Must use the same normalised scale as spawn. The raw spec
-              // scale is for the old 48 px sprite; oko art is ~400 px, so a
-              // warped-in aviation/KAB came back enormous.
-            }
-          }
+          if (e.warp > 0) e.warp = Math.max(0, e.warp - Math.min(dt, 50));
 
           if (e.kind === 'weaver' || e.kind === 'fpv') {
             // Fixed-amplitude sweep rather than wall bouncing: predictable
@@ -2857,7 +2694,7 @@ export default function App() {
             // The warning pass leaves the far edge without hitting the city.
             if ((e.vx > 0 && e.x > w + e.width) || (e.vx < 0 && e.x < -e.width)) {
               if (e.kind === 'aviation') g.migAssists = Math.min(3, (g.migAssists || 0) + 1);
-              g.enemies.splice(i, 1);
+              deadIds.add(e.id);
               continue;
             }
           } else if (e.kind === 'diver') {
@@ -2867,7 +2704,7 @@ export default function App() {
             const cw = 30 * DRONES.diver.scale * e.z;
             e.width = cw; e.height = cw;
             if (e.x < -e.width || e.x > w + e.width) {
-              g.enemies.splice(i, 1);
+              deadIds.add(e.id);
               continue;
             }
           } else if (e.x < 0 || e.x > w) {
@@ -2923,7 +2760,7 @@ export default function App() {
               spawnExplosion(e.x, h - 62, '#fdba74', 40);
               g.groundHits.push({ x: e.x, born: timeMs });
               g.health -= 10; g.damageTaken += 10;
-              g.enemies.splice(i, 1);
+              deadIds.add(e.id);
               continue;
             }
             g.perf.push({ t: timeMs, kind: 'leak' });
@@ -2935,9 +2772,14 @@ export default function App() {
             if (SPOTTER_KINDS.has(e.kind)) {
               // A scout that gets through pings and marks the next threat
               // instead of hurting the city. No damage, no ammo loss.
-              const next = g.enemies
-                .filter(o => o.id !== e.id && o.y > 20 && o.y < h - 90)
-                .sort((a, b) => b.y - a.y)[0];
+              const next = (() => {
+                let best: Enemy | null = null;
+                for (const o of g.enemies) {
+                  if (o.id === e.id || o.y <= 20 || o.y >= h - 90) continue;
+                  if (!best || o.y > best.y) best = o;
+                }
+                return best;
+              })();
               if (next) {
                 g.assistTargetId = next.id;
                 g.assistPoint = { x: next.x, y: next.y };
@@ -2947,7 +2789,7 @@ export default function App() {
                 x: e.x, y: e.y - 22, life: 900 });
               spawnExplosion(e.x, e.y, '#22d3ee', 10);
               playSound('shoot', g.muted, 0.4);
-              g.enemies.splice(i, 1);
+              deadIds.add(e.id);
               continue;
             }
             // Everything that reaches the city line rocks the skyline there:
@@ -2970,7 +2812,7 @@ export default function App() {
               playSound('hit', g.muted); triggerHaptic('hit');
               spawnExplosion(e.x, e.y, '#ef4444', 15);
             }
-            g.enemies.splice(i, 1);
+            deadIds.add(e.id);
             continue;
           }
 
@@ -3047,7 +2889,7 @@ export default function App() {
                 let shockBlasts = 0;
                 for (let j = g.enemies.length - 1; j >= 0; j--) {
                   const o = g.enemies[j];
-                  if (o.id === e.id) continue;
+                  if (o.id === e.id || deadIds.has(o.id)) continue;
                   const os = DRONES[o.kind];
                   g.score += Math.max(1, Math.round(os.score / 2));
                   g.kills++; g.waveKills++;
@@ -3066,7 +2908,7 @@ export default function App() {
                       retro: g.wave <= 5,
                     });
                   }
-                  g.enemies.splice(j, 1);
+                  deadIds.add(o.id);
                 }
                 g.assistTargetId = null;
                 g.assistMissileId = null;
@@ -3114,13 +2956,14 @@ export default function App() {
               if (spec.score > 1) {
                 g.floatingTexts.push({ id: Math.random().toString(), text: `+${spec.score}`, x: e.x, y: e.y - 30, life: 900 });
               }
-              g.enemies.splice(i, 1);
+              deadIds.add(e.id);
             } else {
               playSound('hit', g.muted, 0.5);
               spawnExplosion(e.x, e.y, '#fcd34d', 8);
             }
           }
         }
+        g.enemies = removeDead(g.enemies, deadIds);
 
         // Confidence shortcut: three clean kills and wave 1 is done. A player
         // who can already lead a target should not sit through the lesson.
@@ -3165,15 +3008,27 @@ export default function App() {
         if (g.lowAmmoTimer > 0) g.lowAmmoTimer -= dt;
 
         // Live motion probe: ordnance should show vx ~0 and rotation 0.
-        const motion = ((window as any).__threatMotion ||= {});
-        for (const kind of STRAIGHT_KINDS) {
-          const e = g.enemies.filter(o => o.kind === kind).slice(-1)[0];
-          motion[kind] = e
-            ? { vx: +e.vx.toFixed(2), vy: +e.vy.toFixed(2),
-                x: +e.x.toFixed(1), rotation: 0 }
-            : null;
+        if (isDebug()) {
+          const motion = ((window as any).__threatMotion ||= {});
+          for (const kind of STRAIGHT_KINDS) {
+            const e = g.enemies.filter(o => o.kind === kind).slice(-1)[0];
+            motion[kind] = e
+              ? { vx: +e.vx.toFixed(2), vy: +e.vy.toFixed(2),
+                  x: +e.x.toFixed(1), rotation: 0 }
+              : null;
+          }
         }
       };
+
+      // Views the renderer reads synchronously inside one sync() call. Reusing
+      // the arrays and their objects removes the per-frame garbage the old
+      // five .map() calls produced at 60 fps.
+      const enemyViews: EnemyView[] = [];
+      const missileViews: MissileView[] = [];
+      const particleViews: ParticleView[] = [];
+      const blastViews: EngineBlastView[] = [];
+      const textViews: TextView[] = [];
+      const pulseViews: SpawnPulseView[] = [];
 
       const syncVisuals = () => {
         const g = game.current;
@@ -3187,7 +3042,8 @@ export default function App() {
         const now = isPaused && peekRef.current ? performance.now() : gameNow();
         const tx = TRANSLATIONS[g.currentLang];
 
-        const enemies = g.enemies.map(e => {
+        let ei = 0;
+        for (const e of g.enemies) {
           const spec = DRONES[e.kind];
           const lateral = (e.kind === 'weaver' || e.kind === 'fpv')
             ? Math.cos(e.phase) * 90 * (e.kind === 'fpv' ? 2.4 : 1.4)
@@ -3216,30 +3072,64 @@ export default function App() {
             alpha = Math.min(1, 0.45 + p * 1.6);
             tint = p < 0.15 ? 0xffffff : spec.tint;
           }
-          return {
-            id: e.id, kind: e.kind, x: e.x, y: e.y, angle, scale, alpha, tint,
-            flip: e.kind === 'aviation' && e.vx > 0,
-          };
-        });
+          const v = (enemyViews[ei] ||= {
+            id: 0, kind: '', x: 0, y: 0, angle: 0, scale: 1, alpha: 1, tint: 0,
+          });
+          v.id = e.id; v.kind = e.kind; v.x = e.x; v.y = e.y;
+          v.angle = angle; v.scale = scale; v.alpha = alpha; v.tint = tint;
+          v.flip = e.kind === 'aviation' && e.vx > 0;
+          ei++;
+        }
+        enemyViews.length = ei;
 
-        const missiles = g.missiles.map(m => ({
-          x: m.x, y: m.y, vx: m.vx, vy: m.vy,
-          state: m.state, radius: m.radius, hits: m.hits ?? 0, alpha: 1,
-        }));
+        let mi = 0;
+        for (const m of g.missiles) {
+          const v = (missileViews[mi] ||= {
+            x: 0, y: 0, vx: 0, vy: 0, state: 'flying', radius: 0, hits: 0, alpha: 1,
+          });
+          v.x = m.x; v.y = m.y; v.vx = m.vx; v.vy = m.vy;
+          v.state = m.state; v.radius = m.radius; v.hits = m.hits ?? 0; v.alpha = 1;
+          mi++;
+        }
+        missileViews.length = mi;
 
-        const particles = g.particles.map(p => ({
-          x: p.x, y: p.y, life: p.life,
-          color: typeof p.color === 'number' ? p.color : parseInt(String(p.color).replace('#', ''), 16) || 0xffffff,
-        }));
+        let pi = 0;
+        for (const p of g.particles) {
+          const v = (particleViews[pi] ||= { x: 0, y: 0, life: 0, color: 0xffffff });
+          v.x = p.x; v.y = p.y; v.life = p.life;
+          v.color = typeof p.color === 'number' ? p.color : parseInt(String(p.color).replace('#', ''), 16) || 0xffffff;
+          pi++;
+        }
+        particleViews.length = pi;
 
-        const blasts = g.blasts.map(b => ({
-          id: b.id, x: b.x, y: b.y, born: b.born, style: b.style, radius: b.radius, seed: b.seed, kind: b.kind, tint: b.tint, retro: b.retro,
-        }));
+        let bi = 0;
+        for (const b of g.blasts) {
+          const v = (blastViews[bi] ||= {
+            id: 0, x: 0, y: 0, born: 0, style: 'simple', radius: 0, seed: 0, kind: '', tint: 0,
+          });
+          v.id = b.id; v.x = b.x; v.y = b.y; v.born = b.born; v.style = b.style;
+          v.radius = b.radius; v.seed = b.seed; v.kind = b.kind; v.tint = b.tint; v.retro = b.retro;
+          bi++;
+        }
+        blastViews.length = bi;
 
-        const texts = g.floatingTexts.map(ft => ({
-          text: ft.text, x: ft.x, y: ft.y, life: ft.life,
-          maxLife: ft.big ? 1600 : 1500, big: ft.big, bullet: ft.bullet,
-        }));
+        let ti = 0;
+        for (const ft of g.floatingTexts) {
+          const v = (textViews[ti] ||= { text: '', x: 0, y: 0, life: 0, maxLife: 1500 });
+          v.text = ft.text; v.x = ft.x; v.y = ft.y; v.life = ft.life;
+          v.maxLife = ft.big ? 1600 : 1500; v.big = ft.big; v.bullet = ft.bullet;
+          ti++;
+        }
+        textViews.length = ti;
+
+        let si = 0;
+        for (const sp of g.spawnPulses) {
+          if (now - sp.born > 520) continue;
+          const v = (pulseViews[si] ||= { x: 0, y: 0, born: 0 });
+          v.x = sp.x; v.y = sp.y; v.born = sp.born;
+          si++;
+        }
+        pulseViews.length = si;
 
         const showCard = g.waveFlashTimer > 0;
         const hint = !showCard && g.wave === 1 && !g.hintDone && !g.threatKind
@@ -3263,7 +3153,7 @@ export default function App() {
             // The truck gets its plates this wave; that is the repair story.
             waveSub = tx.armourFitted;
           } else {
-            waveSub = (tx.waveWarnings[Math.min(g.wave, 21) - 1] || '').toUpperCase();
+            waveSub = (tx.waveWarnings[Math.min(g.wave, MAX_WAVE) - 1] || '').toUpperCase();
           }
         }
 
@@ -3294,9 +3184,10 @@ export default function App() {
             migBanner: g.migFlash > 250,
             migFlash: g.migFlash,
           },
-          truck: { x: g.truckX, spin: g.truckSpin, gunAngle: 0, visible: true, pitch: g.truckPitch, face: g.truckFace },
+          truck: { x: g.truckX, spin: g.truckSpin, visible: true, pitch: g.truckPitch, face: g.truckFace },
           groundHits: g.groundHits,
-          enemies, missiles, particles, blasts, texts,
+          enemies: enemyViews, missiles: missileViews, particles: particleViews,
+          blasts: blastViews, texts: textViews,
           aim: gameStateRef.current === 'playing' && !isPaused && pointerRef.current.active
             ? { x: clamp(pointerRef.current.x + aimOffsetRef.current.x, 0, w),
                 y: clamp(pointerRef.current.y + aimOffsetRef.current.y, 0, h),
@@ -3309,13 +3200,12 @@ export default function App() {
           migFlash: g.migFlash,
           event: (g.disruptKind as 'starlink' | 'blackout' | null) ?? null,
           banner: powerWarnRef.current > 0,
-          eventFade: 1,
           // The portal sways on the same clock as the spawn override above, so
           // the hole and the threats leaving it never drift apart.
           portalPos: g.disruptKind === 'starlink'
             ? { x: w / 2 + Math.sin(now / 900) * w * 0.02, y: h * 0.40 }
             : null,
-          spawnPulses: g.spawnPulses.filter(sp => now - sp.born <= 520),
+          spawnPulses: pulseViews,
           paused: isPaused,
         });
       };
@@ -3555,7 +3445,7 @@ export default function App() {
                     onPointerUp={onRailUp} onPointerCancel={onRailUp} onKeyDown={onRailKey}
                     className="relative h-9 touch-none select-none rounded-lg border border-slate-600 bg-slate-900/70 px-2 cursor-pointer outline-none focus-visible:border-cyan-300">
                     <div className="absolute inset-x-2 top-1/2 flex -translate-y-1/2 items-center gap-[2px]">
-                      {Array.from({ length: 21 }, (_, i) => i + 1).map(n => (
+                      {Array.from({ length: MAX_WAVE }, (_, i) => i + 1).map(n => (
                         <div key={n} className={`h-2 flex-1 rounded-sm ${
                           n <= selectedLevel ? 'bg-yellow-400/90'
                             : n <= maxLevel ? 'bg-slate-500'
@@ -3565,7 +3455,7 @@ export default function App() {
                     </div>
                     <div className="rail-thumb pointer-events-none absolute top-1/2"
                       style={{
-                        left: `calc(0.5rem + (100% - 1rem) * ${(selectedLevel - 0.5) / 21})`,
+                        left: `calc(0.5rem + (100% - 1rem) * ${(selectedLevel - 0.5) / MAX_WAVE})`,
                         animation: maxLevel > 1 ? undefined : 'none',
                       }}>
                       <div className="flex h-9 w-9 items-center justify-center rounded-lg border-2 border-cyan-300 bg-slate-950 font-mono text-sm font-black text-cyan-200 shadow-[0_0_14px_rgba(34,211,238,0.7)]">
@@ -3574,7 +3464,7 @@ export default function App() {
                     </div>
                   </div>
                   <div className="mt-1 flex justify-between font-mono text-[8px] text-slate-500">
-                    <span>1</span><span>5</span><span>10</span><span>15</span><span>21</span>
+                    <span>1</span><span>5</span><span>10</span><span>15</span><span>{MAX_WAVE}</span>
                   </div>
                   <div className="mt-3 flex items-center justify-between rounded-lg border border-slate-700/70 bg-slate-900/50 px-3 py-1.5">
                     <span className="font-mono text-sm font-black text-cyan-300">WAVE {selectedLevel}</span>
@@ -3833,7 +3723,45 @@ export default function App() {
             <BreathBreak inhale={t.breathIn} inhaleSub={t.breathInSub}
               exhale={t.breathOut} exhaleSub={t.breathOutSub} onDone={endBreath} />
           )}
-          {paused && !autoPause && (
+          {paused && skyCard && (
+            <div
+              onPointerDown={e => e.preventDefault()}
+              onPointerUp={e => {
+                // Releasing the long press that opened the card must not close it.
+                if (holdPausedIdRef.current !== null && e.pointerId === holdPausedIdRef.current) {
+                  holdPausedIdRef.current = null;
+                  return;
+                }
+                setSkyCard(null);
+                resumeGame();
+              }}
+              onPointerCancel={() => { holdPausedIdRef.current = null; }}
+              className="absolute inset-0 z-[80] flex items-center justify-center bg-black/55 backdrop-blur-sm">
+              <div className="w-[min(78vw,250px)] rounded-xl border border-cyan-400/45 bg-slate-950/95 px-4 py-3 text-left shadow-[0_0_30px_rgba(34,211,238,0.2)]">
+                <div className="font-mono text-[10px] font-black uppercase tracking-[0.22em] text-cyan-300">
+                  {skyCard.kind === 'moon' ? t.moonTitle : skyCard.name}
+                </div>
+                {skyCard.kind === 'moon' ? (
+                  <>
+                    <div className="mt-1.5 font-mono text-[12px] text-slate-200">
+                      {Math.round(skyCard.illum * 100)}% {t.moonLit} · {skyCard.waxing ? t.moonWaxing : t.moonWaning}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                      {t.moonAlt} {Math.round(skyCard.alt)}° · {t.moonAz} {Math.round(skyCard.az)}°
+                    </div>
+                    <div className="mt-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">{t.moonReal}</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.satReal}</div>
+                    <div className="mt-0.5 font-mono text-[10px] text-slate-400">{t.satOrbit}</div>
+                  </>
+                )}
+                <div className="mt-2 font-mono text-[8px] uppercase tracking-widest text-slate-600">{t.satClose}</div>
+              </div>
+            </div>
+          )}
+          {paused && !autoPause && !skyCard && (
             <div
               onPointerDown={peekDown}
               onPointerUp={e => {
@@ -4002,6 +3930,7 @@ export default function App() {
           {starTrain > 0 && gameState === 'playing' && !paused && (
             <motion.div
               key={`star-${starTrain}`}
+              data-sat={starTrain > 1 ? `STARLINK ×${starTrain}` : 'STARLINK'}
               initial={{ left: '12%', top: '17%' }}
               animate={{ left: '86%', top: '25%' }}
               transition={{ duration: 47, ease: 'linear' }}
@@ -4022,6 +3951,7 @@ export default function App() {
           {satPass && gameState === 'playing' && !paused && (
             <motion.div
               key={satPass}
+              data-sat={satPass}
               initial={{ left: '4%', top: '30%' }}
               animate={{ left: '92%', top: '38%' }}
               transition={{ duration: 50, ease: 'linear' }}

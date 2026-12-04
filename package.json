@@ -1,7 +1,7 @@
 {
   "name": "OdesaPlay",
   "private": true,
-  "version": "1.4.59",
+  "version": "1.4.62",
   "engines": {
     "node": ">=21.7.3"
   },
@@ -16,7 +16,8 @@
     "lint": "tsc --noEmit",
     "start": "node server.js",
     "admin": "node scripts/admin.mjs",
-    "test": "node --test scripts/*.test.mjs",
+    "test": "node --import tsx --test scripts/*.test.mjs",
+    "lint:drones": "tsc --noEmit -p tsconfig.drones.json",
     "heroku-postbuild": "echo 'dist is pre-built, skipping heroku build'"
   },
   "dependencies": {
