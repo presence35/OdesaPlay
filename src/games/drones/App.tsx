@@ -3470,17 +3470,31 @@ export default function App() {
                 {/* Say what it is and how long it takes before asking for a
                     run. Nobody minds a slow ramp if they were told about it. */}
                 {!setupOpen && (
-                  <div className="mt-2 flex items-start gap-2.5 text-left">
-                    {/* The P is the speaker: the brand's circular, breathing
-                        mark, not a square tile redrawn from memory. */}
-                    <PMark size={36} tilt className="mt-0.5 shrink-0" />
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <p className="text-[13px] font-semibold leading-snug text-slate-200">{t.briefHook}</p>
-                      <p className="text-[12px] leading-snug text-slate-400">{t.briefWhat}</p>
-                      <p className="text-[12px] leading-snug text-slate-400">{t.briefHow}</p>
-                      <p className="text-[12px] leading-snug text-slate-400">{t.briefBright}</p>
-                      <p className="text-[12px] leading-snug text-slate-400">{t.briefSecret}</p>
+                  <div className="mt-3 text-left">
+                    {/* The P asks the one question; the two steps answer it. */}
+                    <div className="flex items-center gap-2.5">
+                      <PMark size={34} tilt className="shrink-0" />
+                      <p className="text-[14px] font-semibold leading-snug text-slate-100">{t.briefHook}</p>
                     </div>
+                    <ol className="mt-3.5 space-y-3">
+                      {[
+                        { n: 1, title: t.briefStep1, body: t.briefStep1Body },
+                        { n: 2, title: t.briefStep2, body: t.briefStep2Body },
+                      ].map(({ n, title, body }) => (
+                        <li key={n} className="flex gap-2.5">
+                          <span className="mt-px flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-cyan-400/55 font-mono text-[9px] font-black text-cyan-300">
+                            {n}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[12.5px] font-semibold leading-snug text-slate-200">{title}</p>
+                            <p className="mt-0.5 text-[11.5px] leading-snug text-slate-400">{body}</p>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                    <p className="mt-3 border-t border-slate-700/70 pt-2 text-[10.5px] leading-snug text-slate-500">
+                      {t.briefSecret}
+                    </p>
                   </div>
                 )}
                 {reminderDue(reminderPending) && (
