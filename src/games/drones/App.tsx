@@ -3462,7 +3462,7 @@ export default function App() {
           // The portal sways on the same clock as the spawn override above, so
           // the hole and the threats leaving it never drift apart.
           portalPos: g.disruptKind === 'starlink'
-            ? { x: w / 2 + Math.sin(gameNow() / 900) * w * 0.02, y: h * 0.40 }
+            ? { x: w / 2 + Math.sin(now / 900) * w * 0.02, y: h * 0.40 }
             : null,
           spawnPulses: pulseViews,
           paused: isPaused,
