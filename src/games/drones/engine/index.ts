@@ -26,7 +26,9 @@ import { detectTier, QualityGovernor, tierSettings, type QualitySettings } from 
 import type { EngineConfig, FrameView, QualityTier, SkyEventKind } from './types';
 
 const TRUCK_SCALE = 0.21;
-const TRUCK_BOTTOM_GAP = 60;
+// The strip is 92 px and its kerb sits at 84; the rig's wheels stand on that
+// kerb, not inside the strip where the score row lives.
+const TRUCK_BOTTOM_GAP = 84;
 const GUN_SCALE = 0.10;
 const GUN_ANCHOR = { x: 88, y: 246 };
 const GUN_BASE_ANGLE = Math.atan2(20 - GUN_ANCHOR.y, 238 - GUN_ANCHOR.x);
@@ -103,6 +105,14 @@ export class Engine {
   private moonAt = 0;
   private moonAlt = -90;
   private moonAz = 0;
+  // The moon crosses the sky in real time at about a quarter of a degree a
+  // minute, which is invisible in a 20-minute run. It drifts at a visible rate
+  // instead; the disc and the card's ring share the drift, the printed numbers
+  // stay the real ones.
+  private moonDriftAt = Date.now();
+  private moonAzNow() {
+    return this.moonAz + ((Date.now() - this.moonDriftAt) / 1000) * 0.03;
+  }
   private moonIllum = 0;
   private moonWaxing = true;
   private moonTier: 0 | 1 | 2 = 2;
@@ -577,7 +587,7 @@ export class Engine {
     const shownAlt = Math.max(0, Math.min(70, this.moonAlt));
     const lift = Math.pow(shownAlt / 70, 0.65);
     return {
-      x: this.w * Math.min(0.93, Math.max(0.07, (this.moonAz - 45) / 270)),
+      x: this.w * Math.min(0.93, Math.max(0.07, (this.moonAzNow() - 45) / 270)),
       y: bottom - lift * (bottom - top),
       r: (this.moonTier === 0 ? 40 : this.moonTier === 1 ? 50 : 60) / 2,
       illum: this.moonIllum,
@@ -705,7 +715,7 @@ export class Engine {
     const shownAlt = Math.max(0, Math.min(70, this.moonAlt));
     const lift = Math.pow(shownAlt / 70, 0.65);
     const y = bottom - lift * (bottom - top);
-    const x = w * Math.min(0.93, Math.max(0.07, (this.moonAz - 45) / 270));
+    const x = w * Math.min(0.93, Math.max(0.07, (this.moonAzNow() - 45) / 270));
     const d = tier === 0 ? 40 : tier === 1 ? 50 : 60;
     // The city losing power is the moon's best night: nothing else is lit, so
     // the lit limb carries the sky. The disc never dims, and the haze around it

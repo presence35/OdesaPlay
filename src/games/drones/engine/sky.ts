@@ -300,7 +300,13 @@ void main() {
   vec2 skySpin = (skyUV - 0.5) / 1.04;
   skySpin = vec2(skySpin.x * skyC - skySpin.y * skyS, skySpin.x * skyS + skySpin.y * skyC) + 0.5;
   vec2 nebDrift = vec2(sin(uTime * 0.16 + 1.7) * 0.018, cos(uTime * 0.11) * 0.012);
-  vec3 normalCol = texture(uNormalSky, clamp(skySpin + nebDrift, 0.0, 1.0)).rgb;
+  // Fine shimmer: the dust moves a fraction of a pixel at a slow frequency, the
+  // way a long exposure breathes. Bigger than this and it reads as a wobble.
+  vec2 shimmer = vec2(
+    sin(uTime * 0.63 + skyUV.y * 34.0) * 0.0007,
+    cos(uTime * 0.57 + skyUV.x * 31.0) * 0.0006
+  );
+  vec3 normalCol = texture(uNormalSky, clamp(skySpin + nebDrift + shimmer, 0.0, 1.0)).rgb;
   vec3 finalSky = normalCol;
 
   if (uBlackoutFade > 0.001) {
