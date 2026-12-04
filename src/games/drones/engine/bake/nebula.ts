@@ -78,6 +78,25 @@ export const CONSTELLATION_LINES: [number, number][][] = [
   [[0.14, 29.1], [1.16, 35.6]],
 ];
 
+// The same order as CONSTELLATION_LINES. Named by the stars each figure is drawn
+// through, so a long press can say what it is.
+export const CONSTELLATION_NAMES: { en: string; uk: string }[] = [
+  { en: 'Big Dipper', uk: 'Великий Ківш' },
+  { en: 'Big Dipper', uk: 'Великий Ківш' },
+  { en: 'Cassiopeia', uk: 'Кассіопея' },
+  { en: 'Orion', uk: 'Оріон' },
+  { en: 'Cygnus', uk: 'Лебідь' },
+  { en: 'Cygnus', uk: 'Лебідь' },
+  { en: 'Cygnus', uk: 'Лебідь' },
+  { en: 'Lyra', uk: 'Ліра' },
+  { en: 'Aquila', uk: 'Орел' },
+  { en: 'Scorpius', uk: 'Скорпіон' },
+  { en: 'Leo', uk: 'Лев' },
+  { en: 'Taurus', uk: 'Телець' },
+  { en: 'Gemini', uk: 'Близнюки' },
+  { en: 'Andromeda', uk: 'Андромеда' },
+];
+
 const observer = { lat: 46.4857, lon: 30.7438 };
 
 export function setObserver(lat: number, lon: number) {

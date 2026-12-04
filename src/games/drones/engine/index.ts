@@ -1,4 +1,5 @@
 import { SpriteBatch } from './batch';
+import { CONSTELLATION_LINES, CONSTELLATION_NAMES, localSidereal, projectSkyStereographic } from './bake/nebula';
 import { createProgram, createTexture, whiteTexture, SPRITE_FS, SPRITE_VS } from './gl';
 import { loadImage, TextureStore, type TextureEntry } from './assets';
 import { TextCache } from './text';
@@ -58,6 +59,13 @@ const lerpHex = (a: number, b: number, t: number) => {
     | (Math.round(ag + (bg - ag) * k) << 8)
     | Math.round(ab + (bb - ab) * k);
 };
+
+function segmentDistance(px: number, py: number, a: { x: number; y: number }, b: { x: number; y: number }) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / len));
+  return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
+}
 
 export class Engine {
   readonly canvas: HTMLCanvasElement;
@@ -538,6 +546,40 @@ export class Engine {
       alt: this.moonAlt,
       az: this.moonAz,
       waxing: this.moonWaxing,
+    };
+  }
+
+  /** The figure under a finger, if any. Touch is imprecise, so the hit is a wide
+   *  distance to the nearest drawn line; the spotlight then covers the figure. */
+  constellationAt(x: number, y: number) {
+    const lst = localSidereal(new Date());
+    const w = this.w, h = this.h;
+    let bestI = -1, bestD = 36;
+    let box = { x0: 0, y0: 0, x1: 0, y1: 0 };
+    CONSTELLATION_LINES.forEach((poly, i) => {
+      const pts: { x: number; y: number }[] = [];
+      for (const [ra, dec] of poly) {
+        const p = projectSkyStereographic(ra, dec, lst, w, h);
+        if (!p) return;
+        pts.push(p);
+      }
+      let d = Infinity;
+      for (let k = 0; k < pts.length - 1; k++) d = Math.min(d, segmentDistance(x, y, pts[k], pts[k + 1]));
+      if (d < bestD) {
+        bestD = d;
+        bestI = i;
+        box = {
+          x0: Math.min(...pts.map(p => p.x)), y0: Math.min(...pts.map(p => p.y)),
+          x1: Math.max(...pts.map(p => p.x)), y1: Math.max(...pts.map(p => p.y)),
+        };
+      }
+    });
+    if (bestI < 0) return null;
+    return {
+      names: CONSTELLATION_NAMES[bestI],
+      x: (box.x0 + box.x1) / 2,
+      y: (box.y0 + box.y1) / 2,
+      r: Math.hypot(box.x1 - box.x0, box.y1 - box.y0) / 2,
     };
   }
 

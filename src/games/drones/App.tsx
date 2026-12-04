@@ -127,6 +127,7 @@ interface ArcadeScore { i: string; s: number; w?: number }
 type SkyCard = { x: number; y: number; r: number } & (
   | { kind: 'moon'; illum: number; alt: number; az: number; waxing: boolean }
   | { kind: 'sat'; name: string }
+  | { kind: 'const'; names: { en: string; uk: string } }
 );
 
 type KindStat = { shots: number; hits: number; kills: number; seen: number };
@@ -1815,6 +1816,8 @@ export default function App() {
               };
             }
           }
+          const figure = engine?.constellationAt(ex, ey) ?? null;
+          if (figure) return { kind: 'const', names: figure.names, x: figure.x, y: figure.y, r: figure.r };
           return null;
         };
         const down = (e: PointerEvent) => {
@@ -3770,7 +3773,7 @@ export default function App() {
                 })()}>
 
                 <div className="font-mono text-[10px] font-black uppercase tracking-[0.22em] text-cyan-300">
-                  {skyCard.kind === 'moon' ? t.moonTitle : skyCard.name}
+                  {skyCard.kind === 'moon' ? t.moonTitle : skyCard.kind === 'sat' ? skyCard.name : (lang === 'uk' ? skyCard.names.uk : skyCard.names.en)}
                 </div>
                 {skyCard.kind === 'moon' ? (
                   <>
@@ -3782,11 +3785,13 @@ export default function App() {
                     </div>
                     <div className="mt-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">{t.moonReal}</div>
                   </>
-                ) : (
+                ) : skyCard.kind === 'sat' ? (
                   <>
                     <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.satReal}</div>
                     <div className="mt-0.5 font-mono text-[10px] text-slate-400">{t.satOrbit}</div>
                   </>
+                ) : (
+                  <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.constReal}</div>
                 )}
                 <div className="mt-2 font-mono text-[8px] uppercase tracking-widest text-slate-600">{t.satClose}</div>
               </div>
