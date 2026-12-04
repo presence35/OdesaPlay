@@ -3831,16 +3831,15 @@ export default function App() {
                     run. Nobody minds a slow ramp if they were told about it. */}
                 {!setupOpen && (
                   <div className="mt-3 text-left">
-                    {/* The P asks the one question; the two steps answer it. */}
-                    <div className="flex items-center gap-2.5">
-                      <PMark size={34} tilt className="shrink-0" />
-                      <p className="text-[14px] font-semibold leading-snug text-slate-100">{t.briefHook}</p>
-                    </div>
+                    {/* One centred hook, two numbered steps. The P mark used to
+                        sit here as a "speaker"; it read as a third brand and
+                        pulled the question off centre. */}
+                    <p className="text-center text-[15px] font-semibold leading-snug text-slate-100">{t.briefHook}</p>
                     <ol className="mt-3.5 space-y-3">
                       {[
                         { n: 1, title: t.briefStep1, body: t.briefStep1Body },
-                        { n: 2, title: t.briefStep2, body: t.briefStep2Body },
-                      ].map(({ n, title, body }) => (
+                        { n: 2, title: t.briefStep2, body: t.briefStep2Body, body2: t.briefStep2Body2 },
+                      ].map(({ n, title, body, body2 }) => (
                         <li key={n} className="flex gap-2.5">
                           <span className="mt-px flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-cyan-400/55 font-mono text-[9px] font-black text-cyan-300">
                             {n}
@@ -3848,11 +3847,12 @@ export default function App() {
                           <div className="min-w-0">
                             <p className="text-[12.5px] font-semibold leading-snug text-slate-200">{title}</p>
                             <p className="mt-0.5 text-[11.5px] leading-snug text-slate-400">{body}</p>
+                            {body2 && <p className="mt-0.5 text-[11.5px] leading-snug text-slate-400">{body2}</p>}
                           </div>
                         </li>
                       ))}
                     </ol>
-                    <p className="mt-3 border-t border-slate-700/70 pt-2 text-[10.5px] leading-snug text-slate-500">
+                    <p className="mt-3 border-t border-slate-700/70 pt-2 text-right text-[11px] leading-snug text-slate-400">
                       {t.briefSecret}
                     </p>
                   </div>
