@@ -3,6 +3,7 @@ import { CONSTELLATIONS, localSidereal, projectSkyStereographic, REAL_STARS } fr
 import type { QualitySettings } from './quality';
 import type { BlastView, GroundHitView, SkyEventKind, SpawnPulseView } from './types';
 import { blastMs } from './fx';
+import { HUD_KERB } from './layout';
 
 // A ground impact lights and rocks the skyline for this long. Light is the
 // brief thing; the buildings settle for a moment after it.
@@ -994,7 +995,7 @@ export class Sky {
       return st / 4294967296;
     };
 
-    const cityBase = h - 60;
+    const cityBase = h - HUD_KERB;
     const bodies: number[] = [];
     const wins: number[] = [];
 
