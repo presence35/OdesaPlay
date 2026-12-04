@@ -1,5 +1,5 @@
 import { createProgram, createTarget, destroyTarget, fullscreenQuad, FULLSCREEN_VS, type RenderTarget } from './gl';
-import { CONSTELLATION_LINES, localSidereal, projectSkyStereographic, REAL_STARS } from './bake/nebula';
+import { CONSTELLATIONS, localSidereal, projectSkyStereographic, REAL_STARS } from './bake/nebula';
 import type { QualitySettings } from './quality';
 import type { BlastView, GroundHitView, SkyEventKind, SpawnPulseView } from './types';
 import { blastMs } from './fx';
@@ -809,24 +809,18 @@ export class Sky {
       });
     }
 
-    // Constellations. A line is only drawn when the whole figure sits inside
-    // the sky and no limb is stretched across the screen by the projection —
-    // otherwise you get stray scribbles with nothing at their ends. Each vertex
-    // also gets a star, because a constellation is stars first and lines second.
+    // Constellations. A figure is drawn whole or not at all: half a Big Dipper
+    // is a bent scratch with a famous name, and that is worse than an empty
+    // patch of sky. Each vertex also gets a star, because a constellation is
+    // stars first and lines second.
     const segs: number[] = [];
     const dots: { x: number; y: number }[] = [];
     const maxLimb = Math.min(w, h) * 0.3;
-    for (const poly of CONSTELLATION_LINES) {
-      // Two stars and one line is an asterism, not a figure: on screen it reads
-      // as a scratch. Three in a row (a belt) is worse - it reads as three
-      // random dots. Keep a closed loop, or four or more vertices.
-      const closed = poly.length > 3
-        && poly[0][0] === poly[poly.length - 1][0]
-        && poly[0][1] === poly[poly.length - 1][1];
-      if (poly.length < 4 && !closed) continue;
-      const projected = poly.map(([ra, dec]) => projectSkyStereographic(ra, dec, lst, w, h));
-      if (projected.some(p => !p)) continue;
-      const pts = projected as { x: number; y: number }[];
+    for (const figure of CONSTELLATIONS) {
+      const projected = figure.lines.map(line =>
+        line.map(([ra, dec]) => projectSkyStereographic(ra, dec, lst, w, h)));
+      if (projected.some(line => line.some(p => !p))) continue;
+      const pts = projected.flat() as { x: number; y: number }[];
       const inside = pts.every(p => p.x > w * 0.05 && p.x < w * 0.95 && p.y > h * 0.05 && p.y < h * 0.84);
       if (!inside) continue;
       // A figure too small to recognise is a scratch too.
@@ -839,12 +833,17 @@ export class Sky {
       }
       if (Math.hypot(maxX - minX, maxY - minY) < Math.min(w, h) * 0.14) continue;
       let tooLong = false;
-      for (let i = 0; i < pts.length - 1; i++) {
-        if (Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) > maxLimb) { tooLong = true; break; }
+      for (const line of projected as { x: number; y: number }[][]) {
+        for (let i = 0; i < line.length - 1; i++) {
+          if (Math.hypot(line[i + 1].x - line[i].x, line[i + 1].y - line[i].y) > maxLimb) { tooLong = true; break; }
+        }
+        if (tooLong) break;
       }
       if (tooLong) continue;
-      for (let i = 0; i < pts.length - 1; i++) {
-        segs.push(pts[i].x / w, pts[i].y / h, pts[i + 1].x / w, pts[i + 1].y / h);
+      for (const line of projected as { x: number; y: number }[][]) {
+        for (let i = 0; i < line.length - 1; i++) {
+          segs.push(line[i].x / w, line[i].y / h, line[i + 1].x / w, line[i + 1].y / h);
+        }
       }
       for (const p of pts) {
         // Skip vertices that already have a named star within a couple of px.

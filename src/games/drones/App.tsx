@@ -158,33 +158,42 @@ const threatArtUrl = (kind: string, pack: string) =>
 // reads as snapped cable rather than a drawn squiggle. Vector, so it stays
 // crisp at any density — and alive: the cable flickers and a spark runs along
 // it, so the outage announces itself instead of cutting in.
-// The Starlink outage, shown rather than announced: a satellite drifts in,
-// stalls, then tumbles down trailing smoke. The caption stays upright so the
-// words can still be read while it falls.
-const SatFall = ({ title, sub }: { title: string; sub: string }) => (
+// The Starlink outage, shown rather than announced. The satellite drifts in and
+// slows to a stop, holds while the player reads three short lines, then blinks
+// in and out like a dropped connection and fades where it hangs. It never
+// leaves the sky: losing the feed is the point, not losing the satellite.
+const SatFall = ({ title, lines }: { title: string; lines: string[] }) => (
   <motion.div
-    className="pointer-events-none absolute z-[18] flex flex-col items-center"
-    initial={{ left: '-16%', top: '22%', opacity: 1 }}
-    animate={{ left: ['-16%', '50%', '52%'], top: ['22%', '30%', '98%'], opacity: [1, 1, 0.15] }}
-    transition={{ duration: 4.2, times: [0, 0.4, 1], ease: ['easeOut', 'easeIn'] }}
+    className="pointer-events-none absolute top-[22%] z-[18] flex flex-col items-center will-change-[left]"
+    initial={{ left: '-22%' }}
+    animate={{ left: ['-22%', '34%', '40%'] }}
+    transition={{ duration: 6.4, times: [0, 0.45, 1], ease: ['easeOut', 'linear'] }}
   >
-    <div className="relative">
-      {[0, 1, 2, 3].map(i => (
-        <motion.span
-          key={i}
-          className="absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 rounded-full bg-slate-300/40 blur-[2px]"
-          animate={{ y: [0, -22 - i * 8], opacity: [0.5, 0], scale: [0.6, 2.2] }}
-          transition={{ duration: 1.3, delay: 0.5 + i * 0.3, repeat: Infinity, ease: 'easeOut' }}
-        />
-      ))}
-      <motion.div animate={{ rotate: [0, 0, 150] }}
-        transition={{ duration: 4.2, times: [0, 0.4, 1], ease: ['linear', 'easeIn'] }}>
+    <div className="relative flex flex-col items-center">
+      {/* The glyph is what glitches; the words stay steady until the end so
+          there is always something readable to follow. */}
+      <motion.div
+        animate={{ opacity: [1, 1, 0.18, 1, 0.12, 1, 0.4, 0.9, 0.15, 0.75, 0.1, 0], rotate: [0, 0, -3, 2, -2, 1, 0] }}
+        transition={{ duration: 6.4, times: [0, 0.5, 0.56, 0.62, 0.68, 0.74, 0.8, 0.84, 0.88, 0.92, 0.96, 1], ease: 'linear' }}
+      >
         <SatGlyph width={44} tint="#fca5a5" />
       </motion.div>
-    </div>
-    <div className="mt-1 flex flex-col items-center rounded-md border border-red-400/40 bg-slate-950/90 px-2 py-1">
-      <span className="font-mono text-[9px] font-black uppercase tracking-[0.2em] text-red-200">{title}</span>
-      <span className="font-mono text-[8px] uppercase tracking-widest text-slate-300">{sub}</span>
+      {/* A short red pulse instead of smoke: the link dropping, not the craft. */}
+      <motion.span
+        className="absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border border-red-400/50"
+        animate={{ scale: [0.5, 1.6], opacity: [0.55, 0] }}
+        transition={{ duration: 1.6, times: [0.5, 0.72], repeat: Infinity, ease: 'easeOut' }}
+      />
+      <motion.div
+        className="mt-2 flex w-[168px] flex-col items-stretch rounded-md border border-red-400/40 bg-slate-950/92 px-2.5 py-1.5"
+        animate={{ opacity: [1, 1, 0.35, 1, 0.2, 0] }}
+        transition={{ duration: 6.4, times: [0, 0.82, 0.87, 0.91, 0.96, 1], ease: 'linear' }}
+      >
+        <span className="font-mono text-[10px] font-black uppercase leading-tight tracking-[0.22em] text-red-200">{title}</span>
+        {lines.map(line => (
+          <span key={line} className="font-mono text-[9px] uppercase leading-tight tracking-widest text-slate-300">{line}</span>
+        ))}
+      </motion.div>
     </div>
   </motion.div>
 );
@@ -369,7 +378,7 @@ const SHOT_RATE: Record<Mode, number> = { easy: 12, normal: 9, hard: 7 };
 // The Starlink outage gets a spoken warning too, but on screen rather than in
 // the footer: a footer chip is what you read after the fact, and by then the
 // feed has already dropped.
-const STARLINK_WARN_MS = 4200;
+const STARLINK_WARN_MS = 6400;
 const WARP_KINDS = new Set<DroneKind>(['tank']);
 // Ordnance flies true: no banking wobble and no hard-mode weave.
 const STRAIGHT_KINDS = new Set<DroneKind>(['cruise', 'ballistic', 'kab']);
@@ -822,12 +831,17 @@ export default function App() {
   // and a countdown runs, so the blackout never feels like a bug.
   const [powerWarn, setPowerWarn] = useState(0);
   const powerWarnRef = useRef(0);
-  // Starlink's own pre-warning: a short card in the play area, because a feed
-  // failure is news the player has to read before the sky changes under them.
-  const [feedWarn, setFeedWarn] = useState(false);
   // Timestamp of the last Starlink fall: each one replays the satellite animation.
   const [satFall, setSatFall] = useState(0);
-  const feedWarnRef = useRef(false);
+  // A one-line confirmation for the owner's test keys, in the footer where the
+  // player already looks for events. Silence made a working key look dead.
+  const [devFlash, setDevFlash] = useState<string | null>(null);
+  const devFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashDev = (msg: string) => {
+    setDevFlash(msg);
+    if (devFlashTimer.current) clearTimeout(devFlashTimer.current);
+    devFlashTimer.current = setTimeout(() => setDevFlash(null), 1500);
+  };
   const setDisruptionKind = (kind: 'starlink' | 'blackout' | null) => {
     if (disruptionRef.current === kind) return;
     disruptionRef.current = kind;
@@ -1222,13 +1236,35 @@ export default function App() {
       }
       // Paused: any ordinary key gets the player straight back in.
       const printable = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
+      // Type `admin` anywhere to unlock the dial. This runs before the resume
+      // branch: typing while paused used to be eaten by "any key resumes", so
+      // the code never completed and the shortcuts looked dead.
+      if (printable && /[a-z]/i.test(e.key)) {
+        buffer = (buffer + e.key.toLowerCase()).slice(-ADMIN_CODE.length);
+        if (buffer === ADMIN_CODE) {
+          buffer = '';
+          setAdminUnlocked(true);
+          adminUnlockedRef.current = true;
+          try { localStorage.setItem('drones_admin', '1'); } catch {}
+          flashDev('ADMIN');
+          return;
+        }
+        if (pausedRef.current && gameStateRef.current === 'playing'
+          && buffer.length > 0 && ADMIN_CODE.startsWith(buffer)) {
+          return; // mid-code: do not resume on 'a'
+        }
+      }
       const nav = ['Enter', 'Space', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
       if (pausedRef.current && gameStateRef.current === 'playing' && (printable || nav.includes(e.key))) {
-        e.preventDefault();
-        // One key starts the resume; further keys during the fade must not
-        // restart it and hold the ceasefire card on screen.
-        if (resumeAtRef.current === 0) resumeGame();
-        return;
+        const k = e.key.toLowerCase();
+        const devKey = adminUnlockedRef.current && (k === 'e' || k === 's' || k === 'm');
+        if (!devKey) {
+          e.preventDefault();
+          // One key starts the resume; further keys during the fade must not
+          // restart it and hold the ceasefire card on screen.
+          if (resumeAtRef.current === 0) resumeGame();
+          return;
+        }
       }
       if (e.code === 'Space' || e.key === ' ') {
         if (gameStateRef.current === 'playing') {
@@ -1237,44 +1273,7 @@ export default function App() {
         }
         return;
       }
-      if (e.key.length === 1 && /[a-z]/i.test(e.key)) {
-        buffer = (buffer + e.key.toLowerCase()).slice(-ADMIN_CODE.length);
-        if (buffer === ADMIN_CODE) {
-          buffer = '';
-          setAdminUnlocked(true);
-          adminUnlockedRef.current = true;
-          try { localStorage.setItem('drones_admin', '1'); } catch {}
-          return;
-        }
-      }
       if (!adminUnlockedRef.current) return;
-      // Test keys, useful when the events take a whole wave to reach:
-      //   e = electricity off, s = Starlink outage, m = a MiG right now.
-      const k = e.key.toLowerCase();
-      if (k === 'e' || k === 's') {
-        const g = game.current;
-        if (gameStateRef.current === 'playing' && !g.disruptKind && !g.holdKind) {
-          const kind = k === 'e' ? 'blackout' as const : 'starlink' as const;
-          g.holdKind = kind;
-          g.holdUntil = gameNow() + (kind === 'blackout' ? POWER_WARN_MS : STARLINK_WARN_MS);
-          if (kind === 'blackout') {
-            powerWarnRef.current = POWER_WARN_MS / 1000;
-            setPowerWarn(POWER_WARN_MS / 1000);
-          } else {
-            feedWarnRef.current = true;
-            setFeedWarn(true);
-          }
-        }
-        return;
-      }
-      if (k === 'm') {
-        const g = game.current;
-        if (gameStateRef.current === 'playing') {
-          g.manifest.splice(g.manifestIndex, 0, { ...DRONES.aviation, hp: 2 });
-          g.nextSpawn = Math.min(g.nextSpawn, gameNow() + 250);
-        }
-        return;
-      }
       if (e.key === '+' || e.key === '=' || e.key === 'ArrowUp') {
         e.preventDefault();
         bumpTier(1);
@@ -1528,20 +1527,30 @@ export default function App() {
         return;
       }
       if (!['s', 'e', 'm'].includes(k)) return;
-      if (gameStateRef.current !== 'playing' || pausedRef.current || airPausedRef.current) return;
+      if (gameStateRef.current !== 'playing') return;
       e.preventDefault();
+      // A dev key implies play: pressing it while paused resumes first, so the
+      // key never gets eaten by the "any key resumes" rule.
+      if (pausedRef.current && resumeAtRef.current === 0) resumeGame();
+      if (airPausedRef.current) return;
       const g = game.current;
       if (k === 's' || k === 'e') {
         if (g.disruptKind || g.holdKind) return;
         const kind = k === 's' ? 'starlink' : 'blackout';
         if (kind === 'starlink') {
-          g.starlinkQueued = true;
+          // The test key skips the wait for a cleared sky: that is the point of
+          // a key you press to see the event.
+          g.holdKind = 'starlink';
+          g.holdUntil = gameNow() + STARLINK_WARN_MS;
+          setSatFall(gameNow());
+          flashDev('STARLINK');
           return;
         }
         g.holdKind = kind;
         g.holdUntil = gameNow() + POWER_WARN_MS;
         powerWarnRef.current = POWER_WARN_MS / 1000;
         setPowerWarn(POWER_WARN_MS / 1000);
+        flashDev('POWER OFF');
         return;
       }
       // m: a MiG pass, right now.
@@ -1557,6 +1566,7 @@ export default function App() {
       });
       g.byKind.aviation.seen++;
       g.bombDropDone = false;
+      flashDev('MIG');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1649,8 +1659,7 @@ export default function App() {
     setFakeOut(false);
     setPowerWarn(0);
     powerWarnRef.current = 0;
-    setFeedWarn(false);
-    feedWarnRef.current = false;
+    setDevFlash(null);
     initialsTouchedRef.current = false;
     setActiveInitial(null);
     if (signTimerRef.current) clearTimeout(signTimerRef.current);
@@ -2221,8 +2230,6 @@ export default function App() {
             triggerHaptic('hit');
             powerWarnRef.current = 0;
             setPowerWarn(0);
-            feedWarnRef.current = false;
-            setFeedWarn(false);
           } else if (g.holdKind === 'blackout') {
             const secs = Math.max(1, Math.ceil((g.holdUntil - timeMs) / 1000));
             if (secs !== powerWarnRef.current) {
@@ -3796,8 +3803,20 @@ export default function App() {
               onPointerCancel={() => { holdPausedIdRef.current = null; }}
               className="absolute inset-0 z-[80]"
               style={{
-                background: `radial-gradient(circle at ${skyCard.x}px ${skyCard.y}px, transparent ${skyCard.r + 14}px, rgba(2,6,23,0.74) ${skyCard.r + 44}px)`,
+                // The rest of the sky goes almost black so the figure is the
+                // only thing lit; a thin ring marks the edge of the spot.
+                background: `radial-gradient(circle at ${skyCard.x}px ${skyCard.y}px, rgba(2,6,23,0.06) 0px, rgba(2,6,23,0.06) ${skyCard.r + 10}px, rgba(2,6,23,0.93) ${skyCard.r + 58}px)`,
               }}>
+              <div
+                aria-hidden
+                className="absolute rounded-full border border-cyan-300/25"
+                style={{
+                  left: skyCard.x - skyCard.r - 12,
+                  top: skyCard.y - skyCard.r - 12,
+                  width: (skyCard.r + 12) * 2,
+                  height: (skyCard.r + 12) * 2,
+                }}
+              />
               <div className="absolute w-[min(78vw,250px)] rounded-xl border border-cyan-400/45 bg-slate-950/95 px-4 py-3 text-left shadow-[0_0_30px_rgba(34,211,238,0.2)]"
                 style={(() => {
                   const W = containerRef.current?.clientWidth ?? 430;
@@ -4002,10 +4021,10 @@ export default function App() {
             <motion.div
               key={`star-${starTrain}`}
               data-sat={starTrain > 1 ? `STARLINK ×${starTrain}` : 'STARLINK'}
-              initial={{ left: '12%', top: '17%' }}
-              animate={{ left: '86%', top: '25%' }}
+              initial={{ left: '12%' }}
+              animate={{ left: '86%' }}
               transition={{ duration: 47, ease: 'linear' }}
-              className="pointer-events-none absolute z-[17]"
+              className="pointer-events-none absolute top-[21%] z-[17] will-change-[left]"
             >
               {/* A short trail reads as motion; one object alone could be a star. */}
               <span className="absolute -left-10 top-1/2 h-px w-10 -translate-y-1/2 bg-gradient-to-r from-transparent to-slate-200/50" />
@@ -4023,10 +4042,10 @@ export default function App() {
             <motion.div
               key={satPass}
               data-sat={satPass}
-              initial={{ left: '4%', top: '30%' }}
-              animate={{ left: '92%', top: '38%' }}
+              initial={{ left: '4%' }}
+              animate={{ left: '92%' }}
               transition={{ duration: 50, ease: 'linear' }}
-              className="pointer-events-none absolute z-[18]"
+              className="pointer-events-none absolute top-[34%] z-[18] will-change-[left]"
             >
               <span className="absolute -left-10 top-1/2 h-px w-10 -translate-y-1/2 bg-gradient-to-r from-transparent to-slate-200/45" />
               <motion.span className="block"
@@ -4051,6 +4070,18 @@ export default function App() {
                   {powerWarn}
                 </span>
               </div>
+            </div>
+          )}
+          {devFlash && gameState === 'playing' && !paused && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[46] flex justify-center">
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
+                className="mb-[max(0.5rem,env(safe-area-inset-bottom))] rounded-md border border-emerald-400/50 bg-slate-950/92 px-2 py-1 font-mono text-[10px] font-black uppercase tracking-[0.28em] text-emerald-300"
+              >
+                {devFlash}
+              </motion.div>
             </div>
           )}
           {disruption && gameState === 'playing' && !paused && (
@@ -4103,7 +4134,7 @@ export default function App() {
             </>
           )}
           {satFall > 0 && gameState === 'playing' && !paused && (
-            <SatFall key={satFall} title={t.satFallTitle} sub={t.satFallSub} />
+            <SatFall key={satFall} title={t.satFallTitle} lines={t.satFallLines} />
           )}
           {strikeOver && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
