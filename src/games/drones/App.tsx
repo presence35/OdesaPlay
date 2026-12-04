@@ -4048,15 +4048,18 @@ export default function App() {
               transition={{ duration: 0.2, ease: 'easeOut' }}
               className="pointer-events-none absolute bottom-[92px] left-1/2 z-[66] -translate-x-1/2">
               <div className="flex flex-col items-center rounded-lg border border-amber-400/40 bg-slate-950/90 px-2.5 pb-1 pt-1.5">
+                {/* One X, greyed out: a second red X over the logo read as two
+                    crossed-out marks. The logo fades and a red heartbeat sits in
+                    it instead. */}
                 <div className="relative h-8 w-14">
-                  <StarlinkMark className="h-8 w-full object-contain opacity-85" />
-                  <motion.svg viewBox="0 0 64 36" className="absolute inset-0 h-full w-full"
-                    animate={{ opacity: [0.2, 1, 0.2] }}
-                    transition={{ duration: 0.7, repeat: Infinity, ease: 'easeInOut' }}>
-                    <path d="M13 5 L51 31 M51 5 L13 31" stroke="#ef4444" strokeWidth="5" strokeLinecap="round" />
-                  </motion.svg>
+                  <StarlinkMark className="h-8 w-full object-contain opacity-25" />
+                  <motion.span
+                    className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500"
+                    animate={{ opacity: [1, 0.2, 1], scale: [1, 0.7, 1] }}
+                    transition={{ duration: 0.9, repeat: Infinity, ease: 'easeInOut' }}
+                  />
                 </div>
-                <div className="mt-0.5 font-mono text-[8px] font-black uppercase tracking-[0.32em] text-slate-200">
+                <div className="mt-0.5 font-mono text-[8px] font-black uppercase tracking-[0.32em] text-red-300">
                   STARLINK
                 </div>
               </div>
