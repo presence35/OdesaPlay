@@ -3,203 +3,222 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Drones — footer lab 3</title>
+<title>Drones — footer lab 4</title>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; background: #05080f; }
   body {
     min-height: 100vh; color: #cbd5e1;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 22px 12px 60px;
+    display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 12px 60px;
   }
   h1 { font-size: 11px; letter-spacing: .26em; text-transform: uppercase; color: #67e8f9; margin: 0; font-weight: 800; }
-  .note { font-size: 11px; color: #64748b; margin: 0; max-width: 440px; text-align: center; line-height: 1.6; }
-  .rig { width: min(412px, 100%); }
-  .label { display: flex; justify-content: space-between; font-size: 8px; letter-spacing: .2em; text-transform: uppercase; color: #64748b; margin: 0 2px 5px; }
+  .note { font-size: 11px; color: #64748b; margin: 0; max-width: 460px; text-align: center; line-height: 1.6; }
+
+  .group { width: min(460px, 100%); }
+  .group > .label { font-size: 8px; letter-spacing: .22em; text-transform: uppercase; color: #64748b; margin: 0 0 5px 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips button {
+    font: 700 9px/1 ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase;
+    color: #94a3b8; background: #0b1220; border: 1px solid rgba(148,163,184,.22);
+    padding: 6px 8px; border-radius: 6px; cursor: pointer;
+  }
+  .chips button.on { color: #0b1220; background: #67e8f9; border-color: #67e8f9; }
+
   .stage {
-    position: relative; height: 92px; overflow: hidden; border-radius: 10px;
+    position: relative; width: min(412px, 100%); height: 96px; overflow: hidden;
+    border-radius: 10px; border: 1px solid rgba(148,163,184,.16);
     background: linear-gradient(180deg, #0c1322, #070c17);
-    border: 1px solid rgba(148,163,184,.14);
   }
   .stage::before {
-    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .45;
+    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .4;
     background-image: radial-gradient(rgba(148,163,184,.10) 1px, transparent 1px);
     background-size: 4px 4px;
   }
+  .foot { position: absolute; inset: 8px 10px 9px; display: flex; align-items: center; gap: 10px; }
+  .health { flex: 1 1 auto; min-width: 0; }
+  .wave { flex: 0 0 auto; }
+  .prog { position: absolute; left: 10px; right: 10px; bottom: -3px; height: 3px; }
   .spark { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fef3c7; animation: spark .5s ease-out forwards; pointer-events: none; }
   @keyframes spark { to { transform: translate(var(--dx), var(--dy)); opacity: 0 } }
-  .shake { animation: shake .18s linear; }
+  .stage.shake { animation: shake .18s linear; }
   @keyframes shake { 0%,100%{transform:translate(0,0)} 25%{transform:translate(-2px,1px)} 60%{transform:translate(2px,-1px)} }
 
-  /* ---------- A. seam ---------- */
-  .seam { position: absolute; inset: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
-  .seam .rail { height: 3px; background: #0a1120; border-radius: 1px; overflow: hidden; }
-  .seam .rail > i { display: block; height: 100%; background: linear-gradient(90deg, #0e7490, #67e8f9); box-shadow: 0 0 6px rgba(103,232,249,.5); transition: width .3s; }
-  .seam .row { display: flex; align-items: center; gap: 8px; flex: 1; }
-  .seam .pairs { flex: 1; display: flex; gap: 4px; }
-  .seam .u { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-  .seam .u i { display: block; height: 9px; border-radius: 1px; background: #0a1120; transition: background .2s, box-shadow .2s; }
-  .seam .u i.b { background: linear-gradient(180deg,#93c5fd,#3b82f6); box-shadow: 0 0 6px rgba(59,130,246,.5); }
-  .seam .u i.y { background: linear-gradient(180deg,#fde68a,#eab308); box-shadow: 0 0 6px rgba(234,179,8,.45); }
-  .seam .u.dead i { background: #0b1220; box-shadow: none; }
-  .seam .plate {
-    width: 52px; padding: 3px 6px; border-radius: 4px; background: #0a111d;
-    border: 1px solid rgba(148,163,184,.22); text-align: right;
-  }
-  .seam .plate b { display: block; font-size: 15px; font-weight: 900; color: #e2e8f0; }
-  .seam .plate span { font-size: 7px; letter-spacing: .18em; color: #94a3b8; text-transform: uppercase; }
+  /* ---------- health styles ---------- */
+  .hpairs { display: flex; gap: 4px; }
+  .hpairs .u { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .hpairs .u i { height: 9px; border-radius: 1px; background: #0a1120; transition: background .2s, box-shadow .2s; }
+  .on-b { background: linear-gradient(180deg,#93c5fd,#3b82f6) !important; box-shadow: 0 0 6px rgba(59,130,246,.5); }
+  .on-y { background: linear-gradient(180deg,#fde68a,#eab308) !important; box-shadow: 0 0 6px rgba(234,179,8,.45); }
 
-  /* ---------- B. wall ---------- */
-  .wall { position: absolute; inset: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
-  .wall .course { display: flex; gap: 3px; flex: 1; }
-  .wall .brick { flex: 1; border-radius: 1px; background: linear-gradient(180deg, #1e3a8a, #1d4ed8); box-shadow: 0 0 7px rgba(59,130,246,.4); transition: all .25s; }
-  .wall .brick.y { background: linear-gradient(180deg, #a16207, #eab308); box-shadow: 0 0 7px rgba(234,179,8,.35); }
-  .wall .brick.gone { background: #0a0f1a; box-shadow: none; }
-  .wall .foot { display: flex; align-items: center; gap: 8px; height: 14px; }
-  .wall .foot .mortar { flex: 1; height: 2px; background: #0a1120; }
-  .wall .foot .mortar > i { display: block; height: 100%; background: #67e8f9; transition: width .3s; }
-  .wall .foot .w { font-size: 9px; font-weight: 900; color: #cbd5e1; letter-spacing: .14em; }
+  .hbricks { display: flex; flex-direction: column; gap: 3px; }
+  .hbricks .row { display: flex; gap: 3px; }
+  .hbricks b { flex: 1; height: 11px; border-radius: 1px; background: linear-gradient(180deg,#1e3a8a,#1d4ed8); box-shadow: 0 0 6px rgba(59,130,246,.35); transition: all .22s; }
+  .hbricks .row.y b { background: linear-gradient(180deg,#a16207,#eab308); box-shadow: 0 0 6px rgba(234,179,8,.3); }
+  .hbricks b.gone { background: #0a0f1a; box-shadow: none; }
 
-  /* ---------- C. belt ---------- */
-  .belt { position: absolute; inset: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
-  .belt .track { flex: 1; display: flex; align-items: center; gap: 3px; }
-  .belt .round { flex: 1; height: 14px; border-radius: 7px 2px 2px 7px; background: linear-gradient(90deg,#60a5fa,#1d4ed8); transition: all .25s; }
-  .belt .round.y { background: linear-gradient(90deg,#fde047,#ca8a04); }
-  .belt .round.spent { background: #0b1220; }
-  .belt .meter { display: flex; align-items: center; gap: 6px; }
-  .belt .meter .bar { flex: 1; height: 3px; background: #0a1120; }
-  .belt .meter .bar > i { display: block; height: 100%; background: #67e8f9; transition: width .3s; }
-  .belt .meter .n { font-size: 12px; font-weight: 900; color: #e2e8f0; }
+  .hrounds { display: flex; align-items: center; gap: 3px; height: 18px; }
+  .hrounds i { flex: 1; height: 12px; border-radius: 6px 2px 2px 6px; background: linear-gradient(90deg,#60a5fa,#1d4ed8); transition: all .22s; }
+  .hrounds i.y { background: linear-gradient(90deg,#fde047,#ca8a04); }
+  .hrounds i.spent { background: #0b1220; }
 
-  /* ---------- D. tally ---------- */
-  .tally { position: absolute; inset: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; }
-  .tally .top { display: flex; align-items: baseline; justify-content: space-between; }
-  .tally .top .big { font-size: 26px; font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums; line-height: 1; }
-  .tally .top .of { font-size: 10px; color: #64748b; }
-  .tally .top .wave { font-size: 9px; letter-spacing: .18em; color: #94a3b8; text-transform: uppercase; }
-  .tally .top .wave b { color: #67e8f9; font-size: 12px; }
-  .tally .ticks { display: flex; gap: 2px; }
-  .tally .ticks i { flex: 1; height: 6px; border-radius: 1px; background: #1d4ed8; box-shadow: 0 0 5px rgba(59,130,246,.4); }
-  .tally .ticks i.y { background: #eab308; box-shadow: 0 0 5px rgba(234,179,8,.35); }
-  .tally .ticks i.off { background: #0b1220; box-shadow: none; }
+  .hcells { display: flex; gap: 3px; }
+  .hcells .c { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+  .hcells .c i { height: 8px; border-radius: 1px; background: #0a1120; transition: background .2s; }
+  .hcells .c i.b { height: 10px; }
 
-  /* ---------- controls ---------- */
-  .bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-  button {
-    font: 700 10px/1 ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase;
-    color: #cbd5e1; background: #0f172a; border: 1px solid rgba(148,163,184,.28);
-    padding: 9px 12px; border-radius: 7px; cursor: pointer;
-  }
-  button:hover { border-color: #38bdf8; color: #e0f2fe; }
-  button:active { transform: translateY(1px); }
+  .hticks { display: flex; gap: 1px; align-items: flex-end; height: 20px; }
+  .hticks i { flex: 1; height: 16px; border-radius: 1px; background: #1d4ed8; transition: all .2s; }
+  .hticks i.y { height: 11px; background: #eab308; }
+  .hticks i.off { height: 4px; background: #0b1220; }
+
+  .hgauge { position: relative; height: 20px; border-radius: 3px; overflow: hidden; background: #0a1120; }
+  .hgauge .b { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(180deg,#60a5fa,#1d4ed8); transition: width .3s; }
+  .hgauge .y { position: absolute; left: 0; bottom: 0; height: 50%; background: linear-gradient(180deg,#fde047,#ca8a04); transition: width .3s; }
+  .hgauge .seg { position: absolute; inset: 0; background-image: repeating-linear-gradient(90deg, transparent 0 15px, rgba(2,6,23,.85) 15px 17px); }
+
+  /* ---------- wave styles ---------- */
+  .wplate { width: 54px; padding: 3px 6px; border-radius: 4px; background: #0a111d; border: 1px solid rgba(148,163,184,.22); text-align: right; }
+  .wplate b { display: block; font-size: 15px; font-weight: 900; color: #e2e8f0; }
+  .wplate span { font-size: 7px; letter-spacing: .18em; color: #94a3b8; text-transform: uppercase; }
+
+  .wbig { text-align: right; line-height: .9; }
+  .wbig b { font-size: 30px; font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums; }
+  .wbig span { font-size: 9px; color: #64748b; }
+
+  .wstencil { text-align: right; font-size: 9px; letter-spacing: .2em; text-transform: uppercase; color: #94a3b8; }
+  .wstencil b { display: block; font-size: 16px; letter-spacing: .04em; color: #67e8f9; }
+
+  .wflag { width: 56px; text-align: center; }
+  .wflag b { display: block; padding: 2px 0; background: #0057b7; color: #fff; font-size: 15px; font-weight: 900; }
+  .wflag span { display: block; height: 3px; background: #ffd700; }
+  .wflag em { display: block; font-size: 7px; letter-spacing: .18em; color: #94a3b8; font-style: normal; margin-top: 2px; }
+
+  .wdrum { width: 46px; height: 26px; overflow: hidden; position: relative; border-radius: 4px; background: #0a111d; border: 1px solid rgba(148,163,184,.22); }
+  .wdrum .strip { position: absolute; left: 0; right: 0; top: 0; transition: transform .35s cubic-bezier(.5,.05,.2,1); }
+  .wdrum .strip span { display: flex; align-items: center; justify-content: flex-end; height: 26px; padding-right: 6px; font-size: 16px; font-weight: 900; color: #e2e8f0; }
+
+  .wsplit { text-align: right; }
+  .wsplit b { font-size: 17px; font-weight: 900; color: #e2e8f0; }
+  .wsplit i { font-style: normal; font-size: 10px; color: #64748b; }
+
+  /* ---------- progress styles ---------- */
+  .prail { background: #0a1120; }
+  .prail > i { display: block; height: 100%; background: linear-gradient(90deg,#0e7490,#67e8f9); box-shadow: 0 0 6px rgba(103,232,249,.5); transition: width .3s; }
+
+  .ppips { display: flex; gap: 3px; height: 4px; }
+  .ppips i { flex: 1; background: #0a1120; transition: background .2s; }
+  .ppips i.on { background: #67e8f9; box-shadow: 0 0 5px rgba(103,232,249,.5); }
+
+  .pdots { display: flex; gap: 4px; height: 3px; align-items: center; }
+  .pdots i { flex: 1; height: 3px; border-radius: 2px; background: #0a1120; }
+  .pdots i.on { background: #67e8f9; }
+
+  .pedge { height: 3px; position: relative; }
+  .pedge > i { position: absolute; top: -2px; width: 14px; height: 5px; border-radius: 3px; background: #67e8f9; box-shadow: 0 0 8px rgba(103,232,249,.8); transition: left .3s; }
+
+  .pfill { inset: 0; height: auto; background: linear-gradient(90deg, rgba(103,232,249,.10), rgba(103,232,249,.02)); transition: width .3s; }
+
+  .parc { height: 3px; position: relative; }
+  .parc > i { position: absolute; right: 0; top: -9px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #67e8f9; border-left-color: transparent; border-bottom-color: transparent; transform: rotate(-45deg); transition: transform .3s; }
 </style>
 </head>
 <body>
-  <h1>footer lab 3</h1>
-  <p class="note">No fuel — health, wave and this wave's progress only. Four metaphors, one state: the same hit, refuel and wave change drives all four, so they can be compared.</p>
+  <h1>footer lab 4</h1>
+  <p class="note">Three independent slots. Pick a health, a wave and a progress; every combination composes. One shared state drives the demo.</p>
 
-  <div class="bar">
+  <div class="group"><p class="label">health</p><div class="chips" id="chipsH"></div></div>
+  <div class="group"><p class="label">wave</p><div class="chips" id="chipsW"></div></div>
+  <div class="group"><p class="label">this wave</p><div class="chips" id="chipsP"></div></div>
+
+  <div class="stage" id="stage"><div class="foot" id="foot"></div></div>
+
+  <div class="chips" style="justify-content:center">
     <button data-act="hit">hit</button>
     <button data-act="heal">heal</button>
     <button data-act="wave">next wave</button>
     <button data-act="auto">auto</button>
   </div>
 
-  <div class="rig">
-    <p class="label"><span>A — seam</span><span>instrument</span></p>
-    <div class="stage" id="stageA">
-      <div class="seam">
-        <div class="rail"><i id="seamProg" style="width:40%"></i></div>
-        <div class="row">
-          <div class="pairs" id="seamPairs"></div>
-          <div class="plate"><b id="seamWave">12</b><span>wave</span></div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="rig">
-    <p class="label"><span>B — wall</span><span>the city</span></p>
-    <div class="stage" id="stageB">
-      <div class="wall">
-        <div class="course" id="wallTop"></div>
-        <div class="course" id="wallBottom"></div>
-        <div class="foot">
-          <span class="w" id="wallWave">WAVE 12</span>
-          <span class="mortar"><i id="wallProg" style="width:40%"></i></span>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="rig">
-    <p class="label"><span>C — belt</span><span>magazine</span></p>
-    <div class="stage" id="stageC">
-      <div class="belt">
-        <div class="track" id="beltRow"></div>
-        <div class="meter">
-          <span class="n" id="beltWave">12</span>
-          <span class="bar"><i id="beltProg" style="width:40%"></i></span>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="rig">
-    <p class="label"><span>D — tally</span><span>typographic</span></p>
-    <div class="stage" id="stageD">
-      <div class="tally">
-        <div class="top">
-          <div><span class="big" id="tallyLeft">18</span> <span class="of">/ 20</span></div>
-          <div class="wave">wave <b id="tallyWave">12</b></div>
-        </div>
-        <div class="ticks" id="tallyTicks"></div>
-      </div>
-    </div>
-  </div>
-
 <script>
   const UNITS = 20;
   const state = { alive: 18, wave: 12, killed: 4, targets: 10 };
+  const pick = { h: 'pairs', w: 'plate', p: 'rail' };
   let auto = null;
 
-  const seamPairs = document.getElementById('seamPairs');
-  const wallTop = document.getElementById('wallTop');
-  const wallBottom = document.getElementById('wallBottom');
-  const beltRow = document.getElementById('beltRow');
-  const tallyTicks = document.getElementById('tallyTicks');
+  const HL = ['pairs', 'bricks', 'rounds', 'cells', 'ticks', 'gauge'];
+  const WL = ['plate', 'big', 'stencil', 'flag', 'drum', 'split'];
+  const PL = ['rail', 'pips', 'dots', 'edge', 'fill', 'arc'];
 
-  for (const host of [seamPairs, wallTop, wallBottom, beltRow, tallyTicks]) {
-    for (let i = 0; i < UNITS; i++) {
-      const el = document.createElement(host === wallTop || host === wallBottom ? 'div' : host === tallyTicks ? 'i' : 'i');
-      if (host === wallTop || host === wallBottom) el.className = 'brick' + (host === wallBottom ? ' y' : '');
-      if (host === beltRow) el.className = 'round';
-      host.appendChild(el);
+  const prog = () => Math.min(1, state.killed / state.targets);
+
+  const health = () => {
+    const a = state.alive;
+    switch (pick.h) {
+      case 'bricks': {
+        const row = (n, y) => `<div class="row${y ? ' y' : ''}">${Array.from({ length: 10 }, (_, i) =>
+          `<b class="${i < Math.max(0, a - (y ? 0 : 10)) ? '' : 'gone'}"></b>`).join('')}</div>`;
+        return `<div class="hbricks">${row(10, false)}${row(10, true)}</div>`;
+      }
+      case 'rounds':
+        return `<div class="hrounds">${Array.from({ length: UNITS }, (_, i) =>
+          `<i class="${i >= a ? 'spent' : ''} ${i % 2 ? 'y' : ''}"></i>`).join('')}</div>`;
+      case 'cells':
+        return `<div class="hcells">${Array.from({ length: 10 }, (_, i) => {
+          const on = i < Math.ceil(a / 2) ? 'on-b' : '';
+          const onY = i < Math.floor(a / 2) ? 'on-y' : '';
+          return `<span class="c"><i class="b ${onY}"></i><i class="${on}"></i></span>`;
+        }).join('')}</div>`;
+      case 'ticks':
+        return `<div class="hticks">${Array.from({ length: UNITS }, (_, i) =>
+          `<i class="${i >= a ? 'off' : ''} ${i % 2 ? 'y' : ''}"></i>`).join('')}</div>`;
+      case 'gauge':
+        return `<div class="hgauge"><span class="b" style="width:${(a / UNITS) * 100}%"></span><span class="y" style="width:${(a / UNITS) * 100}%"></span><span class="seg"></span></div>`;
+      default:
+        return `<div class="hpairs">${Array.from({ length: UNITS }, (_, i) => {
+          const on = i < a;
+          return `<span class="u"><i class="${on ? 'on-b' : ''}"></i><i class="${on ? 'on-y' : ''}"></i></span>`;
+        }).join('')}</div>`;
     }
-  }
-  // The seam pairs are built by hand: two elements per unit.
-  seamPairs.innerHTML = '';
-  for (let i = 0; i < UNITS; i++) {
-    const u = document.createElement('span');
-    u.className = 'u';
-    u.innerHTML = '<i class="b"></i><i class="y"></i>';
-    seamPairs.appendChild(u);
-  }
+  };
 
-  const units = [...seamPairs.children];
-  const bricksT = [...wallTop.children];
-  const bricksB = [...wallBottom.children];
-  const rounds = [...beltRow.children];
-  const ticks = [...tallyTicks.children];
+  const wave = () => {
+    switch (pick.w) {
+      case 'big': return `<div class="wbig"><b>${state.wave}</b><span>/21</span></div>`;
+      case 'stencil': return `<div class="wstencil">wave<b>${state.wave}/21</b></div>`;
+      case 'flag': return `<div class="wflag"><b>${state.wave}</b><span></span><em>wave</em></div>`;
+      case 'drum': return `<div class="wdrum"><div class="strip" style="transform:translateY(${-(state.wave - 1) * 26}px)">${Array.from({ length: 21 }, (_, i) => `<span>${i + 1}</span>`).join('')}</div></div>`;
+      case 'split': return `<div class="wsplit"><b>${state.wave}</b><i> / 21</i></div>`;
+      default: return `<div class="wplate"><b>${state.wave}</b><span>wave</span></div>`;
+    }
+  };
 
-  const sparks = (host) => {
-    const stage = host.closest('.stage');
+  const progress = () => {
+    const p = prog();
+    switch (pick.p) {
+      case 'pips': return `<div class="ppips">${Array.from({ length: 12 }, (_, i) => `<i class="${i < p * 12 ? 'on' : ''}"></i>`).join('')}</div>`;
+      case 'dots': return `<div class="pdots">${Array.from({ length: 16 }, (_, i) => `<i class="${i < p * 16 ? 'on' : ''}"></i>`).join('')}</div>`;
+      case 'edge': return `<div class="pedge"><i style="left:calc(${p * 100}% - 7px)"></i></div>`;
+      case 'fill': return `<div class="pfill" style="width:${p * 100}%"></div>`;
+      case 'arc': return `<div class="parc"><i style="transform:rotate(${-45 + p * 270}deg)"></i></div>`;
+      default: return `<div class="prail"><i style="width:${p * 100}%"></i></div>`;
+    }
+  };
+
+  const foot = document.getElementById('foot');
+  const stage = document.getElementById('stage');
+
+  const render = () => {
+    foot.innerHTML = `<div class="health">${health()}</div><div class="wave">${wave()}</div><div class="prog">${progress()}</div>`;
+  };
+
+  const spark = () => {
     const f = stage.getBoundingClientRect();
     for (let i = 0; i < 7; i++) {
       const p = document.createElement('span');
       p.className = 'spark';
-      p.style.left = (Math.random() * f.width) + 'px';
-      p.style.top = (f.height * 0.55) + 'px';
+      p.style.left = (f.width * 0.25 + Math.random() * f.width * 0.4) + 'px';
+      p.style.top = (f.height * 0.7) + 'px';
       p.style.setProperty('--dx', (Math.random() * 26 - 13) + 'px');
       p.style.setProperty('--dy', (-Math.random() * 18 - 2) + 'px');
       stage.appendChild(p);
@@ -208,38 +227,29 @@
     stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
   };
 
-  const render = () => {
-    units.forEach((u, i) => u.classList.toggle('dead', i >= state.alive));
-    [...bricksT, ...bricksB].forEach((b, i) => {
-      const idx = i % UNITS;
-      b.classList.toggle('gone', idx >= state.alive);
+  const chips = (host, list, key) => {
+    host.innerHTML = '';
+    list.forEach(id => {
+      const b = document.createElement('button');
+      b.textContent = id;
+      b.className = pick[key] === id ? 'on' : '';
+      b.onclick = () => { pick[key] = id; chips(host, list, key); render(); };
+      host.appendChild(b);
     });
-    rounds.forEach((r, i) => { r.classList.toggle('spent', i >= state.alive); r.classList.toggle('y', i % 2 === 1); });
-    ticks.forEach((t, i) => {
-      t.classList.toggle('off', i >= state.alive);
-      t.classList.toggle('y', i % 2 === 1);
-    });
-    const prog = Math.min(1, state.killed / state.targets);
-    document.getElementById('seamProg').style.width = (prog * 100) + '%';
-    document.getElementById('wallProg').style.width = (prog * 100) + '%';
-    document.getElementById('beltProg').style.width = (prog * 100) + '%';
-    document.getElementById('seamWave').textContent = state.wave;
-    document.getElementById('wallWave').textContent = 'WAVE ' + state.wave;
-    document.getElementById('beltWave').textContent = state.wave;
-    document.getElementById('tallyWave').textContent = state.wave;
-    document.getElementById('tallyLeft').textContent = state.alive;
   };
+  chips(document.getElementById('chipsH'), HL, 'h');
+  chips(document.getElementById('chipsW'), WL, 'w');
+  chips(document.getElementById('chipsP'), PL, 'p');
 
   const hit = () => {
     if (state.alive <= 0) return;
     state.alive--;
     state.killed = Math.min(state.targets, state.killed + 1);
-    sparks(bricksT[Math.max(0, state.alive)]);
-    render();
+    spark(); render();
   };
   const heal = () => { state.alive = UNITS; render(); };
 
-  document.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('button[data-act]').forEach(b => b.addEventListener('click', () => {
     const a = b.dataset.act;
     if (a === 'hit') { stop(); hit(); }
     if (a === 'heal') { stop(); heal(); }
