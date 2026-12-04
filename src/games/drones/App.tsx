@@ -158,23 +158,28 @@ const threatArtUrl = (kind: string, pack: string) =>
 // reads as snapped cable rather than a drawn squiggle. Vector, so it stays
 // crisp at any density — and alive: the cable flickers and a spark runs along
 // it, so the outage announces itself instead of cutting in.
+// How long the Starlink failure plays. The outage starts when this ends, so the
+// constant is shared: the craft fades, and the portal opens on the same beat.
+const STARLINK_FALL_MS = 10000;
+
 // The Starlink outage, shown rather than announced. The satellite drifts in and
 // slows to a stop, holds while the player reads three short lines, then blinks
 // in and out like a dropped connection and fades where it hangs. It never
 // leaves the sky: losing the feed is the point, not losing the satellite.
-const SatFall = ({ lines }: { lines: string[] }) => (
+const SatFall = ({ lines, onDone }: { lines: string[]; onDone?: () => void }) => (
   <motion.div
     className="pointer-events-none absolute top-[22%] z-[18] flex flex-col items-center will-change-[left]"
     initial={{ left: '-22%' }}
-    animate={{ left: ['-22%', '34%', '40%'] }}
-    transition={{ duration: 6.4, times: [0, 0.45, 1], ease: ['easeOut', 'linear'] }}
+    animate={{ left: ['-22%', '36%', '40%'] }}
+    transition={{ duration: STARLINK_FALL_MS / 1000, times: [0, 0.3, 1], ease: ['easeOut', 'linear'] }}
+    onAnimationComplete={onDone}
   >
     <div className="relative flex flex-col items-center">
       {/* The glyph is what glitches; the words stay steady until the end so
           there is always something readable to follow. */}
       <motion.div
         animate={{ opacity: [1, 1, 0.18, 1, 0.12, 1, 0.4, 0.9, 0.15, 0.75, 0.1, 0], rotate: [0, 0, -3, 2, -2, 1, 0] }}
-        transition={{ duration: 6.4, times: [0, 0.5, 0.56, 0.62, 0.68, 0.74, 0.8, 0.84, 0.88, 0.92, 0.96, 1], ease: 'linear' }}
+        transition={{ duration: STARLINK_FALL_MS / 1000, times: [0, 0.62, 0.67, 0.72, 0.77, 0.82, 0.86, 0.89, 0.92, 0.95, 0.98, 1], ease: 'linear' }}
       >
         <SatGlyph width={44} tint="#fca5a5" />
       </motion.div>
@@ -183,7 +188,7 @@ const SatFall = ({ lines }: { lines: string[] }) => (
       <motion.div
         className="mt-2 flex w-[168px] flex-col items-stretch gap-1 rounded-md border border-red-400/40 bg-slate-950/92 px-2.5 py-1.5"
         animate={{ opacity: [1, 1, 0.35, 1, 0.2, 0] }}
-        transition={{ duration: 6.4, times: [0, 0.82, 0.87, 0.91, 0.96, 1], ease: 'linear' }}
+        transition={{ duration: STARLINK_FALL_MS / 1000, times: [0, 0.9, 0.93, 0.96, 0.985, 1], ease: 'linear' }}
       >
         <StarlinkMark className="h-4 w-auto opacity-90" />
         {lines.map(line => (
@@ -374,7 +379,6 @@ const SHOT_RATE: Record<Mode, number> = { easy: 12, normal: 9, hard: 7 };
 // The Starlink outage gets a spoken warning too, but on screen rather than in
 // the footer: a footer chip is what you read after the fact, and by then the
 // feed has already dropped.
-const STARLINK_WARN_MS = 6400;
 const WARP_KINDS = new Set<DroneKind>(['tank']);
 // Ordnance flies true: no banking wobble and no hard-mode weave.
 const STRAIGHT_KINDS = new Set<DroneKind>(['cruise', 'ballistic', 'kab']);
@@ -829,6 +833,10 @@ export default function App() {
   const powerWarnRef = useRef(0);
   // Timestamp of the last Starlink fall: each one replays the satellite animation.
   const [satFall, setSatFall] = useState(0);
+  // The portal opens when the craft has actually faded, not when a clock says a
+  // fixed number of seconds have passed: the animation runs in real time while
+  // the game clock scales, so the two drifted apart.
+  const starlinkDoneRef = useRef(false);
   // A one-line confirmation for the owner's test keys, in the footer where the
   // player already looks for events. Silence made a working key look dead.
   const [devFlash, setDevFlash] = useState<string | null>(null);
@@ -1549,10 +1557,12 @@ export default function App() {
         if (g.disruptKind || g.holdKind) return;
         const kind = k === 's' ? 'starlink' : 'blackout';
         if (kind === 'starlink') {
-          // The test key skips the wait for a cleared sky: that is the point of
-          // a key you press to see the event.
+          // The test key makes the scene the real event needs: an empty sky, so
+          // the craft failing is the only thing on screen.
+          g.enemies.length = 0;
           g.holdKind = 'starlink';
-          g.holdUntil = gameNow() + STARLINK_WARN_MS;
+          g.holdUntil = gameNow() + STARLINK_FALL_MS * 2;
+          starlinkDoneRef.current = false;
           setSatFall(gameNow());
           flashDev('STARLINK');
           return;
@@ -2221,14 +2231,19 @@ export default function App() {
         if (g.starlinkQueued && g.enemies.length === 0 && !g.holdKind && !g.disruptKind) {
           g.starlinkQueued = false;
           g.holdKind = 'starlink';
-          g.holdUntil = timeMs + STARLINK_WARN_MS;
+          g.holdUntil = timeMs + STARLINK_FALL_MS * 2;
+          starlinkDoneRef.current = false;
           setSatFall(gameNow());
         }
         if (g.holdKind) {
-          if (timeMs >= g.holdUntil) {
+          const holdDone = g.holdKind === 'starlink'
+            ? starlinkDoneRef.current || timeMs >= g.holdUntil
+            : timeMs >= g.holdUntil;
+          if (holdDone) {
             const held = g.holdKind;
             g.holdKind = null;
             g.holdUntil = 0;
+            starlinkDoneRef.current = false;
             g.disruptKind = held;
             g.disruptUntil = timeMs + duration;
             g.disruptDur = duration;
@@ -2406,7 +2421,12 @@ export default function App() {
         while (g.perf.length && timeMs - g.perf[0].t > SKILL_WINDOW_MS) g.perf.shift();
 
         if (timeMs > g.nextSpawn) {
-          if (g.disruptKind && timeMs < g.disruptSpawnAt) {
+          if (g.holdKind) {
+            // A hold is a held tableau: nothing new arrives while the blackout
+            // counts down or the Starlink craft is failing. The event is the
+            // only thing on screen, which is what makes it read.
+            g.nextSpawn = timeMs + 300;
+          } else if (g.disruptKind && timeMs < g.disruptSpawnAt) {
             // The reveal: hold the attack for a beat, not a third of the show.
             g.nextSpawn = timeMs + 300;
           } else if (timeMs < g.calmUntil) {
@@ -4159,7 +4179,15 @@ export default function App() {
             </>
           )}
           {satFall > 0 && gameState === 'playing' && !paused && (
-            <SatFall key={satFall} lines={t.satFallLines} />
+            <SatFall
+              key={satFall}
+              lines={t.satFallLines}
+              onDone={() => {
+                // A pause unmounts the fall; its timer means nothing then, and
+                // the run resumes with a fresh replay.
+                if (!pausedRef.current) starlinkDoneRef.current = true;
+              }}
+            />
           )}
           {strikeOver && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
