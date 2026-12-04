@@ -1429,8 +1429,11 @@ export default function App() {
         setAdminUnlocked(true);
         adminUnlockedRef.current = true;
       }
-      const saved = tierOf(parseInt(localStorage.getItem('drones_tier') || '0', 10) || 0);
-      tierRef.current = saved;
+      // The tier dial used to be restored from storage, so a single bump was
+      // baked into every later run at 1.75x and read as the game being wrong.
+      // It is a per-session test dial now: always starts at zero.
+      tierRef.current = 0;
+      try { localStorage.removeItem('drones_tier'); } catch {}
       const reached = clamp(parseInt(localStorage.getItem('drones_max_wave') || '1', 10) || 1, 1, MAX_WAVE);
       setMaxLevel(reached);
       // Start two levels back from the best run — a nudge to replay, not restart.
@@ -1451,7 +1454,7 @@ export default function App() {
   const bumpTier = (delta: number) => {
     const next = tierOf(tierRef.current + delta);
     tierRef.current = next;
-    try { localStorage.setItem('drones_tier', String(next)); } catch {}
+    // Not persisted: a test dial that outlives the session is a bug, not a setting.
   };
 
   // Type `admin` anywhere to unlock the dial; + / - (or arrows) then steer it.
@@ -3814,8 +3817,12 @@ export default function App() {
         <div ref={containerRef} className="relative w-full max-w-[430px] h-full overflow-hidden bg-slate-900 shadow-2xl">
           <AnimatePresence initial={false}>
             {gameState === 'menu' && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 flex flex-col items-center justify-start overflow-y-auto overscroll-contain bg-slate-900/45 z-10 px-4 py-4">
-                <div className="my-auto bg-slate-800 border-2 border-blue-500 rounded-2xl p-6 max-w-sm w-full text-center shadow-[0_0_40px_rgba(59,130,246,0.3)]">
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 overflow-y-auto overscroll-contain bg-slate-900/45 z-10 px-4 py-4">
+                {/* The card is centred by a min-height wrapper, not my-auto: a
+                    tall card with my-auto in a flex scroller clips its own top
+                    and the Begin button below the fold could not be reached. */}
+                <div className="flex min-h-full items-center justify-center">
+                <div className="bg-slate-800 border-2 border-blue-500 rounded-2xl p-6 max-w-sm w-full text-center shadow-[0_0_40px_rgba(59,130,246,0.3)]">
                 {setupOpen && (
                   <button onClick={() => setSetupOpen(false)}
                     className="mb-2 block font-mono text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-cyan-300">
@@ -4155,6 +4162,7 @@ export default function App() {
                     </span>
                   )}
                 </div>
+              </div>
               </div>
             </motion.div>
           )}
