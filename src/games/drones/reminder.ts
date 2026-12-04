@@ -59,10 +59,13 @@ export function armReminder(title: string) {
   const wait = Math.min(r.at - Date.now(), 2 ** 31 - 1);
   timer = window.setTimeout(() => {
     timer = null;
-    if (readReminder()) {
-      void notify(title, `your ${LABEL(r.minutes)} is up — the sky is waiting`);
-      try { localStorage.removeItem(KEY); } catch {}
-    }
+    const current = readReminder();
+    // Another tab may have replaced the reminder since this timer was armed.
+    if (current?.at !== r.at) return;
+    // setTimeout caps at ~24.8 days; re-arm instead of firing early.
+    if (!reminderDue(current)) { armReminder(title); return; }
+    void notify(title, `your ${LABEL(r.minutes)} is up — the sky is waiting`);
+    try { localStorage.removeItem(KEY); } catch {}
   }, wait);
 }
 

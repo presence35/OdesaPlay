@@ -1266,12 +1266,15 @@ export default function App() {
       if (config.splashItems) setSplashItems(config.splashItems);
     };
     const stopHandler = () => {
-      const finalScore = game.current.score;
+      const g = game.current;
+      const finalScore = g.score;
       notifyMusicPaused(false);
       setFinalScore(finalScore);
       captureEndStats();
       setGameState('gameover');
-      if (Odesa.gameOver) Odesa.gameOver(finalScore, game.current.wave);
+      if (g.gameOverReported) return;
+      g.gameOverReported = true;
+      if (Odesa.gameOver) Odesa.gameOver(finalScore, g.wave);
       else if (Odesa.saveScore) Odesa.saveScore(finalScore);
     };
     if (Odesa.onConfig) Odesa.onConfig(onConfig);
@@ -1615,7 +1618,7 @@ export default function App() {
 
     game.current = {
       ...game.current, mode: difficulty.mode, ammoMul: preset.ammo, score: startScore, health: 100,
-      ammo: ammoForWave(manifest, tierRef.current, startWave, preset.ammo, anthemRef.current, initialPressure), wave: startWave,
+      ammo: ammoForWave(manifest, startWave, preset.ammo, anthemRef.current, initialPressure), wave: startWave,
       manifest, manifestIndex: 0, enemies: [], missiles: [], particles: [], spawnPulses: [],
       lastTime: now, nextSpawn: now + 1100, anthemFxAt: now,
       shots: 0, hits: 0, kills: 0, leaks: 0, maxCombo: 0, damageTaken: 0, startedAt: now,
@@ -2150,7 +2153,7 @@ export default function App() {
             setGameState('gameover');
             playSound('explosion', g.muted);
             triggerHaptic('leak');
-            if (window.Odesa) (window.Odesa as any).gameOver(g.score, g.wave);
+            if (window.Odesa) window.Odesa.gameOver(g.score, g.wave);
             return;
           }
         }
@@ -2472,7 +2475,7 @@ export default function App() {
                 g.flashRed = 0;
                 g.screenShake = 0;
                 setGameState('win');
-                if (window.Odesa) (window.Odesa as any).gameOver(g.score, g.wave);
+                if (window.Odesa) window.Odesa.gameOver(g.score, g.wave);
               }
               return;
             } else if (g.wave >= MAX_WAVE) {
@@ -2481,7 +2484,7 @@ export default function App() {
               g.manifest = buildManifest(g.wave, g.pressure, tier);
               g.manifestIndex = 0;
               g.waveTargets = g.manifest.length;
-              g.ammo = ammoForWave(g.manifest, tier, g.wave, g.ammoMul, anthemRef.current, g.pressure);
+              g.ammo = ammoForWave(g.manifest, g.wave, g.ammoMul, anthemRef.current, g.pressure);
               g.nextSpawn = timeMs + 1200;
             } else {
               g.wave++;
@@ -2493,7 +2496,7 @@ export default function App() {
               g.manifestIndex = 0;
               g.waveKills = 0;
               g.waveTargets = g.manifest.length;
-              g.ammo = ammoForWave(g.manifest, tier, g.wave, g.ammoMul, anthemRef.current, g.pressure);
+              g.ammo = ammoForWave(g.manifest, g.wave, g.ammoMul, anthemRef.current, g.pressure);
               g.health = Math.min(100, g.health + 10);
               g.nextDisruptAt = Math.max(g.nextDisruptAt, timeMs + 18000);
               g.bombDropDone = false;

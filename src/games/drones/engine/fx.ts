@@ -2,17 +2,13 @@ import { SpriteBatch } from './batch';
 import type { BlastView, ParticleView } from './types';
 import { EXPLOSION_COLS, EXPLOSION_FRAMES, EXPLOSION_ROWS } from './bake/explosions';
 import { SMOKE_COLS, SMOKE_FRAMES, SMOKE_ROWS } from './bake/smoke';
+import { blastMs as blastStyleMs, paletteFor, type BlastStyle } from '../blastStyle';
 
-const STYLE_MS: Record<string, number> = { simple: 460, streak: 560, advanced: 720, bloom: 900, mig: 1200 };
+// One source of truth: the game culls a blast with blastStyle's table, so the
+// renderer must measure its life with the same one.
+export { paletteFor };
+export const blastMs = (style: string) => blastStyleMs(style as BlastStyle) ?? 600;
 const TAU = Math.PI * 2;
-
-const PALETTE: Record<string, number> = {
-  basic: 0xffc107, swooper: 0xff7800, weaver: 0xffc107, swarm: 0x86efac, tank: 0xffd500,
-  cruise: 0xffbe5a, fpv: 0xffc107, ballistic: 0xfff0b4,
-  kab: 0xff7800, aviation: 0xffd500,
-};
-export const paletteFor = (kind: string) => PALETTE[kind] ?? PALETTE.basic;
-export const blastMs = (style: string) => STYLE_MS[style] ?? 600;
 
 const rand = (seed: number, i: number) => {
   const x = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453;
@@ -45,7 +41,6 @@ export class Fx {
     private fireRetro: WebGLTexture,
     private smoke: WebGLTexture,
     private glow: WebGLTexture,
-    private ring: WebGLTexture,
     private white: WebGLTexture,
   ) {}
 

@@ -1,6 +1,7 @@
 // Recent-run history for the end screen. Small, local, and disposable — losing
-// it costs a few graphs, never a game. localStorage is guarded globally by
-// lib/safe-storage.ts, but every access stays in try/catch anyway.
+// it costs a few graphs, never a game. This module is loaded by the game route
+// as well as the standalone build, and that entry does not import
+// lib/safe-storage.ts, so every access here stays in try/catch.
 export interface RunRecord {
   at: number;
   wave: number;

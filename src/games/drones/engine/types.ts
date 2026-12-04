@@ -90,7 +90,7 @@ export interface FrameView {
   // `face` is the direction the rig is pointed: +1 right, -1 left. The game
   // sets it when the truck is told where to go, so the body never spins on the
   // spot while a stop settles.
-  truck: { x: number; spin: number; gunAngle: number; visible: boolean; pitch?: number; face?: 1 | -1 };
+  truck: { x: number; spin: number; visible: boolean; pitch?: number; face?: 1 | -1 };
   enemies: EnemyView[];
   missiles: MissileView[];
   particles: ParticleView[];
@@ -108,7 +108,6 @@ export interface FrameView {
   /** Ground impacts on the city line: they shake the skyline and light it. */
   groundHits?: GroundHitView[];
   banner?: boolean;
-  eventFade: number;
   paused?: boolean;
 }
 
@@ -120,10 +119,6 @@ export interface GroundHitView {
 export interface EngineConfig {
   iconPack: string;
   threatArt: Record<string, string>;
-  lang: 'en' | 'uk';
   lowAmmoLabel: string;
   outOfAmmoLabel: string;
-  waveLabel: string;
-  newThreatLabel: string;
-  threatLabel: (kind: string) => string;
 }
