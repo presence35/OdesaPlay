@@ -1349,7 +1349,7 @@ export default function App() {
     flashRed: 0, waveFlashTimer: 2000, waveFlashStart: 0, threatKind: null as DroneKind | null, lowAmmoTimer: 0,
     shotTokens: 0, shotTokenAt: 0,
     disruptKind: null as 'starlink' | 'blackout' | null, disruptUntil: 0, disruptSpawnAt: 0,
-    disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false,
+    disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false, fakeActive: false,
     holdKind: null as 'starlink' | 'blackout' | null, holdUntil: 0,
     calmUntil: 0, onslaughtUntil: 0,
     nextDisruptAt: 0, disruptCount: 0, blackoutEase: 0,
@@ -1649,7 +1649,7 @@ export default function App() {
       assistMissileId: null, assistPoint: null, assistUntil: 0,
       byKind: emptyKindStats(),
       disruptKind: null, disruptUntil: 0, disruptSpawnAt: 0, calmUntil: 0, onslaughtUntil: 0, nextDisruptAt: now + 24000,
-      disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false,
+      disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false, fakeActive: false,
       holdKind: null, holdUntil: 0,
       disruptCount: 0, blackoutEase: 0,
       disruptWave: 0, lastScheduledWave: 0,
@@ -2039,7 +2039,12 @@ export default function App() {
           // A short outage that snaps back is the tease, not the repair: the
           // grid drops again a moment later and stays down for a long stretch,
           // which is how it actually goes.
-          const wasShort = g.disruptDur > 0 && g.disruptDur <= 4200;
+          // Only a genuinely short FIRST outage teases. The second drop is
+          // itself 4.5–6 s, and without this guard its end also counted as
+          // "short", queueing another drop — the grid then flickered off and on
+          // for the rest of the run.
+          const wasShort = g.disruptDur > 0 && g.disruptDur <= 4200 && !g.fakeActive;
+          g.fakeActive = false;
           g.disruptKind = null;
           setDisruptionKind(null);
           // The false calm: spawns stop for three seconds, then the fake-out.
@@ -2059,8 +2064,9 @@ export default function App() {
         // going out again, further down the clock than before.
         if (g.fakeBlackoutAt > 0 && timeMs >= g.fakeBlackoutAt) {
           g.fakeBlackoutAt = 0;
+          g.fakeActive = true;
           g.disruptKind = 'blackout';
-          g.disruptDur = 3500 + Math.random() * 1500;
+          g.disruptDur = 4500 + Math.random() * 1500;
           g.disruptUntil = timeMs + g.disruptDur;
           g.disruptSpawnAt = timeMs + 1200;
           setDisruptionKind('blackout');
