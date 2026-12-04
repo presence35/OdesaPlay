@@ -8,6 +8,7 @@ import { CheatWatch, isCheat } from './anticheat';
 import { loadRuns, saveRun, isOutlier, recentRuns, RunRecord } from './history';
 import EndStats from './EndStats';
 import BreathBreak from './BreathBreak';
+import InstallHint from './InstallHint';
 import { setObserver } from './engine/bake/nebula';
 import { loadComfort, saveComfort } from './skill';
 import { armReminder, clearReminder, readReminder, reminderDue } from './reminder';
@@ -3775,6 +3776,7 @@ export default function App() {
                     </button>
                   </div>
                 )}
+                {!setupOpen && <InstallHint lang={lang} />}
                 {setupOpen && adminUnlocked && (
                   <div className="mb-5 rounded-xl border border-cyan-500/50 bg-cyan-950/40 px-3 py-2">
                     <div className="text-[10px] font-black uppercase tracking-widest text-cyan-300 mb-2">
