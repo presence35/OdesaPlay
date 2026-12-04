@@ -86,6 +86,14 @@ uniform float uSeed;
 uniform float uWave;
 uniform float uBlackout;
 uniform float uTilt;
+// The band's palette, one set per sky: rim, body, core, and the two cosmic
+// cloud hues. Picking these in JS keeps the four references (indigo, rust,
+// violet, red) in one place instead of branching inside the shader.
+uniform vec3 uEdge;
+uniform vec3 uMid;
+uniform vec3 uCore;
+uniform vec3 uCloudA;
+uniform vec3 uCloudB;
 // x = band rotation, y = vertical offset, z = half-thickness. A new one per
 // wave, so the sky is not the same picture wearing a different seed.
 uniform vec3 uBand;
@@ -106,30 +114,50 @@ void main() {
     // and at this brightness they read as a scratch across the sky.
     float warp = (fbm(p * 1.7 + 4.7, uSeed + 5.0, 3) - 0.5) * 0.26;
     vec2 bp = vec2(p.x * c - p.y * s, p.x * s + p.y * c + uBand.y + warp);
-    float band = exp(-(bp.y * bp.y) / (2.0 * uBand.z * uBand.z));
-    float dust = fbm(bp * 4.5 + 3.2, uSeed + 11.0, 4);
-    float fine = fbm(bp * 10.0, uSeed + 37.0, 3);
-    // A galaxy is warm at the core and cold at the rim. The old two-colour mix
-    // was blue on purple, which is why the whole thing read as grey.
-    vec3 edgeCol = vec3(0.38, 0.60, 0.98);
-    vec3 midCol = vec3(0.88, 0.58, 0.72);
-    vec3 coreCol = vec3(1.00, 0.80, 0.54);
-    vec3 bandCol = mix(edgeCol, midCol, smoothstep(0.10, 0.62, dust));
-    bandCol = mix(bandCol, coreCol, smoothstep(0.45, 0.95, fine) * 0.65);
-    col += bandCol * band * (0.05 + t * 0.16) * (0.45 + 0.9 * dust);
+
+    // The band's spine and the wide halo around it.
+    float halfW = max(0.02, uBand.z);
+    float spine = exp(-(bp.y * bp.y) / (2.0 * halfW * halfW));
+    float haloW = halfW * 4.0;
+    float halo = exp(-(bp.y * bp.y) / (2.0 * haloW * haloW));
+
+    // Clouds at three scales. The body of the nebula comes from the big one;
+    // the small ones only break its edges.
+    float dust = fbm(bp * 3.0 + 2.1, uSeed + 11.0, 5);
+    float knot = fbm(bp * 4.2 + 6.3, uSeed + 151.0, 4);
+
+    // Rifts are their own field, not a mask on the band: a dark lane has to be
+    // able to cut the whole thing to black, or the sky stays a smudge.
+    float riftN = fbm(bp * 2.2 + vec2(7.0, 1.3), uSeed + 53.0, 4);
+    float rift = smoothstep(0.50, 0.66, riftN);
+
+    float dens = spine * smoothstep(0.32, 0.86, dust) * (1.0 - 0.96 * rift);
+    dens += halo * smoothstep(0.55, 0.92, dust) * 0.25 * (1.0 - rift);
+
+    // Filaments: thin bright threads along the rifts, where the gas is sheared.
+    float thread = 1.0 - abs(fbm(bp * 7.5 + 2.7, uSeed + 61.0, 3) * 2.0 - 1.0);
+    dens += pow(max(0.0, thread), 8.0) * spine * 0.55;
+
+    // Small hot knots, the bright cores a photo is built around.
+    float hot = pow(smoothstep(0.58, 0.95, knot), 4.0) * spine;
+
+    // Colour by density, not by position: thin gas is cold and dark, thick gas
+    // is warm. That ramp is what gives the references their depth; a single
+    // tint over the whole band cannot.
+    // Hue is chosen, not averaged: red and cyan mixed linearly give grey,
+    // which is why the first pass read mauve. A threshold keeps each region
+    // its own colour with a narrow seam where they meet, the way the
+    // reference photo does it.
+    float hueSel = smoothstep(0.42, 0.58, fbm(bp * 1.6 + 9.3, uSeed + 97.0, 3));
+    vec3 body = mix(uCloudA, uCloudB, hueSel);
+    vec3 sky = mix(uEdge * 0.35, uMid, smoothstep(0.0, 0.35, dens));
+    sky = mix(sky, body, smoothstep(0.20, 0.70, dens));
+    sky = mix(sky, uCore, smoothstep(0.60, 1.0, dens));
+    col += sky * dens * (0.16 + t * 0.62);
+    col += uCore * hot * (0.10 + t * 0.34);
 
     vec4 gems = bandGems(bp, uSeed + 3.0);
-    col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.15, 0.85, band));
-
-    // Subtle colored cosmic clouds scaling across waves. Warped and one octave
-    // deeper: an unwarped fbm at this size reads as a grid of soft squares,
-    // which is exactly what the late waves were showing.
-    vec2 cloudWarp = vec2(fbm(p * 1.9 + 11.3, uSeed + 5.0, 3),
-                          fbm(p * 1.9 + 27.1, uSeed + 8.0, 3)) - 0.5;
-    float cloudField = fbm((p + cloudWarp * 0.42) * 3.1 + vec2(uWave * 0.37, 1.7), uSeed + 71.0, 5);
-    float cloudMask = smoothstep(0.38, 0.90, cloudField) * (1.0 - smoothstep(0.68, 0.92, uv.y));
-    vec3 cloudHue = mix(vec3(0.18, 0.42, 0.82), vec3(0.62, 0.36, 0.78), fbm(p * 1.8, uSeed + 109.0, 3));
-    col += cloudHue * cloudMask * (0.03 + t * 0.085);
+    col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.15, 0.85, spine) * (1.0 - rift * 0.9));
   } else {
     float c = cos(uTilt), s = sin(uTilt);
     float bandOffset = (hash21(vec2(uSeed, 3.0), 9.0) - 0.5) * 0.08;
@@ -181,6 +209,7 @@ uniform sampler2D uNormalSky;
 uniform sampler2D uBlackoutSky;
 uniform float uAspect;
 uniform float uTime;
+uniform float uSkyTurn;
 uniform float uBlackoutFade;
 uniform float uPortalFade;
 uniform vec2 uPortalUV;      // screen-space (0..1, y=0 top)
@@ -284,7 +313,20 @@ void main() {
     portalGlow *= uPortalFade;
   }
 
-  vec3 normalCol = texture(uNormalSky, clamp(skyUV, 0.0, 1.0)).rgb;
+  // Dust drifts. A nebula is not pinned to the sky the way a star is: this is
+  // the only motion on a quiet screen, and it costs two sins. Stars and
+  // constellation lines are the real sky and stay put, so the dust slides under
+  // them by a hair rather than the whole sky sliding together.
+  //
+  // It also turns: a degree a minute, invisible frame to frame and unmistakable
+  // over a run, which is what an arm of a galaxy does. The 1.04 zoom keeps the
+  // rotated corners inside the baked frame instead of smearing the edge.
+  float skyAng = uSkyTurn * 0.0012;
+  float skyC = cos(skyAng), skyS = sin(skyAng);
+  vec2 skySpin = (skyUV - 0.5) / 1.04;
+  skySpin = vec2(skySpin.x * skyC - skySpin.y * skyS, skySpin.x * skyS + skySpin.y * skyC) + 0.5;
+  vec2 nebDrift = vec2(sin(uTime * 0.16 + 1.7) * 0.018, cos(uTime * 0.11) * 0.012);
+  vec3 normalCol = texture(uNormalSky, clamp(skySpin + nebDrift, 0.0, 1.0)).rgb;
   vec3 finalSky = normalCol;
 
   if (uBlackoutFade > 0.001) {
@@ -516,15 +558,18 @@ export class Sky {
   // plenty of variety once the wave and tilt also differ.
   private seed = Math.floor(Math.random() * 997);
   private eventSeed = Math.floor(Math.random() * 991);
+  /** Which of the four palettes this run opens on. Re-rolled per run. */
+  private styleSeed = Math.floor(Math.random() * 4);
   private destroyed = false;
   private pulseVec = new Float32Array(16);
   private blastVec = new Float32Array(16);
   private shakeVec = new Float32Array(16);
 
-  private uBake: { aspect: WebGLUniformLocation | null; seed: WebGLUniformLocation | null; wave: WebGLUniformLocation | null; blackout: WebGLUniformLocation | null; tilt: WebGLUniformLocation | null; band: WebGLUniformLocation | null };
+  private uBake: { aspect: WebGLUniformLocation | null; seed: WebGLUniformLocation | null; wave: WebGLUniformLocation | null; blackout: WebGLUniformLocation | null; tilt: WebGLUniformLocation | null; band: WebGLUniformLocation | null; edge: WebGLUniformLocation | null; mid: WebGLUniformLocation | null; core: WebGLUniformLocation | null; cloudA: WebGLUniformLocation | null; cloudB: WebGLUniformLocation | null };
   private uSky: {
     normalSky: WebGLUniformLocation | null; blackoutSky: WebGLUniformLocation | null;
     aspect: WebGLUniformLocation | null; time: WebGLUniformLocation | null;
+    turn: WebGLUniformLocation | null;
     blackoutFade: WebGLUniformLocation | null; portalFade: WebGLUniformLocation | null;
     portalUV: WebGLUniformLocation | null; portalRadius: WebGLUniformLocation | null;
     portalOctaves: WebGLUniformLocation | null; portalLensing: WebGLUniformLocation | null;
@@ -570,12 +615,18 @@ export class Sky {
       blackout: gl.getUniformLocation(this.bakeProg, 'uBlackout'),
       tilt: gl.getUniformLocation(this.bakeProg, 'uTilt'),
       band: gl.getUniformLocation(this.bakeProg, 'uBand'),
+      edge: gl.getUniformLocation(this.bakeProg, 'uEdge'),
+      mid: gl.getUniformLocation(this.bakeProg, 'uMid'),
+      core: gl.getUniformLocation(this.bakeProg, 'uCore'),
+      cloudA: gl.getUniformLocation(this.bakeProg, 'uCloudA'),
+      cloudB: gl.getUniformLocation(this.bakeProg, 'uCloudB'),
     };
     this.uSky = {
       normalSky: gl.getUniformLocation(this.skyPortalProg, 'uNormalSky'),
       blackoutSky: gl.getUniformLocation(this.skyPortalProg, 'uBlackoutSky'),
       aspect: gl.getUniformLocation(this.skyPortalProg, 'uAspect'),
       time: gl.getUniformLocation(this.skyPortalProg, 'uTime'),
+      turn: gl.getUniformLocation(this.skyPortalProg, 'uSkyTurn'),
       blackoutFade: gl.getUniformLocation(this.skyPortalProg, 'uBlackoutFade'),
       portalFade: gl.getUniformLocation(this.skyPortalProg, 'uPortalFade'),
       portalUV: gl.getUniformLocation(this.skyPortalProg, 'uPortalUV'),
@@ -678,13 +729,52 @@ export class Sky {
   }
 
   /**
+   * Which sky this wave wears. Four, one per reference: indigo with a peach
+   * core, rust and teal dust, violet and magenta, then red and cyan for the
+   * last stretch. Wave 1-5 keeps the quiet one; the loud skies are earned.
+   */
+  private paletteFor(wave: number) {
+    // Which of the four skies this wave wears. The run picks where it starts,
+    // so two runs never open on the same picture; the style steps every five
+    // waves and wraps, so a long run still sees all four. Keyed to the wave
+    // alone, wave 1 was always the same indigo galaxy, run after run.
+    const band = (this.styleSeed + Math.floor((wave - 1) / 5)) % 4;
+    if (band === 3) {
+      // Red field with a cyan body: the angriest sky, saved for the end.
+      return {
+        edge: [0.95, 0.34, 0.32], mid: [0.55, 0.20, 0.30], core: [1.0, 0.84, 0.58],
+        cloudA: [0.86, 0.26, 0.30], cloudB: [0.18, 0.66, 0.78],
+      };
+    }
+    if (band === 2) {
+      // Violet and magenta, bright pearls.
+      return {
+        edge: [0.58, 0.42, 0.96], mid: [0.74, 0.34, 0.82], core: [1.0, 0.80, 0.94],
+        cloudA: [0.52, 0.30, 0.78], cloudB: [0.88, 0.36, 0.70],
+      };
+    }
+    if (band === 1) {
+      // Rust and teal: the dust-lane photo, warm at the core.
+      return {
+        edge: [0.30, 0.52, 0.72], mid: [0.80, 0.46, 0.28], core: [1.0, 0.86, 0.62],
+        cloudA: [0.62, 0.40, 0.22], cloudB: [0.26, 0.50, 0.58],
+      };
+    }
+    // Indigo band, warm core: closest to the flag, and the last thing the eye
+    // should be doing in the tutorial is reading colours.
+    return {
+      edge: [0.38, 0.60, 0.98], mid: [0.72, 0.52, 0.78], core: [1.0, 0.82, 0.64],
+      cloudA: [0.18, 0.42, 0.82], cloudB: [0.58, 0.34, 0.74],
+    };
+  }
+
+  /**
    * The Milky Way's geometry for one wave: rotation, vertical offset, half
    * thickness. Derived from the run seed and the wave number, so every run and
    * every wave turns the galaxy somewhere else — the sky is generated, not
    * reused art.
    */
-  private bandFor(wave: number) {
-    // A real 32-bit mix, not a multiply-and-truncate: the cheap version is a
+  private bandFor(wave: number) {    // A real 32-bit mix, not a multiply-and-truncate: the cheap version is a
     // Weyl sequence, which hands every run the same tilts in the same order.
     const mix = (x: number) => {
       let h = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0;
@@ -709,6 +799,7 @@ export class Sky {
     const lst = localSidereal(new Date());
     const tilt = 0.52 + ((this.eventSeed % 100) / 100 - 0.5) * 0.18 + (lst / 360) * Math.PI * 0.55;
     const band = this.bandFor(wave);
+    const pal = this.paletteFor(wave);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
     gl.viewport(0, 0, bw, bh);
     gl.disable(gl.BLEND);
@@ -720,6 +811,11 @@ export class Sky {
     gl.uniform1f(this.uBake.blackout, blackout ? 1 : 0);
     gl.uniform1f(this.uBake.tilt, tilt);
     gl.uniform3f(this.uBake.band, band.tilt, band.offset, band.width);
+    gl.uniform3fv(this.uBake.edge, pal.edge);
+    gl.uniform3fv(this.uBake.mid, pal.mid);
+    gl.uniform3fv(this.uBake.core, pal.core);
+    gl.uniform3fv(this.uBake.cloudA, pal.cloudA);
+    gl.uniform3fv(this.uBake.cloudB, pal.cloudB);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -730,8 +826,7 @@ export class Sky {
     return target;
   }
 
-  prebake(kind: SkyEventKind, w = 430, h = 932) {
-    if (kind !== 'blackout' || this.blackoutTarget) return;
+  prebake(kind: SkyEventKind, w = 430, h = 932) {    if (kind !== 'blackout' || this.blackoutTarget) return;
     const { bw, bh } = this.bakeDimensions(w, h);
     this.blackoutTarget = this.bakeTexture(this.blackoutTarget, bw, bh, 1, true);
     this.onBaked();
@@ -744,6 +839,15 @@ export class Sky {
   reset() {
     this.event = null;
     this.fade = 0;
+    // A new run gets a new sky. The seed used to be per engine, so every run in
+    // a session opened on the same galaxy, and the palette was keyed to the
+    // wave, so wave 1 looked identical run after run. Re-roll both and drop the
+    // baked frame; the next update bakes the new one.
+    this.seed = Math.floor(Math.random() * 997);
+    this.styleSeed = Math.floor(Math.random() * 4);
+    this.normalWave = -1;
+    this.nextWave = -1;
+    if (this.nextTimer) { clearTimeout(this.nextTimer); this.nextTimer = null; }
   }
 
   get activeEvent() { return this.event; }
@@ -795,7 +899,10 @@ export class Sky {
   }
 
   private ensureStars(w: number, h: number, wave: number) {
-    const key = `${wave}|${this.quality.tier}|${Math.round(w)}x${Math.round(h)}`;
+    // The seed belongs in the key: without it the star field was baked once per
+    // wave and then handed to every later run unchanged, so the galaxy changed
+    // and the sky did not.
+    const key = `${this.seed}|${wave}|${this.quality.tier}|${Math.round(w)}x${Math.round(h)}`;
     if (key === this.starKey) return;
     this.starKey = key;
 
@@ -1146,6 +1253,7 @@ export class Sky {
     blasts: BlastView[],
     groundHits: GroundHitView[] = [],
     wave = 1,
+    turnMs = now,
   ) {
     if (!this.normalTarget) return;
     const gl = this.gl;
@@ -1180,6 +1288,7 @@ export class Sky {
 
     gl.uniform1f(this.uSky.aspect, aspect);
     gl.uniform1f(this.uSky.time, now * 0.001);
+    gl.uniform1f(this.uSky.turn, turnMs * 0.001);
     gl.uniform1f(this.uSky.blackoutFade, blackoutFade);
     gl.uniform1f(this.uSky.portalFade, portalFade);
     gl.uniform2f(this.uSky.portalUV, px, py);
@@ -1221,7 +1330,11 @@ export class Sky {
       gl.uniform2f(this.uConst.portalUV, px, py);
       gl.uniform1f(this.uConst.portalRadius, portalRadius);
       gl.uniform1f(this.uConst.portalLensing, this.quality.portalLensing ? 1 : 0);
-      gl.uniform1f(this.uConst.alpha, 0.22 + blackoutFade * 0.14);
+      // The figures fade up as the run goes on. Wave 1 gets the faintest
+      // possible scratch — the tutorial is not the place to show off the sky —
+      // and by 21 the constellations are the one thing drawn at full hand.
+      const waveT = Math.min(1, Math.max(0, (wave - 1) / 20));
+      gl.uniform1f(this.uConst.alpha, 0.10 + waveT * 0.18 + blackoutFade * 0.14);
       gl.drawArrays(gl.LINES, 0, this.constVertexCount);
     }
 
@@ -1241,9 +1354,12 @@ export class Sky {
       gl.drawArrays(gl.POINTS, 0, this.starCount);
     }
 
-    // 3. Crisp decoupled Odesa skyline with blast rim lighting.
+    // 3. Crisp decoupled Odesa skyline with blast rim lighting. Wave 1 gets a
+    // bare horizon: the city is the reward for surviving the lesson, and a
+    // built-up skyline behind the first drone reads as the game's best art
+    // before the player has earned a look at it.
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    if (this.skyBodyVerts > 0) {
+    if (wave > 1 && this.skyBodyVerts > 0) {
       const blastVec = this.blastVec;
       blastVec.fill(0);
       let bSlot = 0;

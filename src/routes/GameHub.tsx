@@ -43,6 +43,21 @@ import ShopTab from './profile/ShopTab';
 import PrizesTab from './profile/PrizesTab';
 import SettingsTab from './profile/SettingsTab';
 
+// Offline is already handled: Firestore runs on a persistent local cache and
+// replays writes when the connection returns. This queue is for a write that
+// was *rejected* — auth not settled yet, a rules failure — so a run is not
+// silently lost. Forty is a shift's worth of misfires, not a backlog.
+const RUN_QUEUE = 'odesa_runs_queue';
+const readRunQueue = (): any[] => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RUN_QUEUE) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch { return []; }
+};
+const queueRun = (item: any) => {
+  try { localStorage.setItem(RUN_QUEUE, JSON.stringify([...readRunQueue(), item].slice(-40))); } catch {}
+};
+
 function Media({ src, imgClass, textClass }: { src: string; imgClass?: string; textClass?: string }) {
   if (src.startsWith('/') || src.startsWith('.')) {
     return <img src={src} alt="" className={`object-contain ${imgClass || ''}`} />;
@@ -721,6 +736,52 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
     };
   }, [activeGame, activeReward]);
 
+  // Run timing goes onto the player's own leaderboard record: no new
+  // collection, no rules change, and the same document the score already
+  // writes. `dronesDeaths` accumulates, because one run's wave alone cannot
+  // show the wall a player keeps hitting.
+  const saveRunTiming = (run: any, uid: string, gameId: string, requeue = true) => {
+    const record = leaderboards.find((l: any) => l.id === `${uid}_${gameId}`);
+    const deaths: Record<string, number> = { ...(record?.dronesDeaths || {}) };
+    const wave = Math.max(1, Math.min(21, Number(run.wave) || 1));
+    if (run.won === true) deaths.wins = (deaths.wins || 0) + 1;
+    else deaths[wave] = (deaths[wave] || 0) + 1;
+    const nickname = profile.nickname || `HERO_${uid.substring(0, 8)}`;
+    const avatar = profile.avatar || '⚓';
+    const payload: Record<string, unknown> = {
+      uid,
+      nickname,
+      avatar,
+      gameId,
+      dronesDeaths: deaths,
+      dronesRun: { ...run, wave, at: Date.now() },
+    };
+    // A run can end before any score was written, so the record may not exist
+    // yet. Creating it needs the fields the rules demand; updating it must not
+    // carry `score`, or a bad run would overwrite the player's best.
+    if (!record) {
+      payload.score = Math.max(0, Number(run.score) || 0);
+      payload.playCount = 1;
+      payload.venueId = venueId;
+      payload.timestamp = serverTimestamp();
+    }
+    setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'leaderboards', `${uid}_${gameId}`),
+      payload, { merge: true }).catch(err => {
+      console.error('failed saving run timing', err);
+      if (requeue) queueRun({ uid, gameId, run, nickname, avatar });
+    });
+  };
+
+  // A rejected timing write waits on the device and goes up when the hub next
+  // has a database to write to.
+  useEffect(() => {
+    if (leaderboards.length === 0) return;
+    const queued = readRunQueue();
+    if (queued.length === 0) return;
+    try { localStorage.removeItem(RUN_QUEUE); } catch {}
+    for (const item of queued) saveRunTiming(item.run, item.uid, item.gameId, false);
+  }, [leaderboards.length]);
+
   useEffect(() => {
     const handleMessage = (e: MessageEvent) => {
       // Messages from another origin can still carry an ODESAPLAY_* type; only
@@ -796,6 +857,13 @@ export default function GameHub({ initialView = 'home' }: { initialView?: 'home'
           setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'leaderboards', `${uid}_${gameId}`),
             patch, { merge: true }).catch(err => console.error('failed saving arcade initials', err));
         }
+      } else if (e.data?.type === 'ODESAPLAY_RUN') {
+        // Timing, not score: every run reports, including the ones that die on
+        // wave 1 with nothing shot down. Knowing where players stop is the
+        // point; a total that only winners can produce has no sample.
+        const gameId = activeGame?.id || 'drones';
+        const uid = userIdRef.current || getUserId();
+        if (e.data.run && uid) saveRunTiming(e.data.run, uid, gameId);
       } else if (e.data?.type === 'ODESAPLAY_SCORE' || e.data?.type === 'win' || e.data?.type === 'gameOver') {
         setGamePlaying(false);
         setGameActive(false);

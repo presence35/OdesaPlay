@@ -460,9 +460,10 @@ export class Engine {
     );
 
     this.alpha.begin();
-    this.alpha.push({ tex: this.white, x: w / 2, y: h - 30, w, h: 60, color: 0x070c16, alpha: 0.9 });
-    this.alpha.push({ tex: this.white, x: w / 2, y: h - 60, w, h: 2, color: 0xeab308, alpha: 0.9 - 0.35 * view.blackout });
-    this.alpha.push({ tex: this.white, x: w / 2, y: h - 58, w, h: 14, color: 0xeab308, alpha: 0.1 - 0.05 * view.blackout });
+    // The strip is the whole HUD now, so it starts at 92 px from the bottom.
+    this.alpha.push({ tex: this.white, x: w / 2, y: h - 46, w, h: 92, color: 0x070c16, alpha: 0.92 });
+    this.alpha.push({ tex: this.white, x: w / 2, y: h - 84, w, h: 2, color: 0xeab308, alpha: 0.9 - 0.35 * view.blackout });
+    this.alpha.push({ tex: this.white, x: w / 2, y: h - 82, w, h: 14, color: 0xeab308, alpha: 0.1 - 0.05 * view.blackout });
 
     if (!paused) {
       const dtSec = Math.min(0.05, view.dt / 1000);
@@ -1271,53 +1272,51 @@ export class Engine {
     if (view.blackout > 0.55) return;
     // With a live raid the flag's slot belongs to Oko; the app draws its mark
     // over this spot in the DOM.
+    // The strip lives at the bottom; its dark band and kerb are drawn just
+    // before the sprite batch, so only the content is here. Content starts
+    // below the kerb: the truck stands on that line and covered the score when
+    // the row was drawn above it.
+    const stripTop = h - 78;
+
     if (!view.alert) {
-      this.alpha.push({ tex: this.white, x: 29.5, y: 22, w: 27, h: 6, color: 0xffffff });
-      this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 6, color: 0x0039a6 });
-      this.alpha.push({ tex: this.white, x: 29.5, y: 34, w: 27, h: 6, color: 0xd52b1e });
-      // The tint sits over the whole tricolour, centred on the middle stripe; on
-      // the old y it hung six pixels above the flag and made the score look low.
-      this.alpha.push({ tex: this.white, x: 29.5, y: 28, w: 27, h: 18, color: 0x334155, alpha: 0.15 });
+      this.alpha.push({ tex: this.white, x: 20, y: stripTop + 4, w: 16, h: 3.5, color: 0xffffff });
+      this.alpha.push({ tex: this.white, x: 20, y: stripTop + 8, w: 16, h: 3.5, color: 0x0039a6 });
+      this.alpha.push({ tex: this.white, x: 20, y: stripTop + 12, w: 16, h: 3.5, color: 0xd52b1e });
     }
-    this.label(String(hud.score), 50, 28, 24, 0xffffff, 1, 'left');
-    // Wave and ammo are back: the header was so bare that only the flag and the
-    // score read as "the HUD is missing".
-    // The wave owns the top middle, and the current level and the campaign are
-    // one atom: "12 / 21", the current at full weight, the total muted. A stray
-    // "/21" in another corner was the thing that made them read as unrelated.
-    const cur = this.text.get(String(hud.wave), 15, 0xe2e8f0);
-    const tot = this.text.get(`/ ${this.config.maxWave}`, 10, 0x64748b);
-    const atomGap = 3;
-    const atomW = cur.w + atomGap + tot.w;
-    const left = w / 2 - atomW / 2;
-    this.label(this.config.waveLabel.toUpperCase(), w / 2, 12, 7, 0x64748b, 1, 'center');
-    this.alpha.push({ tex: cur.tex, x: left + cur.w / 2, y: 24, w: cur.w, h: cur.h, alpha: 1 });
-    this.alpha.push({ tex: tot.tex, x: left + cur.w + atomGap + tot.w / 2, y: 25, w: tot.w, h: tot.h, alpha: 1 });
-    if (hud.waveTargets > 0) {
-      const pw = Math.min(148, w * 0.42);
-      const prog = Math.max(0, Math.min(1, hud.waveKills / hud.waveTargets));
-      this.alpha.push({ tex: this.white, x: w / 2, y: 34, w: pw, h: 3, color: 0x1e293b, alpha: 0.85 });
-      if (prog > 0.001) {
-        this.alpha.push({ tex: this.white, x: w / 2 - pw / 2 + (pw * prog) / 2, y: 34, w: pw * prog, h: 3, color: 0x67e8f9, alpha: 1 });
-      }
-    }
+    this.label(String(hud.score), 33, stripTop + 8, 18, 0xffffff, 1, 'left');
+
+    // Wave: one atom, current level and campaign together, total muted.
+    const curW = this.text.get(String(hud.wave), 14, 0xe2e8f0).w;
+    const totW = this.text.get(`/ ${this.config.maxWave}`, 9, 0x64748b).w;
+    const waveLeft = w / 2 - (curW + 2 + totW) / 2;
+    this.label(String(hud.wave), waveLeft + curW, stripTop + 8, 14, 0xe2e8f0, 1, 'right');
+    this.label(`/ ${this.config.maxWave}`, waveLeft + curW + 2, stripTop + 9, 9, 0x64748b, 1, 'left');
 
     const ammo = Math.floor(hud.ammo);
     const ammoColor = ammo <= 5 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffdd00;
-    this.label(String(ammo), w - 16, 28, 22, ammoColor, 1, 'right');
+    this.label(String(ammo), w - 12, stripTop + 8, 18, ammoColor, 1, 'right');
     const bullet = this.tex('bullet');
     if (bullet) {
-      const s = 26 / bullet.h;
+      const s = 20 / bullet.h;
       this.alpha.push({
         tex: bullet.tex,
-        x: w - 16 - (String(ammo).length * 13) - 15,
-        y: 28,
+        x: w - 12 - (String(ammo).length * 10) - 10,
+        y: stripTop + 8,
         w: bullet.w * s,
         h: bullet.h * s,
       });
     }
-    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, w - 16, 50, 12, 0xef4444, 1, 'right');
-    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, w - 16, 50, 10, 0xfca5a5, 1, 'right');
+    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, w - 12, stripTop + 22, 9, 0xef4444, 1, 'right');
+    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, w - 12, stripTop + 22, 8, 0xfca5a5, 1, 'right');
+
+    // The wave's progress is the strip's bottom edge: full bleed, no gutter.
+    if (hud.waveTargets > 0) {
+      const prog = Math.max(0, Math.min(1, hud.waveKills / hud.waveTargets));
+      this.alpha.push({ tex: this.white, x: w / 2, y: h - 2, w, h: 3, color: 0x0f1b2b, alpha: 0.9 });
+      if (prog > 0.001) {
+        this.alpha.push({ tex: this.white, x: (w * prog) / 2, y: h - 2, w: w * prog, h: 3, color: 0x67e8f9, alpha: 1 });
+      }
+    }
 
     this.drawWaveCard(view, w, h);
     if (hud.hint) {
@@ -1345,7 +1344,9 @@ export class Engine {
     // stepped fill, no wisps, no breathing, no glow. The gas is the reward for
     // getting past wave 5, not the first thing the player sees.
     const retroBar = view.wave <= 5;
-    this.alpha.push({ tex: this.white, x: w / 2, y: barY + 30, w, h: 60, color: 0x0f172a, alpha: 0.45 });
+    // The strip's own surface is drawn once, at the top of the HUD; this is the
+    // darker gutter the cells sit in.
+    this.alpha.push({ tex: this.white, x: w / 2, y: barY + 30, w, h: 60, color: 0x0a1120, alpha: 0.5 });
     // The bar is a row of empty boxes. Nothing in them is coloured until the
     // truck's exhaust falls in: the gas is the only colour the bar has, and
     // health decides how many boxes are allowed to hold any.

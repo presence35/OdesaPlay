@@ -101,6 +101,9 @@ export interface FrameView {
    *  engine draws the reticle. Touch never needs one — the finger is there. */
   mouse?: boolean;
   helper: { x: number; y: number } | null;
+  /** The long-press sky card: fire, bullets and smoke are left out so the
+   *  spotlight shows the object and nothing else. */
+  quiet?: boolean;
   screenShake: number;
   flashRed: number;
   blackout: number;
@@ -114,6 +117,12 @@ export interface FrameView {
   groundHits?: GroundHitView[];
   banner?: boolean;
   paused?: boolean;
+  /**
+   * The sky's own clock, in ms. Advances with the wall clock, faster while the
+   * player is looking at the sky: the galaxy turns slowly during play and
+   * visibly on the pause peek, without ever jumping when the rate changes.
+   */
+  skyTurn?: number;
 }
 
 export interface GroundHitView {

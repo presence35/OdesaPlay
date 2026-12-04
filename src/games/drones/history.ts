@@ -18,6 +18,8 @@ export interface RunRecord {
   device: 'touch' | 'mouse';
   /** Per-threat totals, added later in the beta so old records simply lack it. */
   byKind?: Record<string, { shots: number; hits: number; kills: number; seen: number }>;
+  /** Seconds spent on each wave, pauses removed. Also added later. */
+  splits?: number[];
 }
 
 const KEY = 'drones_runs';

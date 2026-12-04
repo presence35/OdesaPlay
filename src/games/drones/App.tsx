@@ -737,7 +737,6 @@ export default function App() {
 
   const captureEndStats = (won = false) => {
     const g = game.current;
-    try { localStorage.setItem('drones_cap_top', JSON.stringify({ at: Date.now(), captured: !!g.statsCaptured, wave: g.wave, won })); } catch {}
     // Four paths end a run (host stop, Escape, death, the win card). The run is
     // recorded once: a second call would save the same run twice.
     if (g.statsCaptured) return;
@@ -759,6 +758,9 @@ export default function App() {
     setSelectedLevel(Math.max(1, Math.min(MAX_WAVE, g.wave)));
     // Average assistance the run actually received, 0..1.
     const handicap = g.handicapMs > 0 ? g.handicapSum / g.handicapMs : Math.max(0, g.pressure);
+    // The wall clock of each wave, pauses removed, kept with the run so "my
+    // stats" can show where the time actually went without a network read.
+    const timing = finishTiming(runClockRef.current, performance.now(), g.wave, won);
     const record: RunRecord = {
       at: Date.now(), wave: g.wave, score, kills: g.kills, shots: g.shots,
       hits: g.hits, leaks: g.leaks, seconds, handicap,
@@ -766,16 +768,13 @@ export default function App() {
       counted: !isOutlier(runsRef.current, score),
       mode: g.mode, device: FINE_POINTER ? 'mouse' : 'touch',
       byKind: { ...g.byKind },
+      splits: timing.splits,
     };
     saveComfort(handicap);
     setRuns(saveRun(record));
-    console.info('[run] saved', JSON.stringify(record.seconds));
     // The host owns the database and the sign-in, so the timing leaves as a
     // message like the score does. A run that reached wave 1 with no kills is
     // still worth having: knowing where people stop is the point.
-    const timing = finishTiming(runClockRef.current, performance.now(), g.wave, won);
-    console.info('[run] post', JSON.stringify(timing), !!runClockRef.current);
-    try { localStorage.setItem('drones_last_run_post', JSON.stringify({ timing, at: Date.now() })); } catch {}
     try {
       window.parent.postMessage({
         type: 'ODESAPLAY_RUN',
@@ -2258,10 +2257,15 @@ export default function App() {
         // counter is the feedback that a shot happened.
         const shotAt = gameNow();
         const relief = g.relief > 0.02;
+        // One cursor cannot tap three targets at once. The token budget is the
+        // wall a mouse player hits first: a phone fires a burst with three
+        // fingers where a mouse needs three clean clicks, so the same reserve
+        // lasts less than half as long. Same rule as the spawn handicap.
+        const mouseShot = mouseModeRef.current ? 1.7 : 1;
         // Refill, then spend: the reserve allows a volley, the rate decides how
         // long a hand can keep one going.
-        const refill = ((shotAt - g.shotTokenAt) / 1000) * SHOT_RATE[g.mode] * (relief ? 2.5 : 1);
-        g.shotTokens = Math.min(SHOT_BURST[g.mode] * (relief ? 3 : 1), g.shotTokens + Math.max(0, refill));
+        const refill = ((shotAt - g.shotTokenAt) / 1000) * SHOT_RATE[g.mode] * (relief ? 2.5 : 1) * mouseShot;
+        g.shotTokens = Math.min(SHOT_BURST[g.mode] * (relief ? 3 : 1) * mouseShot, g.shotTokens + Math.max(0, refill));
         g.shotTokenAt = shotAt;
         if (g.shotTokens < 1) return;
         g.shotTokens -= 1;
@@ -3634,8 +3638,8 @@ export default function App() {
         frameDtRef.current = realDt || 16.7;
         // The sky turns on its own clock. Peeking is the one moment the player
         // is doing nothing but looking, so the turn is turned up: the same
-        // rate, fourteen times, which is a drift they can actually see.
-        skyTurnRef.current += realDt * (pausedRef.current && peekRef.current ? 14 : 1);
+        // rate, twenty times, which is a drift they can actually see.
+        skyTurnRef.current += realDt * (pausedRef.current && peekRef.current ? 20 : 1);
         try {
           engineW = Math.max(1, parent.clientWidth);
           engineH = Math.max(1, parent.clientHeight);
@@ -4261,19 +4265,6 @@ export default function App() {
                 </div>
               </div>
           )}
-          {gameState === 'playing' && !paused && adminUnlocked && (
-            // The three test events, where they can actually be pressed: in a
-            // run. DOM on top of the canvas, so a tap here never reaches the
-            // game's own pointer handlers and can never be a shot or a pause.
-            <div className="absolute left-2 top-[74px] z-[70] flex gap-1">
-              {([['e', '⚡', 'power off'], ['s', '✳', 'starlink'], ['m', '✈', 'mig']] as const).map(([k, icon, label]) => (
-                <button key={k} onClick={() => devAction(k)} aria-label={label}
-                  className="flex h-8 w-8 items-center justify-center rounded-md border border-cyan-500/50 bg-slate-950/80 font-mono text-[13px] text-cyan-200 active:scale-95">
-                  {icon}
-                </button>
-              ))}
-            </div>
-          )}
           {paused && !skyCard && (
             <div
               onPointerDown={peekDown}
@@ -4321,6 +4312,18 @@ export default function App() {
                 <div className="mt-3 font-mono text-[9px] font-bold uppercase tracking-widest text-slate-500/80">
                   {t.peekHold}
                 </div>
+                {adminUnlocked && (
+                  // The test events, in the pause card: reachable on a phone,
+                  // and never sitting over the sky during a run.
+                  <div className="pointer-events-auto mt-4 flex gap-1.5" onPointerDown={e => e.stopPropagation()}>
+                    {([['e', '⚡', 'power off'], ['s', '✳', 'starlink'], ['m', '✈', 'mig']] as const).map(([k, icon, label]) => (
+                      <button key={k} onClick={(e) => { e.stopPropagation(); devAction(k); }} aria-label={label}
+                        className="flex h-8 w-8 items-center justify-center rounded-md border border-cyan-500/50 bg-slate-950/80 font-mono text-[13px] text-cyan-200 active:scale-95">
+                        {icon}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -4566,22 +4569,13 @@ export default function App() {
           {satFall > 0 && gameState === 'playing' && (
             <SatFall lines={t.satFallLines} elapsed={fallElapsed} />
           )}
-          {strikeOver && gameState === 'playing' && !paused && !disruption && (
+          {strikeOver === 'blackout' && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
               className="pointer-events-none absolute bottom-[92px] left-1/2 z-[65] -translate-x-1/2">
-              {strikeOver === 'starlink' ? (
-                <div className="flex flex-col items-center rounded-lg border border-emerald-400/40 bg-slate-950/90 px-2.5 pb-1 pt-1.5">
-                  <StarlinkMark className="h-8 w-14 object-contain" />
-                  <div className="mt-0.5 font-mono text-[8px] font-black uppercase tracking-[0.2em] text-emerald-200">
-                    {t.satBack}
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-slate-950/90 px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-widest text-emerald-200">
-                  <BoltLine className="h-3 w-7 shrink-0" />
-                  {t.lightsBack.replace('{city}', city)}
-                </div>
-              )}
+              <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-slate-950/90 px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-widest text-emerald-200">
+                <BoltLine className="h-3 w-7 shrink-0" />
+                {t.lightsBack.replace('{city}', city)}
+              </div>
             </motion.div>
           )}
           {fakeOut && gameState === 'playing' && !paused && !disruption && (

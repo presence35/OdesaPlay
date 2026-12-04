@@ -208,6 +208,12 @@ export default function EndStats({
   const kinds = Object.keys(scopeKinds).filter(k => scopeKinds[k]?.seen && k in labels);
   const since = runs.length ? fmtDate(runs[0].at) : '';
   const lastEight = scope.slice(-8).reverse();
+  // The newest run that recorded wave times. Pauses are already out of them,
+  // so a slow wave is the game being hard, not a player taking a phone call.
+  const timed = [...scope].reverse().find(r => (r.splits?.length ?? 0) > 0);
+  const timedSplits = (timed?.splits ?? []).slice(0, Math.max(1, timed?.wave ?? 0));
+  const timedMax = Math.max(1, ...timedSplits);
+  const timedTotal = timedSplits.reduce((a, b) => a + b, 0);
 
   return <div className="mt-3 flex w-[min(90vw,350px)] flex-col gap-3">
     <div className="flex items-center justify-between gap-2">
@@ -313,6 +319,24 @@ export default function EndStats({
                 </div>
               </div>;
             })}
+          </div>
+        </div>}
+
+        {isHistory && timedSplits.length > 0 && <div className="rounded-lg border border-slate-700/60 bg-slate-900/40 p-2">
+          <div className="mb-1 flex items-baseline justify-between font-mono text-[11px] font-bold uppercase tracking-widest text-slate-300">
+            <span>{t.timeByWave}</span>
+            <span className="text-[9px] text-slate-400">{timedTotal}s</span>
+          </div>
+          <div className="flex flex-col gap-1">
+            {timedSplits.map((s, i) => (
+              <div key={i} className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+                <span className="w-8 shrink-0 text-cyan-300">{t.waveShort} {i + 1}</span>
+                <div className="h-1.5 flex-1 overflow-hidden rounded bg-slate-700">
+                  <div className="h-full rounded bg-amber-300" style={{ width: `${Math.round((s / timedMax) * 100)}%` }} />
+                </div>
+                <span className="w-9 shrink-0 text-right text-slate-200">{s}s</span>
+              </div>
+            ))}
           </div>
         </div>}
 
