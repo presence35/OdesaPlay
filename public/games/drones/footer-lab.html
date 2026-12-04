@@ -3,142 +3,87 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Drones — the road</title>
+<title>Drones — footer lab 3</title>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; background: #05080f; }
   body {
     min-height: 100vh; color: #cbd5e1;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 26px 12px 60px;
+    display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 22px 12px 60px;
   }
-  h1 { font-size: 12px; letter-spacing: .26em; text-transform: uppercase; color: #67e8f9; margin: 0; font-weight: 800; }
+  h1 { font-size: 11px; letter-spacing: .26em; text-transform: uppercase; color: #67e8f9; margin: 0; font-weight: 800; }
   .note { font-size: 11px; color: #64748b; margin: 0; max-width: 440px; text-align: center; line-height: 1.6; }
-
-  .phone {
-    width: min(412px, 100%); position: relative; overflow: hidden;
-    border-radius: 18px; border: 1px solid rgba(148,163,184,.18);
-    background: #04070e; box-shadow: 0 24px 60px rgba(0,0,0,.6);
+  .rig { width: min(412px, 100%); }
+  .label { display: flex; justify-content: space-between; font-size: 8px; letter-spacing: .2em; text-transform: uppercase; color: #64748b; margin: 0 2px 5px; }
+  .stage {
+    position: relative; height: 92px; overflow: hidden; border-radius: 10px;
+    background: linear-gradient(180deg, #0c1322, #070c17);
+    border: 1px solid rgba(148,163,184,.14);
   }
-  .sky { height: 190px; position: relative; overflow: hidden; }
-  .sky i {
-    position: absolute; width: 2px; height: 2px; border-radius: 50%;
-    background: #e2e8f0; animation: twinkle 4s ease-in-out infinite;
-  }
-  @keyframes twinkle { 0%,100%{opacity:.25} 50%{opacity:.9} }
-  .sky .moon {
-    position: absolute; right: 34px; top: 26px; width: 34px; height: 34px; border-radius: 50%;
-    background: radial-gradient(circle at 34% 32%, #f8fafc, #cbd5e1 60%, #94a3b8);
-    box-shadow: 0 0 26px rgba(226,232,240,.35);
-  }
-  .sky .caption {
-    position: absolute; left: 12px; top: 10px; font-size: 9px; letter-spacing: .2em;
-    text-transform: uppercase; color: #475569;
-  }
-
-  /* ---------- the footer: one cross-section of the road ---------- */
-  .foot {
-    position: relative; height: 92px; display: flex; flex-direction: column; gap: 6px;
-    padding: 7px 10px 9px;
-    background:
-      linear-gradient(180deg, rgba(12,19,34,.96), rgba(6,10,18,.98));
-    border-top: 1px solid rgba(148,163,184,.14);
-    box-shadow: 0 -18px 40px rgba(0,0,0,.55);
-  }
-  /* asphalt grain, so the strip is a surface and not a box */
-  .foot::before {
-    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+  .stage::before {
+    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .45;
     background-image: radial-gradient(rgba(148,163,184,.10) 1px, transparent 1px);
     background-size: 4px 4px;
   }
-  .foot.shake { animation: shake .18s linear; }
-  @keyframes shake {
-    0%,100% { transform: translate(0,0) }
-    25% { transform: translate(-2px,1px) }
-    60% { transform: translate(2px,-1px) }
-  }
-
-  /* ---------- fuel: two lanes, the width of the road ---------- */
-  .fuel { position: relative; display: flex; flex-direction: column; gap: 3px; }
-  .fuel .row { display: flex; align-items: center; gap: 6px; height: 7px; }
-  .fuel .tag {
-    font-size: 7px; letter-spacing: .18em; text-transform: uppercase; color: #64748b;
-    width: 34px; flex: 0 0 auto; text-align: right;
-  }
-  .lane {
-    position: relative; flex: 1 1 auto; height: 5px; border-radius: 1px;
-    background: #070c16; border: 1px solid rgba(148,163,184,.16); overflow: hidden;
-  }
-  .lane > i {
-    position: absolute; inset: 0 auto 0 0; display: block;
-    transition: width .42s cubic-bezier(.3,.8,.4,1);
-  }
-  .lane.diesel > i { background: linear-gradient(90deg, #1d4ed8, #60a5fa); box-shadow: 0 0 8px rgba(59,130,246,.5); }
-  .lane.kero > i { background: linear-gradient(90deg, #ca8a04, #fde047); box-shadow: 0 0 8px rgba(250,204,21,.4); }
-  /* the sweep that runs while refuelling */
-  .lane > b {
-    position: absolute; top: 0; bottom: 0; width: 34px; opacity: 0;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,.85), transparent);
-  }
-  .lane.filling > b { animation: sweep .75s linear forwards; }
-  @keyframes sweep { 0% { opacity: .9; left: -34px } 100% { opacity: 0; left: 100% } }
-  .fuel .pct {
-    font-size: 8px; letter-spacing: .12em; color: #7dd3fc; width: 34px; flex: 0 0 auto; text-align: right;
-  }
-
-  /* ---------- health: the centre line of the road ---------- */
-  .mid { flex: 1 1 auto; display: flex; align-items: center; gap: 9px; min-height: 0; }
-  .units { flex: 1 1 auto; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-  .unit { position: relative; flex: 1 1 0; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .unit i {
-    display: block; height: 4px; border-radius: 1px;
-    background: #101a2b; border: 1px solid rgba(148,163,184,.12);
-    transition: background .22s, box-shadow .22s, opacity .22s, transform .22s;
-  }
-  .unit i.on.b { background: linear-gradient(180deg, #93c5fd, #3b82f6); box-shadow: 0 0 7px rgba(59,130,246,.55); border-color: transparent; }
-  .unit i.on.y { background: linear-gradient(180deg, #fde68a, #eab308); box-shadow: 0 0 7px rgba(234,179,8,.5); border-color: transparent; }
-  .unit.dead i { background: #0b1220; border-color: rgba(148,163,184,.07); transform: scaleY(.6); }
-  /* a crater: the pair is gone and the road is chewed */
-  .unit.dead::after {
-    content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 9px; transform: translateY(-50%);
-    border-radius: 50%; background: radial-gradient(ellipse at center, rgba(2,6,23,.98) 42%, rgba(2,6,23,0) 70%);
-  }
-  .unit.flash i { animation: burn .5s ease-out; }
-  @keyframes burn {
-    0% { background: #fff7d6; box-shadow: 0 0 12px #fbbf24; transform: scaleY(1.5) }
-    100% { transform: scaleY(1) }
-  }
-
-  /* ---------- wave: a plate bolted to the kerb ---------- */
-  .wave {
-    width: 46px; flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 2px;
-    padding: 3px 5px 3px; border-radius: 4px;
-    background: #0a111d; border: 1px solid rgba(148,163,184,.22);
-    box-shadow: inset 0 1px 0 rgba(226,232,240,.06);
-  }
-  .wave .label { font-size: 7px; letter-spacing: .2em; text-transform: uppercase; color: #94a3b8; }
-  .drum { height: 19px; overflow: hidden; position: relative; }
-  .drum .strip { position: absolute; left: 0; right: 0; top: 0; transition: transform .4s cubic-bezier(.5,.05,.2,1); }
-  .drum .strip span {
-    display: flex; align-items: center; justify-content: flex-end; height: 19px;
-    font-size: 16px; font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums;
-  }
-
-  /* ---------- the target rail: how much of the wave is down ---------- */
-  .targets { position: relative; height: 3px; border-radius: 1px; background: #070c16; overflow: hidden; margin-top: 1px; }
-  .targets > i {
-    position: absolute; inset: 0 auto 0 0; display: block;
-    background: linear-gradient(90deg, #0e7490, #67e8f9);
-    box-shadow: 0 0 6px rgba(103,232,249,.55);
-    transition: width .35s cubic-bezier(.3,.8,.4,1);
-  }
-
-  .spark {
-    position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fef3c7;
-    pointer-events: none; animation: spark .5s ease-out forwards;
-  }
+  .spark { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fef3c7; animation: spark .5s ease-out forwards; pointer-events: none; }
   @keyframes spark { to { transform: translate(var(--dx), var(--dy)); opacity: 0 } }
+  .shake { animation: shake .18s linear; }
+  @keyframes shake { 0%,100%{transform:translate(0,0)} 25%{transform:translate(-2px,1px)} 60%{transform:translate(2px,-1px)} }
 
+  /* ---------- A. seam ---------- */
+  .seam { position: absolute; inset: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+  .seam .rail { height: 3px; background: #0a1120; border-radius: 1px; overflow: hidden; }
+  .seam .rail > i { display: block; height: 100%; background: linear-gradient(90deg, #0e7490, #67e8f9); box-shadow: 0 0 6px rgba(103,232,249,.5); transition: width .3s; }
+  .seam .row { display: flex; align-items: center; gap: 8px; flex: 1; }
+  .seam .pairs { flex: 1; display: flex; gap: 4px; }
+  .seam .u { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .seam .u i { display: block; height: 9px; border-radius: 1px; background: #0a1120; transition: background .2s, box-shadow .2s; }
+  .seam .u i.b { background: linear-gradient(180deg,#93c5fd,#3b82f6); box-shadow: 0 0 6px rgba(59,130,246,.5); }
+  .seam .u i.y { background: linear-gradient(180deg,#fde68a,#eab308); box-shadow: 0 0 6px rgba(234,179,8,.45); }
+  .seam .u.dead i { background: #0b1220; box-shadow: none; }
+  .seam .plate {
+    width: 52px; padding: 3px 6px; border-radius: 4px; background: #0a111d;
+    border: 1px solid rgba(148,163,184,.22); text-align: right;
+  }
+  .seam .plate b { display: block; font-size: 15px; font-weight: 900; color: #e2e8f0; }
+  .seam .plate span { font-size: 7px; letter-spacing: .18em; color: #94a3b8; text-transform: uppercase; }
+
+  /* ---------- B. wall ---------- */
+  .wall { position: absolute; inset: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .wall .course { display: flex; gap: 3px; flex: 1; }
+  .wall .brick { flex: 1; border-radius: 1px; background: linear-gradient(180deg, #1e3a8a, #1d4ed8); box-shadow: 0 0 7px rgba(59,130,246,.4); transition: all .25s; }
+  .wall .brick.y { background: linear-gradient(180deg, #a16207, #eab308); box-shadow: 0 0 7px rgba(234,179,8,.35); }
+  .wall .brick.gone { background: #0a0f1a; box-shadow: none; }
+  .wall .foot { display: flex; align-items: center; gap: 8px; height: 14px; }
+  .wall .foot .mortar { flex: 1; height: 2px; background: #0a1120; }
+  .wall .foot .mortar > i { display: block; height: 100%; background: #67e8f9; transition: width .3s; }
+  .wall .foot .w { font-size: 9px; font-weight: 900; color: #cbd5e1; letter-spacing: .14em; }
+
+  /* ---------- C. belt ---------- */
+  .belt { position: absolute; inset: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .belt .track { flex: 1; display: flex; align-items: center; gap: 3px; }
+  .belt .round { flex: 1; height: 14px; border-radius: 7px 2px 2px 7px; background: linear-gradient(90deg,#60a5fa,#1d4ed8); transition: all .25s; }
+  .belt .round.y { background: linear-gradient(90deg,#fde047,#ca8a04); }
+  .belt .round.spent { background: #0b1220; }
+  .belt .meter { display: flex; align-items: center; gap: 6px; }
+  .belt .meter .bar { flex: 1; height: 3px; background: #0a1120; }
+  .belt .meter .bar > i { display: block; height: 100%; background: #67e8f9; transition: width .3s; }
+  .belt .meter .n { font-size: 12px; font-weight: 900; color: #e2e8f0; }
+
+  /* ---------- D. tally ---------- */
+  .tally { position: absolute; inset: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; }
+  .tally .top { display: flex; align-items: baseline; justify-content: space-between; }
+  .tally .top .big { font-size: 26px; font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums; line-height: 1; }
+  .tally .top .of { font-size: 10px; color: #64748b; }
+  .tally .top .wave { font-size: 9px; letter-spacing: .18em; color: #94a3b8; text-transform: uppercase; }
+  .tally .top .wave b { color: #67e8f9; font-size: 12px; }
+  .tally .ticks { display: flex; gap: 2px; }
+  .tally .ticks i { flex: 1; height: 6px; border-radius: 1px; background: #1d4ed8; box-shadow: 0 0 5px rgba(59,130,246,.4); }
+  .tally .ticks i.y { background: #eab308; box-shadow: 0 0 5px rgba(234,179,8,.35); }
+  .tally .ticks i.off { background: #0b1220; box-shadow: none; }
+
+  /* ---------- controls ---------- */
   .bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
   button {
     font: 700 10px/1 ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase;
@@ -150,163 +95,171 @@
 </style>
 </head>
 <body>
-  <h1>the road</h1>
-  <p class="note">
-    A cross-section of the road under the truck, in three horizontal bands: fuel on top, health as the centre line
-    (blue dash over yellow dash is still one unit), the wave bolted to the right. Nothing stands up.
-  </p>
-
-  <div class="phone">
-    <div class="sky" id="sky">
-      <span class="caption">odesa · 23:40</span>
-      <span class="moon"></span>
-    </div>
-
-    <div class="foot" id="foot">
-      <div class="fuel">
-        <div class="row">
-          <span class="tag">fuel</span>
-          <span class="lane diesel" id="diesel"><i style="width:78%"></i><b></b></span>
-          <span class="pct" id="pct">78%</span>
-        </div>
-        <div class="row">
-          <span class="tag"></span>
-          <span class="lane kero" id="kero"><i style="width:64%"></i><b></b></span>
-          <span class="pct"></span>
-        </div>
-      </div>
-
-      <div class="mid">
-        <div class="units" id="units"></div>
-        <div class="wave">
-          <div class="label">wave</div>
-          <div class="drum"><div class="strip" id="strip"></div></div>
-          <div class="targets"><i id="targetFill"></i></div>
-        </div>
-      </div>
-    </div>
-  </div>
+  <h1>footer lab 3</h1>
+  <p class="note">No fuel — health, wave and this wave's progress only. Four metaphors, one state: the same hit, refuel and wave change drives all four, so they can be compared.</p>
 
   <div class="bar">
     <button data-act="hit">hit</button>
-    <button data-act="fill">refuel</button>
+    <button data-act="heal">heal</button>
     <button data-act="wave">next wave</button>
     <button data-act="auto">auto</button>
   </div>
 
+  <div class="rig">
+    <p class="label"><span>A — seam</span><span>instrument</span></p>
+    <div class="stage" id="stageA">
+      <div class="seam">
+        <div class="rail"><i id="seamProg" style="width:40%"></i></div>
+        <div class="row">
+          <div class="pairs" id="seamPairs"></div>
+          <div class="plate"><b id="seamWave">12</b><span>wave</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="rig">
+    <p class="label"><span>B — wall</span><span>the city</span></p>
+    <div class="stage" id="stageB">
+      <div class="wall">
+        <div class="course" id="wallTop"></div>
+        <div class="course" id="wallBottom"></div>
+        <div class="foot">
+          <span class="w" id="wallWave">WAVE 12</span>
+          <span class="mortar"><i id="wallProg" style="width:40%"></i></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="rig">
+    <p class="label"><span>C — belt</span><span>magazine</span></p>
+    <div class="stage" id="stageC">
+      <div class="belt">
+        <div class="track" id="beltRow"></div>
+        <div class="meter">
+          <span class="n" id="beltWave">12</span>
+          <span class="bar"><i id="beltProg" style="width:40%"></i></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="rig">
+    <p class="label"><span>D — tally</span><span>typographic</span></p>
+    <div class="stage" id="stageD">
+      <div class="tally">
+        <div class="top">
+          <div><span class="big" id="tallyLeft">18</span> <span class="of">/ 20</span></div>
+          <div class="wave">wave <b id="tallyWave">12</b></div>
+        </div>
+        <div class="ticks" id="tallyTicks"></div>
+      </div>
+    </div>
+  </div>
+
 <script>
-  const UNITS = 12;
-  const unitsEl = document.getElementById('units');
-  const stripEl = document.getElementById('strip');
-  const foot = document.getElementById('foot');
-  const diesel = document.getElementById('diesel');
-  const kero = document.getElementById('kero');
-  const pctEl = document.getElementById('pct');
-  const targetFill = document.getElementById('targetFill');
-  const sky = document.getElementById('sky');
-
-  for (let i = 0; i < 40; i++) {
-    const s = document.createElement('i');
-    s.style.left = Math.random() * 100 + '%';
-    s.style.top = Math.random() * 78 + '%';
-    s.style.animationDelay = (Math.random() * 4) + 's';
-    sky.appendChild(s);
-  }
-
-  for (let i = 0; i < UNITS; i++) {
-    const u = document.createElement('div');
-    u.className = 'unit';
-    u.innerHTML = '<i class="b on"></i><i class="y on"></i>';
-    unitsEl.appendChild(u);
-  }
-  const units = [...unitsEl.children];
-
-  for (let i = 1; i <= 21; i++) {
-    const s = document.createElement('span');
-    s.textContent = i;
-    stripEl.appendChild(s);
-  }
-
-  const state = { alive: UNITS, fuel: 0.78, wave: 3, killed: 4, targets: 10 };
+  const UNITS = 20;
+  const state = { alive: 18, wave: 12, killed: 4, targets: 10 };
   let auto = null;
 
-  const sparks = (unit) => {
-    const r = unit.getBoundingClientRect();
-    const f = foot.getBoundingClientRect();
-    for (let i = 0; i < 8; i++) {
+  const seamPairs = document.getElementById('seamPairs');
+  const wallTop = document.getElementById('wallTop');
+  const wallBottom = document.getElementById('wallBottom');
+  const beltRow = document.getElementById('beltRow');
+  const tallyTicks = document.getElementById('tallyTicks');
+
+  for (const host of [seamPairs, wallTop, wallBottom, beltRow, tallyTicks]) {
+    for (let i = 0; i < UNITS; i++) {
+      const el = document.createElement(host === wallTop || host === wallBottom ? 'div' : host === tallyTicks ? 'i' : 'i');
+      if (host === wallTop || host === wallBottom) el.className = 'brick' + (host === wallBottom ? ' y' : '');
+      if (host === beltRow) el.className = 'round';
+      host.appendChild(el);
+    }
+  }
+  // The seam pairs are built by hand: two elements per unit.
+  seamPairs.innerHTML = '';
+  for (let i = 0; i < UNITS; i++) {
+    const u = document.createElement('span');
+    u.className = 'u';
+    u.innerHTML = '<i class="b"></i><i class="y"></i>';
+    seamPairs.appendChild(u);
+  }
+
+  const units = [...seamPairs.children];
+  const bricksT = [...wallTop.children];
+  const bricksB = [...wallBottom.children];
+  const rounds = [...beltRow.children];
+  const ticks = [...tallyTicks.children];
+
+  const sparks = (host) => {
+    const stage = host.closest('.stage');
+    const f = stage.getBoundingClientRect();
+    for (let i = 0; i < 7; i++) {
       const p = document.createElement('span');
       p.className = 'spark';
-      p.style.left = (r.left - f.left + r.width / 2) + 'px';
-      p.style.top = (r.top - f.top + r.height / 2) + 'px';
-      p.style.setProperty('--dx', (Math.random() * 30 - 15) + 'px');
-      p.style.setProperty('--dy', (-Math.random() * 16 - 1) + 'px');
-      foot.appendChild(p);
+      p.style.left = (Math.random() * f.width) + 'px';
+      p.style.top = (f.height * 0.55) + 'px';
+      p.style.setProperty('--dx', (Math.random() * 26 - 13) + 'px');
+      p.style.setProperty('--dy', (-Math.random() * 18 - 2) + 'px');
+      stage.appendChild(p);
       setTimeout(() => p.remove(), 520);
     }
-    foot.classList.remove('shake');
-    void foot.offsetWidth;
-    foot.classList.add('shake');
+    stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
   };
 
   const render = () => {
-    units.forEach((u, i) => {
-      const on = i < state.alive;
-      u.classList.toggle('dead', !on);
-      [...u.children].forEach(w => w.classList.toggle('on', on));
+    units.forEach((u, i) => u.classList.toggle('dead', i >= state.alive));
+    [...bricksT, ...bricksB].forEach((b, i) => {
+      const idx = i % UNITS;
+      b.classList.toggle('gone', idx >= state.alive);
     });
-    diesel.querySelector('i').style.width = (state.fuel * 100) + '%';
-    kero.querySelector('i').style.width = (state.fuel * 82) + '%';
-    pctEl.textContent = Math.round(state.fuel * 100) + '%';
-    targetFill.style.width = (state.killed / state.targets * 100) + '%';
-    stripEl.style.transform = 'translateY(' + (-(state.wave - 1) * 19) + 'px)';
+    rounds.forEach((r, i) => { r.classList.toggle('spent', i >= state.alive); r.classList.toggle('y', i % 2 === 1); });
+    ticks.forEach((t, i) => {
+      t.classList.toggle('off', i >= state.alive);
+      t.classList.toggle('y', i % 2 === 1);
+    });
+    const prog = Math.min(1, state.killed / state.targets);
+    document.getElementById('seamProg').style.width = (prog * 100) + '%';
+    document.getElementById('wallProg').style.width = (prog * 100) + '%';
+    document.getElementById('beltProg').style.width = (prog * 100) + '%';
+    document.getElementById('seamWave').textContent = state.wave;
+    document.getElementById('wallWave').textContent = 'WAVE ' + state.wave;
+    document.getElementById('beltWave').textContent = state.wave;
+    document.getElementById('tallyWave').textContent = state.wave;
+    document.getElementById('tallyLeft').textContent = state.alive;
   };
 
   const hit = () => {
     if (state.alive <= 0) return;
     state.alive--;
     state.killed = Math.min(state.targets, state.killed + 1);
-    state.fuel = Math.max(0, state.fuel - 0.05);
-    const u = units[Math.max(0, state.alive)];
-    u.classList.add('flash');
-    setTimeout(() => u.classList.remove('flash'), 520);
-    sparks(u);
+    sparks(bricksT[Math.max(0, state.alive)]);
     render();
   };
+  const heal = () => { state.alive = UNITS; render(); };
 
-  const refuel = () => {
-    state.fuel = 0.78;
-    state.alive = UNITS;
-    [diesel, kero].forEach(lane => {
-      lane.classList.remove('filling');
-      void lane.offsetWidth;
-      lane.classList.add('filling');
-      setTimeout(() => lane.classList.remove('filling'), 800);
-    });
-    render();
-  };
+  document.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    const a = b.dataset.act;
+    if (a === 'hit') { stop(); hit(); }
+    if (a === 'heal') { stop(); heal(); }
+    if (a === 'wave') { stop(); state.wave = state.wave % 21 + 1; state.killed = 0; render(); }
+    if (a === 'auto') auto ? stop() : start();
+  }));
 
   const start = () => {
     if (auto) return;
     document.querySelector('[data-act="auto"]').textContent = 'stop';
     auto = setInterval(() => {
-      if (state.alive > 3) hit(); else refuel();
-      if (Math.random() > 0.72) { state.wave = state.wave % 21 + 1; state.killed = 0; render(); }
-    }, 900);
+      if (state.alive > 4) hit(); else heal();
+      if (Math.random() > 0.75) { state.wave = state.wave % 21 + 1; state.killed = 0; render(); }
+    }, 950);
   };
   const stop = () => {
     if (!auto) return;
-    clearInterval(auto);
-    auto = null;
+    clearInterval(auto); auto = null;
     document.querySelector('[data-act="auto"]').textContent = 'auto';
   };
-
-  document.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-    const a = b.dataset.act;
-    if (a === 'hit') { stop(); hit(); }
-    if (a === 'fill') { stop(); refuel(); }
-    if (a === 'wave') { stop(); state.wave = state.wave % 21 + 1; state.killed = 0; render(); }
-    if (a === 'auto') auto ? stop() : start();
-  }));
 
   render();
   setTimeout(start, 700);

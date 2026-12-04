@@ -1170,6 +1170,18 @@ export default function App() {
     resumeFallbackRef.current = null;
     resumeAtRef.current = 0;
     resumeRampAtRef.current = 0;
+    // A pause ends a Starlink failure outright. It used to be cancelled in an
+    // effect on `paused`, which missed the pause paths that never set it, and
+    // the craft replayed from the left on resume.
+    const g = game.current;
+    if (g.holdKind === 'starlink') {
+      g.holdKind = null;
+      g.holdUntil = 0;
+      g.starlinkQueued = false;
+      setStarlinkOut(false);
+      setSatFall(0);
+    }
+    disarmStarlinkEnd();
     // The gesture that paused is still landing. Without this the release of
     // that same tap arrives on the fresh pause card and resumes instantly.
     pauseGuardRef.current = performance.now() + 550;
@@ -1956,6 +1968,7 @@ export default function App() {
     // A paused game should cost nothing: the canvas keeps its last frame until
     // something actually changes.
     let frozenRendered = false;
+    let quietRendered = false;
     let frozenW = 0;
     let frozenH = 0;
 
@@ -3361,7 +3374,10 @@ export default function App() {
         const isPaused = pausedRef.current || airPausedRef.current || alertCardRef.current;
         // Holding the pause card to look keeps the sky alive: the game clock is
         // stopped, so the sky gets wall time and its own shaders keep turning.
-        const now = isPaused && peekRef.current ? performance.now() : gameNow();
+        // Content ages are game time, always. Handing the wall clock in here
+        // during a hold-to-view made every blast instantly ancient (age =
+        // wall - game time), so the fire vanished and only bullets were left.
+        const now = gameNow();
         const tx = TRANSLATIONS[g.currentLang];
 
         let ei = 0;
@@ -3517,6 +3533,7 @@ export default function App() {
                 active: true }
             : null,
           mouse: mouseModeRef.current,
+          quiet: !!skyCardRef.current,
           helper: g.helperCircle ? { x: g.helperCircle.x, y: g.helperCircle.y } : null,
           screenShake: isPaused ? 0 : g.screenShake,
           flashRed: g.flashRed,
@@ -3526,8 +3543,10 @@ export default function App() {
           banner: powerWarnRef.current > 0,
           // The portal sways on the same clock as the spawn override above, so
           // the hole and the threats leaving it never drift apart.
+          // The portal sways on the wall clock so it keeps turning on the pause
+          // card, where the game clock is stopped.
           portalPos: g.disruptKind === 'starlink'
-            ? { x: w / 2 + Math.sin(now / 900) * w * 0.02, y: h * 0.40 }
+            ? { x: w / 2 + Math.sin(performance.now() / 900) * w * 0.02, y: h * 0.40 }
             : null,
           spawnPulses: pulseViews,
           paused: isPaused,
@@ -3580,6 +3599,14 @@ export default function App() {
             // stopped clock: the portal turns, the stars twinkle, nothing moves
             // in the game.
             const watching = pausedNow && peekRef.current;
+            // The sky card is a still life: the engine is told to leave out
+            // fire, bullets and smoke so the object under the spotlight is the
+            // only thing in the hole. One extra frame when that changes.
+            const quietNow = !!skyCardRef.current;
+            if (quietNow !== quietRendered) {
+              quietRendered = quietNow;
+              frozenRendered = false;
+            }
             if (!pausedNow || watching || !frozenRendered || engineW !== frozenW || engineH !== frozenH) {
               syncVisuals();
               frozenRendered = pausedNow && !watching;
@@ -4491,7 +4518,7 @@ export default function App() {
               </motion.div>
             </>
           )}
-          {satFall > 0 && gameState === 'playing' && !paused && (
+          {satFall > 0 && gameState === 'playing' && (
             <SatFall key={satFall} lines={t.satFallLines} />
           )}
           {strikeOver && gameState === 'playing' && !paused && !disruption && (
