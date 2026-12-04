@@ -30,18 +30,62 @@ const TRUCK_SCALE = 0.21;
 // rig stands on, the text row and the two rows of gas cells. These numbers were
 // scattered across three draw paths and a puff landing test, which is how the
 // text row ended up sitting on the kerb with the score under the wheels.
-const HUD_STRIP = 76;   // band height, measured up from the bottom edge
-const HUD_KERB = 68;    // the yellow bar, and where the truck's wheels are
-const HUD_TEXT_Y = 20;  // text row centre, from the strip's top
-const HUD_ROW0_Y = 40;  // cell rows, from the strip's top
-const HUD_ROW1_Y = 60;
+const HUD_STRIP = 52;   // band height, measured up from the bottom edge
+const HUD_KERB = 44;    // the yellow bar, and where the truck's wheels are
+const HUD_ROW_DY = 10;  // the two cell rows sit either side of the band's centre
 const HUD_CELL_H = 16;
+const HUD_SIDE = 60;    // dead ends of the band: flag + score, bullets
+const HUD_WAVE_W = 52;  // the wave plate between the two banks of cells
 // The gas bar is a centred panel, not a full-bleed strip: twenty boxes across a
 // phone screen read as a gauge across the whole city, and the HUD is not the
 // game. The kerb stays full width because the truck drives along it.
-const HUD_BAR_MAX = 384;
-const hudBarW = (w: number) => Math.min(w * 0.88, HUD_BAR_MAX);
+const HUD_BAR_MAX = 400;
+const hudBarW = (w: number) => Math.min(w * 0.94, HUD_BAR_MAX);
 const hudBarLeft = (w: number) => (w - hudBarW(w)) / 2;
+
+// One geometry for the whole strip. The numbers sit on the same two rows as
+// the cells — the score in the left dead end, the bullets in the right, the
+// wave on a plate between two banks of ten — so there is no separate text row
+// and the whole thing sits 24 px lower than a stack.
+export const hudGeo = (w: number, h: number) => {
+  const barW = hudBarW(w);
+  const barL = hudBarLeft(w);
+  const barR = barL + barW;
+  const stripTop = h - HUD_STRIP;
+  const midY = stripTop + HUD_STRIP / 2;
+  const gap = 2;
+  const waveL = w / 2 - HUD_WAVE_W / 2;
+  const waveR = w / 2 + HUD_WAVE_W / 2;
+  const c0L = barL + HUD_SIDE;
+  const c0R = waveL - 2;
+  const c1L = waveR + 2;
+  const c1R = barR - HUD_SIDE;
+  const per = 10;
+  // Both banks carry the same cell width, or the two halves of an even bar
+  // would not line up.
+  const cw = Math.max(4, Math.min(
+    (c0R - c0L - gap * (per - 1)) / per,
+    (c1R - c1L - gap * (per - 1)) / per,
+  ));
+  return {
+    barL, barR, barW, stripTop, midY, gap, waveL, waveR, c0L, c0R, c1L, c1R, cw, per,
+    row0: midY - HUD_ROW_DY,
+    row1: midY + HUD_ROW_DY,
+  };
+};
+
+export const hudCellX = (g: ReturnType<typeof hudGeo>, i: number) => (
+  i < g.per
+    ? g.c0L + i * (g.cw + g.gap) + g.cw / 2
+    : g.c1L + (i - g.per) * (g.cw + g.gap) + g.cw / 2
+);
+
+/** The cell a puff at `x` lands in: 0-9 on the left bank, 10-19 on the right. */
+export const hudCellAt = (g: ReturnType<typeof hudGeo>, x: number) => (
+  x < g.waveL
+    ? Math.max(0, Math.min(g.per - 1, Math.floor((x - g.c0L) / (g.cw + g.gap))))
+    : Math.max(0, Math.min(g.per - 1, Math.floor((x - g.c1L) / (g.cw + g.gap)))) + g.per
+);
 // The rig's wheels stand on the kerb, not inside the strip where the score row
 // lives.
 const TRUCK_BOTTOM_GAP = HUD_KERB;
@@ -763,6 +807,20 @@ export class Engine {
     if (night > 0.01) {
       this.alpha.push({ tex: this.glow, x, y, w: d * 2.1, h: d * 2.1, color: 0xfffdf2, alpha: 0.42 * night });
       this.alpha.push({ tex: this.glow, x, y, w: d * 6.5, h: d * 6.5, color: 0xcfdcff, alpha: 0.13 * night });
+    }
+    // Blast light lands on the moon, the way it does on the skyline, but
+    // softer: the disc is 380,000 km away and only its lit face can take it.
+    let rim = 0;
+    for (const b of view.blasts) {
+      const age = view.now - b.born;
+      if (age < 0 || age > 700) continue;
+      const dd = Math.hypot(b.x - x, b.y - y);
+      rim += (1 - age / 700) * Math.exp(-dd / (w * 0.30));
+    }
+    rim = Math.min(1, rim);
+    if (rim > 0.01) {
+      this.alpha.push({ tex: this.glow, x, y, w: d * 2.2, h: d * 2.2, color: 0xffc27a, alpha: 0.20 * rim });
+      this.alpha.push({ tex: this.glow, x, y, w: d * 4.6, h: d * 4.6, color: 0xff9d5c, alpha: 0.08 * rim });
     }
     this.alpha.push({ tex: tex.tex, x, y, w: d, h: d, alpha: a });
   }
