@@ -8,15 +8,21 @@ float hash(vec2 p, float seed) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
+// Gradient noise: a unit vector per lattice corner, so smoke and fire do not
+// inherit the flat, square-ish cells of value noise.
+vec2 grad2(vec2 i, float seed) {
+  float a = hash(i, seed) * 6.28318530718;
+  return vec2(cos(a), sin(a));
+}
 float noise(vec2 p, float seed) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash(i, seed), hash(i + vec2(1.0, 0.0), seed), u.x),
-    mix(hash(i + vec2(0.0, 1.0), seed), hash(i + vec2(1.0, 1.0), seed), u.x),
-    u.y
-  );
+  float a = dot(grad2(i, seed), f);
+  float b = dot(grad2(i + vec2(1.0, 0.0), seed), f - vec2(1.0, 0.0));
+  float c = dot(grad2(i + vec2(0.0, 1.0), seed), f - vec2(0.0, 1.0));
+  float d = dot(grad2(i + vec2(1.0, 1.0), seed), f - vec2(1.0, 1.0));
+  return 0.5 + 0.5 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 float fbm(vec2 p, float seed, int octaves) {
   float sum = 0.0, amp = 0.5, freq = 1.0, norm = 0.0;

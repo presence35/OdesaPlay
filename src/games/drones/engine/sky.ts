@@ -20,15 +20,23 @@ float hash21(vec2 p, float seed) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
-float vnoise(vec2 p, float seed) {
+// Gradient noise, not value noise. Each lattice corner gets a unit vector and
+// the value is the dot product with the offset to the sample, so the field has
+// no axis-aligned flat regions. Value noise is smooth per cell in every
+// direction, which is what the eye read as a grid of soft squares in the dust.
+vec2 grad2(vec2 i, float seed) {
+  float a = hash21(i, seed) * 6.28318530718;
+  return vec2(cos(a), sin(a));
+}
+float gnoise(vec2 p, float seed) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  return mix(
-    mix(hash21(i, seed), hash21(i + vec2(1.0, 0.0), seed), u.x),
-    mix(hash21(i + vec2(0.0, 1.0), seed), hash21(i + vec2(1.0, 1.0), seed), u.x),
-    u.y
-  );
+  float a = dot(grad2(i, seed), f);
+  float b = dot(grad2(i + vec2(1.0, 0.0), seed), f - vec2(1.0, 0.0));
+  float c = dot(grad2(i + vec2(0.0, 1.0), seed), f - vec2(0.0, 1.0));
+  float d = dot(grad2(i + vec2(1.0, 1.0), seed), f - vec2(1.0, 1.0));
+  return 0.5 + 0.5 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 float fbm(vec2 p, float seed, int octaves) {
   float sum = 0.0, amp = 0.5, freq = 1.0, norm = 0.0;
@@ -38,7 +46,7 @@ float fbm(vec2 p, float seed, int octaves) {
   mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
   for (int i = 0; i < 6; i++) {
     if (i >= octaves) break;
-    sum += vnoise(p * freq, seed + float(i) * 23.7) * amp;
+    sum += gnoise(p * freq, seed + float(i) * 23.7) * amp;
     norm += amp;
     amp *= 0.5;
     freq *= 2.03;
@@ -119,7 +127,7 @@ void main() {
     vec2 cloudWarp = vec2(fbm(p * 1.9 + 11.3, uSeed + 5.0, 3),
                           fbm(p * 1.9 + 27.1, uSeed + 8.0, 3)) - 0.5;
     float cloudField = fbm((p + cloudWarp * 0.42) * 3.1 + vec2(uWave * 0.37, 1.7), uSeed + 71.0, 5);
-    float cloudMask = smoothstep(0.45, 0.82, cloudField) * (1.0 - smoothstep(0.68, 0.92, uv.y));
+    float cloudMask = smoothstep(0.38, 0.90, cloudField) * (1.0 - smoothstep(0.68, 0.92, uv.y));
     vec3 cloudHue = mix(vec3(0.18, 0.42, 0.82), vec3(0.62, 0.36, 0.78), fbm(p * 1.8, uSeed + 109.0, 3));
     col += cloudHue * cloudMask * (0.03 + t * 0.085);
   } else {
@@ -138,7 +146,7 @@ void main() {
     float lum = band * (0.34 + cloud * 1.05) * (0.7 + fine * 0.6) * (0.55 + clump * 0.9);
     float bulge = exp(-(((g.x - 0.14) * (g.x - 0.14)) * 7.0 + bandD * bandD * 70.0));
     float dl = fbm(vec2(g.x * 5.5 + bandD * 2.0, bandD * 16.0), uSeed * 1.3 + 19.0, 4);
-    float rift = smoothstep(0.47, 0.74, dl) * band;
+    float rift = smoothstep(0.40, 0.80, dl) * band;
     float ext = 1.0 - rift * 0.9;
 
     float hue = fbm(vec2(g.x * 1.5 + 9.3, bandD * 3.4 + 4.1), uSeed + 97.0, 3);

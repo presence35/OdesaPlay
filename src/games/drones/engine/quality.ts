@@ -24,7 +24,7 @@ const TIERS: Record<QualityTier, QualitySettings> = {
   ultra: {
     tier: 'ultra',
     dpr: 3.0,
-    skySize: 768,
+    skySize: 1024,
     hdr: true,
     bloomLevels: 4,
     portalOctaves: 6,
@@ -37,7 +37,7 @@ const TIERS: Record<QualityTier, QualitySettings> = {
   top: {
     tier: 'top',
     dpr: 2.0,
-    skySize: 640,
+    skySize: 960,
     hdr: true,
     bloomLevels: 3,
     portalOctaves: 4,
@@ -50,7 +50,7 @@ const TIERS: Record<QualityTier, QualitySettings> = {
   mid: {
     tier: 'mid',
     dpr: 1.5,
-    skySize: 512,
+    skySize: 768,
     hdr: false,
     bloomLevels: 2,
     portalOctaves: 3,
@@ -63,7 +63,7 @@ const TIERS: Record<QualityTier, QualitySettings> = {
   low: {
     tier: 'low',
     dpr: 1.0,
-    skySize: 384,
+    skySize: 512,
     hdr: false,
     bloomLevels: 0,
     portalOctaves: 0,

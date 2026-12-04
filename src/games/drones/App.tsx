@@ -1300,7 +1300,9 @@ export default function App() {
       pause: () => { audio.pause(); mig.pause(); },
       resume: () => {
         if (!audio.paused && audio.currentTime > 0) audio.play().catch(() => {});
-        if (migOnRef.current) mig.play().catch(() => {});
+        // Only a run that is still live may start the jet back up: a pause that
+        // ends in a loss must not hand the sound back to the next screen.
+        if (migOnRef.current && gameStateRef.current === 'playing') mig.play().catch(() => {});
       },
     };
     registerSoundPauser(pauser);
@@ -1315,6 +1317,19 @@ export default function App() {
       migOnRef.current = false;
     };
   }, []);
+
+  // The jet loop follows the run, not the last frame the loop happened to draw.
+  // A paused run, a finished wave or a loss silences it immediately; without
+  // this it kept droning after the level ended and came back on resume.
+  useEffect(() => {
+    if (gameState === 'playing' && !paused && !airPaused) return;
+    const mig = migEngineRef.current;
+    if (!mig) return;
+    mig.pause();
+    mig.currentTime = 0;
+    mig.volume = 0;
+    migOnRef.current = false;
+  }, [gameState, paused, airPaused]);
 
   useEffect(() => {
     if (window.Odesa?.getConfig) {

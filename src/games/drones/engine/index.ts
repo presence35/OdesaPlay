@@ -1157,6 +1157,18 @@ export class Engine {
     // Wave and ammo are back: the header was so bare that only the flag and the
     // score read as "the HUD is missing".
     this.label(`${this.config.waveLabel} ${hud.wave}`, view.alert ? 50 : 16, 54, 12, 0xcbd5e1, 1, 'left');
+    // How much of this wave is down, under the number it belongs to. Two
+    // elements: a track and a cyan fill, the same cyan the rest of the HUD uses
+    // for "you are doing this right".
+    if (hud.waveTargets > 0) {
+      const px = view.alert ? 50 : 16;
+      const pw = Math.min(118, w * 0.34);
+      const prog = Math.max(0, Math.min(1, hud.waveKills / hud.waveTargets));
+      this.alpha.push({ tex: this.white, x: px + pw / 2, y: 66, w: pw, h: 3, color: 0x1e293b, alpha: 0.85 });
+      if (prog > 0.001) {
+        this.alpha.push({ tex: this.white, x: px + (pw * prog) / 2, y: 66, w: pw * prog, h: 3, color: 0x67e8f9, alpha: 1 });
+      }
+    }
 
     const ammo = Math.floor(hud.ammo);
     const ammoColor = ammo <= 5 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffdd00;
