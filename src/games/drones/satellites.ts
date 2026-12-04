@@ -286,3 +286,25 @@ export function starlinkCountOverUkraine(now = Date.now(), limit = 999): number 
   return n;
 }
 
+/**
+ * The count shown to the player. The raw number moves by several satellites a
+ * minute, so two runs a few minutes apart said "×36" and "×42" and the label
+ * read as random. It is counted once per night and then held: still tonight's
+ * real shell, no longer a different figure every launch.
+ */
+export function starlinkCountTonight(): number {
+  const day = new Date().toISOString().slice(0, 10);
+  try {
+    const raw = localStorage.getItem('drones_starlink_night');
+    if (raw) {
+      const v = JSON.parse(raw) as { day?: string; n?: number };
+      if (v.day === day && typeof v.n === 'number' && v.n > 0) return v.n;
+    }
+  } catch {}
+  const n = starlinkCountOverUkraine();
+  if (n > 0) {
+    try { localStorage.setItem('drones_starlink_night', JSON.stringify({ day, n })); } catch {}
+  }
+  return n;
+}
+

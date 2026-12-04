@@ -63,7 +63,7 @@ const FINE_POINTER = typeof window !== 'undefined'
 import LoadingTrident from '../../components/LoadingTrident';
 import { paletteFor, styleForKind, blastMs, type Blast } from './blastStyle';
 import { Engine } from './engine';
-import { ensureSatellites, ensureStarlink, satelliteOverUkraine, starlinkCountOverUkraine } from './satellites';
+import { ensureSatellites, ensureStarlink, satelliteOverUkraine, starlinkCountTonight } from './satellites';
 
 // The Starlink mark is the supplied logo's X, cropped by the art pass; drawing
 // a satellite instead was inventing a brand.
@@ -714,7 +714,7 @@ export default function App() {
       hideTimer = setTimeout(() => { if (alive) setSatPass(null); }, 52000);
     };
     const tickStars = () => {
-      const count = starlinkCountOverUkraine();
+      const count = starlinkCountTonight();
       if (!alive) return;
       if (!count) { starShownRef.current = false; return; }
       if (starShownRef.current) return;
