@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 
-// Two words and a lung. The bubble breathes in for half the time and out for
-// the other half; there is nothing to count and nothing to read.
+// Two words and a lung. The orb breathes in for half the time and out for the
+// other half; the rings lag behind it so the whole thing reads as air moving
+// rather than a progress bar. There is nothing to count and nothing to read.
 
 interface Props {
   inhale: string;
@@ -12,6 +14,7 @@ interface Props {
 }
 
 const HALF = 2600;
+const EASE = [0.37, 0, 0.28, 1] as const;
 
 export default function BreathBreak({ inhale, inhaleSub, exhale, exhaleSub, onDone }: Props) {
   const done = useRef(onDone);
@@ -24,10 +27,9 @@ export default function BreathBreak({ inhale, inhaleSub, exhale, exhaleSub, onDo
     return () => { clearTimeout(swap); clearTimeout(end); };
   }, []);
 
-  // In goes wide, out comes back in. The ring lags slightly behind the orb, so
-  // the whole thing reads as air rather than a progress bar.
-  const scale = out ? 0.8 : 1.16;
-  const ease = `transform ${HALF}ms cubic-bezier(0.37,0,0.28,1)`;
+  // In goes wide, out comes back in.
+  const target = out ? 0.8 : 1.2;
+  const dur = HALF / 1000;
   const emerald = '#34d399';
 
   return (
@@ -36,45 +38,75 @@ export default function BreathBreak({ inhale, inhaleSub, exhale, exhaleSub, onDo
       // killed the one moment of calm in the run.
       className="absolute inset-0 z-[72] flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-sm"
     >
-      <div className="font-mono text-2xl font-black uppercase tracking-[0.22em]" style={{ color: emerald }}>
+      <motion.div
+        key={out ? 'out' : 'in'}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: 'easeOut' }}
+        className="font-mono text-2xl font-black uppercase tracking-[0.22em]"
+        style={{ color: emerald }}
+      >
         {out ? exhale : inhale}
-      </div>
+      </motion.div>
 
-      <div className="relative mt-8 flex h-[210px] w-[210px] items-center justify-center">
-        <div
-          className="absolute h-[200px] w-[200px] rounded-full border"
-          style={{
-            transform: `scale(${scale})`,
-            transition: ease,
-            borderColor: 'rgba(52,211,153,0.45)',
-            background: 'radial-gradient(circle, rgba(52,211,153,0.16), transparent 70%)',
-          }}
+      <div className="relative mt-8 flex h-[220px] w-[220px] items-center justify-center">
+        {/* The room the breath fills: a soft halo that brightens on the way in. */}
+        <motion.div
+          className="absolute h-[214px] w-[214px] rounded-full"
+          animate={{ scale: target * 1.08, opacity: out ? 0.4 : 0.75 }}
+          transition={{ duration: dur, ease: EASE }}
+          style={{ background: 'radial-gradient(circle, rgba(52,211,153,0.22), transparent 68%)' }}
         />
-        <div
-          className="absolute h-[160px] w-[160px] rounded-full"
+        {/* Skin: one thin ring, breathing with the orb. */}
+        <motion.div
+          className="absolute h-[198px] w-[198px] rounded-full border"
+          animate={{ scale: target, opacity: out ? 0.45 : 0.9 }}
+          transition={{ duration: dur, ease: EASE }}
+          style={{ borderColor: 'rgba(52,211,153,0.45)' }}
+        />
+        {/* A slow turning arc gives the rings something to do between breaths. */}
+        <motion.div
+          className="absolute h-[168px] w-[168px] rounded-full"
+          animate={{ scale: target * 1.02, rotate: 360 }}
+          transition={{
+            scale: { duration: dur, ease: EASE },
+            rotate: { duration: 9, repeat: Infinity, ease: 'linear' },
+          }}
           style={{
-            transform: `scale(${scale * 1.08})`,
-            transition: ease,
-            background: 'conic-gradient(from 0deg, rgba(52,211,153,0.7), rgba(5,150,105,0.15), rgba(52,211,153,0.7))',
+            background: 'conic-gradient(from 0deg, rgba(52,211,153,0.85), rgba(5,150,105,0.12) 40%, rgba(52,211,153,0.85) 70%, rgba(5,150,105,0.1))',
             WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px))',
             mask: 'radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px))',
           }}
         />
-        <div
-          className="absolute h-[136px] w-[136px] rounded-full border-[2.5px]"
+        {/* The orb itself: hot centre, dark rim, a highlight that lifts as it fills. */}
+        <motion.div
+          className="absolute h-[132px] w-[132px] rounded-full border-[2.5px]"
+          animate={{ scale: target }}
+          transition={{ duration: dur, ease: EASE }}
           style={{
-            transform: `scale(${scale})`,
-            transition: ease,
             borderColor: emerald,
             background: 'radial-gradient(circle at 50% 42%, rgba(52,211,153,0.92), rgba(5,150,105,0.8) 55%, rgba(6,78,59,0.95) 100%)',
             boxShadow: '0 0 60px rgba(52,211,153,0.35)',
           }}
-        />
+        >
+          <motion.span
+            className="absolute left-1/2 top-[18%] h-[34px] w-[58px] -translate-x-1/2 rounded-full"
+            animate={{ opacity: out ? 0.35 : 0.7, scale: out ? 0.85 : 1.1 }}
+            transition={{ duration: dur, ease: EASE }}
+            style={{ background: 'radial-gradient(ellipse, rgba(220,255,240,0.55), transparent 70%)', filter: 'blur(2px)' }}
+          />
+        </motion.div>
       </div>
 
-      <div className="mt-6 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-400">
+      <motion.div
+        key={out ? 'out-sub' : 'in-sub'}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.6, delay: 0.15 }}
+        className="mt-6 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-400"
+      >
         {out ? exhaleSub : inhaleSub}
-      </div>
+      </motion.div>
     </div>
   );
 }
