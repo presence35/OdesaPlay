@@ -6,6 +6,10 @@ import { blastMs } from './fx';
 
 // A ground impact lights and rocks the skyline for this long. Light is the
 // brief thing; the buildings settle for a moment after it.
+// The sky is baked once per run at full strength: the dust, the cores and the
+// filaments are all written at their richest, because the sky is the thing and
+// a player who stops at wave 4 must still have seen it at its best.
+const MAX_SKY_WAVE = 21;
 const GROUND_LIGHT_MS = 620;
 const GROUND_SHAKE_MS = 760;
 
@@ -505,14 +509,10 @@ export class Sky {
   private skylineProg: WebGLProgram;
 
   private normalTarget: RenderTarget | null = null;
-  private nextTarget: RenderTarget | null = null;
   private blackoutTarget: RenderTarget | null = null;
 
-  private normalWave = -1;
-  private nextWave = -1;
   private normalW = 0;
   private normalH = 0;
-  private nextTimer: ReturnType<typeof setTimeout> | null = null;
 
   private starVao: WebGLVertexArrayObject;
   private starBuf: WebGLBuffer;
@@ -540,7 +540,6 @@ export class Sky {
   private eventSeed = Math.floor(Math.random() * 991);
   /** Which of the four palettes this run opens on. Re-rolled per run. */
   private styleSeed = Math.floor(Math.random() * 4);
-  private destroyed = false;
   private pulseVec = new Float32Array(16);
   private blastVec = new Float32Array(16);
   private shakeVec = new Float32Array(16);
@@ -691,9 +690,6 @@ export class Sky {
 
   setQuality(q: QualitySettings) {
     this.quality = q;
-    this.normalWave = -1;
-    this.nextWave = -1;
-    if (this.nextTimer) { clearTimeout(this.nextTimer); this.nextTimer = null; }
     destroyTarget(this.gl, this.blackoutTarget);
     this.blackoutTarget = null;
     this.starKey = '';
@@ -713,12 +709,11 @@ export class Sky {
    * core, rust and teal dust, violet and magenta, then red and cyan for the
    * last stretch. Wave 1-5 keeps the quiet one; the loud skies are earned.
    */
-  private paletteFor(wave: number) {
-    // Which of the four skies this wave wears. The run picks where it starts,
-    // so two runs never open on the same picture; the style steps every five
-    // waves and wraps, so a long run still sees all four. Keyed to the wave
-    // alone, wave 1 was always the same indigo galaxy, run after run.
-    const band = (this.styleSeed + Math.floor((wave - 1) / 5)) % 4;
+  private paletteFor() {
+    // Which of the four skies this run wears, chosen once when the run starts.
+    // The old version stepped it every five waves, so a run wore three palettes
+    // and a screenshot of wave 1 could not be compared to wave 11.
+    const band = this.styleSeed;
     if (band === 3) {
       // Red field with a cyan body: the angriest sky, saved for the end.
       return {
@@ -754,15 +749,18 @@ export class Sky {
    * every wave turns the galaxy somewhere else — the sky is generated, not
    * reused art.
    */
-  private bandFor(wave: number) {    // A real 32-bit mix, not a multiply-and-truncate: the cheap version is a
+  private bandFor() {    // A real 32-bit mix, not a multiply-and-truncate: the cheap version is a
     // Weyl sequence, which hands every run the same tilts in the same order.
     const mix = (x: number) => {
       let h = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0;
       h = (h ^ (h >>> 16)) >>> 0;
       return h / 4294967296;
     };
-    const h = mix((this.seed * 374761393 + wave * 668265263) | 0);
-    const h2 = mix((this.seed * 2246822519 + wave * 3266489917) | 0);
+    // The run, not the wave: the galaxy is one picture for the whole run and a
+    // different one next run. Stepping it every five waves read as the sky
+    // being swapped out mid-flight.
+    const h = mix(this.seed * 374761393 | 0);
+    const h2 = mix(this.seed * 2246822519 | 0);
     return {
       tilt: (h - 0.5) * 1.8,
       offset: (h2 - 0.5) * 0.34,
@@ -770,16 +768,14 @@ export class Sky {
     };
   }
 
-  private bakeTexture(target: RenderTarget | null, bw: number, bh: number, wave: number, blackout: boolean): RenderTarget {
+  private bakeTexture(target: RenderTarget | null, bw: number, bh: number, blackout: boolean): RenderTarget {
     const gl = this.gl;
     if (!target || target.w !== bw || target.h !== bh) {
       destroyTarget(gl, target);
       target = createTarget(gl, bw, bh, false);
     }
-    const lst = localSidereal(new Date());
-    const tilt = 0.52 + ((this.eventSeed % 100) / 100 - 0.5) * 0.18 + (lst / 360) * Math.PI * 0.55;
-    const band = this.bandFor(wave);
-    const pal = this.paletteFor(wave);
+    const band = this.bandFor();
+    const pal = this.paletteFor();
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
     gl.viewport(0, 0, bw, bh);
     gl.disable(gl.BLEND);
@@ -788,9 +784,8 @@ export class Sky {
     gl.uniform1f(this.uBake.aspect, bw / Math.max(1, bh));
     // One seed for both exposures: the blackout is the same sky, brighter.
     gl.uniform1f(this.uBake.seed, this.seed);
-    gl.uniform1f(this.uBake.wave, wave);
+    gl.uniform1f(this.uBake.wave, MAX_SKY_WAVE);
     gl.uniform1f(this.uBake.blackout, blackout ? 1 : 0);
-    gl.uniform1f(this.uBake.tilt, tilt);
     gl.uniform3f(this.uBake.band, band.tilt, band.offset, band.width);
     gl.uniform3fv(this.uBake.edge, pal.edge);
     gl.uniform3fv(this.uBake.mid, pal.mid);
@@ -809,7 +804,7 @@ export class Sky {
 
   prebake(kind: SkyEventKind, w = 430, h = 932) {    if (kind !== 'blackout' || this.blackoutTarget) return;
     const { bw, bh } = this.bakeDimensions(w, h);
-    this.blackoutTarget = this.bakeTexture(this.blackoutTarget, bw, bh, 1, true);
+    this.blackoutTarget = this.bakeTexture(this.blackoutTarget, bw, bh, true);
     this.onBaked();
   }
 
@@ -826,59 +821,23 @@ export class Sky {
     // baked frame; the next update bakes the new one.
     this.seed = Math.floor(Math.random() * 997);
     this.styleSeed = Math.floor(Math.random() * 4);
-    this.normalWave = -1;
-    this.nextWave = -1;
-    if (this.nextTimer) { clearTimeout(this.nextTimer); this.nextTimer = null; }
   }
 
   get activeEvent() { return this.event; }
 
-  ensureNormal(w: number, h: number, wave: number) {
+  /**
+   * The sky is one picture per run, so this bakes once and then does nothing
+   * until the run ends or the canvas changes size. It used to re-bake every
+   * wave and swap the palette every five, which read as the sky being replaced
+   * mid-flight rather than the player climbing through it.
+   */
+  ensureNormal(w: number, h: number) {
     const { bw, bh } = this.bakeDimensions(w, h);
-    if (wave === this.normalWave && bw === this.normalW && bh === this.normalH && this.normalTarget) {
-      this.scheduleNext(w, h, wave);
-      return;
-    }
-    if (wave === this.nextWave && bw === this.normalW && bh === this.normalH && this.nextTarget) {
-      const old = this.normalTarget;
-      this.normalTarget = this.nextTarget;
-      this.nextTarget = old;
-      this.normalWave = wave;
-      this.nextWave = -1;
-      this.scheduleNext(w, h, wave);
-      return;
-    }
-    this.normalTarget = this.bakeTexture(this.normalTarget, bw, bh, wave, false);
-    this.normalWave = wave;
+    if (this.normalTarget && bw === this.normalW && bh === this.normalH) return;
+    this.normalTarget = this.bakeTexture(this.normalTarget, bw, bh, false);
     this.normalW = bw;
     this.normalH = bh;
-    this.scheduleNext(w, h, wave);
   }
-
-  private scheduleNext(w: number, h: number, wave: number) {
-    if (wave >= 21 || this.nextWave === wave + 1) return;
-    if (this.nextTimer) clearTimeout(this.nextTimer);
-    const runBake = () => {
-      this.nextTimer = null;
-      if (this.destroyed) return;
-      const next = wave + 1;
-      if (next !== this.normalWave) {
-        const { bw, bh } = this.bakeDimensions(w, h);
-        this.nextTarget = this.bakeTexture(this.nextTarget, bw, bh, next, false);
-        this.nextWave = next;
-        this.onBaked();
-      }
-    };
-    this.nextTimer = setTimeout(() => {
-      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-        (window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number })
-          .requestIdleCallback(runBake, { timeout: 2500 });
-      } else {
-        runBake();
-      }
-    }, 900);
-  }
-
   private ensureStars(w: number, h: number, wave: number) {
     // The seed belongs in the key: without it the star field was baked once per
     // wave and then handed to every later run unchanged, so the galaxy changed
@@ -954,7 +913,11 @@ export class Sky {
 
     const total = baseCount + bandCount + realPts.length + dots.length;
     const verts = new Float32Array(total * 8);
-    let st = (this.seed * 2654435761 + wave * 97) >>> 0;
+    // No wave in this seed. It used to be mixed in, so every wave reshuffled the
+    // whole random field: the sky flickered rather than filled in, which is the
+    // cheapest thing a sky can do. The wave only changes how many stars there
+    // are now, so a run adds stars to the same sky.
+    let st = (this.seed * 2654435761) >>> 0;
     const rnd = () => {
       st = (st * 1664525 + 1013904223) >>> 0;
       return st / 4294967296;
@@ -987,7 +950,7 @@ export class Sky {
 
     // The dense star band follows the same tilt as the dust: if the nebula
     // turns per wave and the stars do not, the sky contradicts itself.
-    const band = this.bandFor(wave);
+    const band = this.bandFor();
     const c = Math.cos(band.tilt), s = Math.sin(band.tilt);
     const starOffset = -band.offset / Math.max(0.25, Math.abs(c));
     const aspect = w / Math.max(1, h);
@@ -1210,7 +1173,7 @@ export class Sky {
   }
 
   update(wave: number, w: number, h: number, dt: number) {
-    this.ensureNormal(w, h, wave);
+    this.ensureNormal(w, h);
     this.ensureStars(w, h, wave);
     this.ensureSkyline(w, h);
     if (this.event === 'blackout' && !this.blackoutTarget) {
@@ -1408,9 +1371,7 @@ export class Sky {
 
   destroy() {
     const gl = this.gl;
-    if (this.nextTimer) clearTimeout(this.nextTimer);
     destroyTarget(gl, this.normalTarget);
-    destroyTarget(gl, this.nextTarget);
     destroyTarget(gl, this.blackoutTarget);
     gl.deleteBuffer(this.quad.buffer);
     gl.deleteVertexArray(this.quad.vao);
@@ -1427,6 +1388,5 @@ export class Sky {
     gl.deleteProgram(this.starsProg);
     gl.deleteProgram(this.constProg);
     gl.deleteProgram(this.skylineProg);
-    this.destroyed = true;
   }
 }

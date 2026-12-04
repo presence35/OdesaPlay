@@ -14,7 +14,6 @@ import { loadComfort, saveComfort } from './skill';
 import { armReminder, clearReminder, readReminder, reminderDue } from './reminder';
 import { cachedCity, cachedLocation } from './city';
 import { threatUrl } from './threatArt';
-import PMark from './PMark';
 import {
   DRONES, MAX_WAVE, SKILL_WINDOW_MS, buildManifest, ammoForWave, leakPenalty, skillPressure,
   difficultyFor, waveNewTypes, removeDead,
@@ -1917,7 +1916,7 @@ export default function App() {
     gameClockRef.current = 0;
     aimPointRef.current = null;
     const now = gameNow();
-    const startWave = clamp(selectedLevel, 1, MAX_WAVE);
+    const startWave = adminUnlockedRef.current ? clamp(selectedLevel, 1, MAX_WAVE) : 1;
     const startScore = 0;
 
     const preset = difficulty;
@@ -2044,7 +2043,7 @@ export default function App() {
         engineRef.current = engine;
         engineW = Math.max(1, parent.clientWidth);
         engineH = Math.max(1, parent.clientHeight);
-        engine.prebakeSky(game.current.wave);
+        engine.prebakeSky();
         startingRef.current = false;
         setStarting(false);
         // The stage exists now: anything the run asked for while the loader was
@@ -3663,7 +3662,7 @@ export default function App() {
           if (eng) {
             if (game.current.wave !== lastWave) {
               lastWave = game.current.wave;
-              eng.prebakeSky(lastWave);
+              eng.prebakeSky();
               // Every wave opens with a dry bar, so the truck's pipe refills it
               // in view instead of the gas being a first-run-only event.
               eng.resetBar();
@@ -3887,6 +3886,11 @@ export default function App() {
                 {setupOpen && (
                 <div className="w-full mb-5 mt-4">
                   {/* Wave selector: an actual slider with a numbered handle. */}
+                  {/* Admin only. Starting at 21 was a test tool, and a player
+                      who opens the game at the last wave skips the whole story
+                      the waves are told in. */}
+                  {adminUnlocked && (
+                  <>
                   {maxLevel > 1 && (
                     <div className="mb-1.5 font-mono text-[9px] font-bold uppercase tracking-widest text-slate-400">
                       {lang === 'uk' ? 'Тягни, щоб обрати хвилю' : 'Drag to choose wave'}
@@ -3927,6 +3931,8 @@ export default function App() {
                       <span className="font-mono text-xl font-black leading-none text-yellow-300">{bestByLevel[selectedLevel] || 0}</span>
                     </span>
                   </div>
+                  </>
+                  )}
                   {/* The press comes before the roster: choose the wave, start,
                       then read what the wave can send. */}
                   <div className="mt-3 flex items-stretch gap-2">

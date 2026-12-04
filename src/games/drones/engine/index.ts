@@ -357,8 +357,8 @@ export class Engine {
     this.post.configure(this.canvas.width, this.canvas.height, this.quality.hdr, this.quality.bloomLevels);
   }
 
-  prebakeSky(wave: number) {
-    this.sky.ensureNormal(this.w, this.h, wave);
+  prebakeSky() {
+    this.sky.ensureNormal(this.w, this.h);
     this.sky.prebake('blackout', this.w, this.h);
   }
 
