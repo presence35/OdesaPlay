@@ -124,9 +124,10 @@ const LoadingSky = ({ lang }: { lang: string }) => {
 
 type GameState = 'menu' | 'playing' | 'gameover' | 'win';
 interface ArcadeScore { i: string; s: number; w?: number }
-type SkyCard =
+type SkyCard = { x: number; y: number; r: number } & (
   | { kind: 'moon'; illum: number; alt: number; az: number; waxing: boolean }
-  | { kind: 'sat'; name: string };
+  | { kind: 'sat'; name: string }
+);
 
 type KindStat = { shots: number; hits: number; kills: number; seen: number };
 const emptyKindStats = (): Record<DroneKind, KindStat> => {
@@ -1796,14 +1797,22 @@ export default function App() {
           };
         };
         const skyTargetAt = (ex: number, ey: number, cx: number, cy: number): SkyCard | null => {
+          const host = containerRef.current;
+          if (!host) return null;
+          const box = host.getBoundingClientRect();
           const moon = engine?.moonInfo() ?? null;
           if (moon && Math.hypot(ex - moon.x, ey - moon.y) <= Math.max(26, moon.r)) {
-            return { kind: 'moon', illum: moon.illum, alt: moon.alt, az: moon.az, waxing: moon.waxing };
+            return { kind: 'moon', x: moon.x, y: moon.y, r: moon.r, illum: moon.illum, alt: moon.alt, az: moon.az, waxing: moon.waxing };
           }
           for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-sat]'))) {
-            const r = el.getBoundingClientRect();
+            const glyph = el.querySelector('svg') ?? el;
+            const r = glyph.getBoundingClientRect();
             if (cx >= r.left - 8 && cx <= r.right + 8 && cy >= r.top - 8 && cy <= r.bottom + 8) {
-              return { kind: 'sat', name: el.dataset.sat || 'SATELLITE' };
+              return {
+                kind: 'sat', name: el.dataset.sat || 'SATELLITE',
+                x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top,
+                r: Math.max(r.width, r.height) / 2,
+              };
             }
           }
           return null;
@@ -3408,6 +3417,7 @@ export default function App() {
                       <p className="text-[12px] leading-snug text-slate-400">{t.briefWhat}</p>
                       <p className="text-[12px] leading-snug text-slate-400">{t.briefHow}</p>
                       <p className="text-[12px] leading-snug text-slate-400">{t.briefBright}</p>
+                      <p className="text-[12px] leading-snug text-slate-400">{t.briefSecret}</p>
                     </div>
                   </div>
                 )}
@@ -3744,8 +3754,21 @@ export default function App() {
                 resumeGame();
               }}
               onPointerCancel={() => { holdPausedIdRef.current = null; }}
-              className="absolute inset-0 z-[80] flex items-center justify-center bg-black/55 backdrop-blur-sm">
-              <div className="w-[min(78vw,250px)] rounded-xl border border-cyan-400/45 bg-slate-950/95 px-4 py-3 text-left shadow-[0_0_30px_rgba(34,211,238,0.2)]">
+              className="absolute inset-0 z-[80]"
+              style={{
+                background: `radial-gradient(circle at ${skyCard.x}px ${skyCard.y}px, transparent ${skyCard.r + 14}px, rgba(2,6,23,0.74) ${skyCard.r + 44}px)`,
+              }}>
+              <div className="absolute w-[min(78vw,250px)] rounded-xl border border-cyan-400/45 bg-slate-950/95 px-4 py-3 text-left shadow-[0_0_30px_rgba(34,211,238,0.2)]"
+                style={(() => {
+                  const W = containerRef.current?.clientWidth ?? 430;
+                  const H = containerRef.current?.clientHeight ?? 800;
+                  const gap = skyCard.r + 26;
+                  const below = skyCard.y + gap + 130 < H;
+                  const top = below ? skyCard.y + gap : Math.max(8, skyCard.y - gap - 130);
+                  const left = Math.min(W - 250 - 8, Math.max(8, skyCard.x - 125));
+                  return { top, left };
+                })()}>
+
                 <div className="font-mono text-[10px] font-black uppercase tracking-[0.22em] text-cyan-300">
                   {skyCard.kind === 'moon' ? t.moonTitle : skyCard.name}
                 </div>
@@ -3872,7 +3895,7 @@ export default function App() {
             <button onClick={() => setAlertOpen(v => !v)}
               aria-expanded={alertOpen}
               aria-label={t.airAlert}
-              className="absolute left-3 top-2 z-[66] flex flex-col items-center gap-0.5">
+              className="absolute left-3 top-[14px] z-[66] flex flex-col items-center gap-0.5">
               <span className="relative block h-[26px] w-[36px] overflow-hidden rounded-[5px] border"
                 style={{ borderColor: `${alertColour}99` }}>
                 <span className="absolute inset-0 flex flex-col">

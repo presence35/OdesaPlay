@@ -533,7 +533,7 @@ export class Engine {
     return {
       x: this.w * Math.min(0.93, Math.max(0.07, (this.moonAz - 45) / 270)),
       y: bottom - lift * (bottom - top),
-      r: (this.moonTier === 0 ? 40 : this.moonTier === 1 ? 50 : 60) * 0.72,
+      r: (this.moonTier === 0 ? 40 : this.moonTier === 1 ? 50 : 60) / 2,
       illum: this.moonIllum,
       alt: this.moonAlt,
       az: this.moonAz,
