@@ -273,7 +273,7 @@ export function satelliteOverUkraine(now = Date.now()): SatPass | null {
  * fly as a train - which is the sight worth showing. Counted, not named: the
  * caption says "STARLINK Ã—6", so the names were never kept.
  */
-export function starlinkCountOverUkraine(now = Date.now(), limit = 6): number {
+export function starlinkCountOverUkraine(now = Date.now(), limit = 999): number {
   if (!starlink) return 0;
   let n = 0;
   for (const orb of starlink) {

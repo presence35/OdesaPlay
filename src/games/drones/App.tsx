@@ -3943,8 +3943,8 @@ export default function App() {
                 <SatGlyph width={36} />
               </motion.span>
               <span className="absolute left-1 top-full mt-1 flex items-center gap-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
-                STARLINK{starTrain > 1 ? ` ×${starTrain}` : ''}
                 <UaFlag />
+                STARLINK{starTrain > 1 ? ` ×${starTrain}` : ''}
               </span>
             </motion.div>
           )}
@@ -3964,8 +3964,8 @@ export default function App() {
                 <SatGlyph width={40} tint="#fef3c7" />
               </motion.span>
               <span className="absolute left-1 top-full mt-1 flex items-center gap-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
-                {satPass}
                 <UaFlag />
+                {satPass}
               </span>
             </motion.div>
           )}
