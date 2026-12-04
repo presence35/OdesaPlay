@@ -911,6 +911,55 @@ export default function App() {
     if (devFlashTimer.current) clearTimeout(devFlashTimer.current);
     devFlashTimer.current = setTimeout(() => setDevFlash(null), 1500);
   };
+  // The three owner tools, callable from a key or a button. A phone has no
+  // keyboard, so the same actions live in the setup panel once admin is on.
+  const devActionRef = useRef<(k: 'e' | 's' | 'm') => void>(() => {});
+  const devAction = (k: 'e' | 's' | 'm') => {
+    if (gameStateRef.current !== 'playing') return;
+    // A dev key implies play: pressing it while paused resumes first, so the
+    // key never gets eaten by the "any key resumes" rule.
+    if (pausedRef.current && resumeAtRef.current === 0) resumeGame();
+    if (airPausedRef.current) return;
+    const g = game.current;
+    if (k === 's' || k === 'e') {
+      if (g.disruptKind || g.holdKind) return;
+      if (k === 's') {
+        // The test key makes the scene the real event needs: an empty sky, so
+        // the craft failing is the only thing on screen.
+        g.enemies.length = 0;
+        g.holdKind = 'starlink';
+        g.holdUntil = gameNow() + STARLINK_FALL_MS * 2;
+        if (breathDelayRef.current) { clearTimeout(breathDelayRef.current); breathDelayRef.current = null; }
+        setBreathOn(false);
+        setStarlinkOut(true);
+        armStarlinkEnd();
+        setSatFall(gameNow());
+        flashDev('STARLINK');
+        return;
+      }
+      g.holdKind = 'blackout';
+      g.holdUntil = gameNow() + POWER_WARN_MS;
+      powerWarnRef.current = POWER_WARN_MS / 1000;
+      setPowerWarn(POWER_WARN_MS / 1000);
+      flashDev('POWER OFF');
+      return;
+    }
+    // m: a MiG pass, right now.
+    const w = containerRef.current?.clientWidth ?? 430;
+    const h = containerRef.current?.clientHeight ?? 700;
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    g.enemies.push({
+      id: g.enemyCount++, kind: 'aviation', hp: 4, maxHp: 4, phase: 0, warp: 0,
+      x: dir > 0 ? -180 : w + 180,
+      y: h * (0.12 + Math.random() * 0.18),
+      vx: dir * 220, vy: 0,
+      width: 30 * DRONES.aviation.scale, height: 30 * DRONES.aviation.scale,
+    });
+    g.byKind.aviation.seen++;
+    g.bombDropDone = false;
+    flashDev('MIG');
+  };
+  devActionRef.current = devAction;
   const setDisruptionKind = (kind: 'starlink' | 'blackout' | null) => {
     if (disruptionRef.current === kind) return;
     disruptionRef.current = kind;
@@ -1632,49 +1681,7 @@ export default function App() {
       if (!['s', 'e', 'm'].includes(k)) return;
       if (gameStateRef.current !== 'playing') return;
       e.preventDefault();
-      // A dev key implies play: pressing it while paused resumes first, so the
-      // key never gets eaten by the "any key resumes" rule.
-      if (pausedRef.current && resumeAtRef.current === 0) resumeGame();
-      if (airPausedRef.current) return;
-      const g = game.current;
-      if (k === 's' || k === 'e') {
-        if (g.disruptKind || g.holdKind) return;
-        const kind = k === 's' ? 'starlink' : 'blackout';
-        if (kind === 'starlink') {
-          // The test key makes the scene the real event needs: an empty sky, so
-          // the craft failing is the only thing on screen.
-          g.enemies.length = 0;
-          g.holdKind = 'starlink';
-          g.holdUntil = gameNow() + STARLINK_FALL_MS * 2;
-          if (breathDelayRef.current) { clearTimeout(breathDelayRef.current); breathDelayRef.current = null; }
-          setBreathOn(false);
-          setStarlinkOut(true);
-          armStarlinkEnd();
-          setSatFall(gameNow());
-          flashDev('STARLINK');
-          return;
-        }
-        g.holdKind = kind;
-        g.holdUntil = gameNow() + POWER_WARN_MS;
-        powerWarnRef.current = POWER_WARN_MS / 1000;
-        setPowerWarn(POWER_WARN_MS / 1000);
-        flashDev('POWER OFF');
-        return;
-      }
-      // m: a MiG pass, right now.
-      const w = containerRef.current?.clientWidth ?? 430;
-      const h = containerRef.current?.clientHeight ?? 700;
-      const dir = Math.random() < 0.5 ? 1 : -1;
-      g.enemies.push({
-        id: g.enemyCount++, kind: 'aviation', hp: 4, maxHp: 4, phase: 0, warp: 0,
-        x: dir > 0 ? -180 : w + 180,
-        y: h * (0.12 + Math.random() * 0.18),
-        vx: dir * 220, vy: 0,
-        width: 30 * DRONES.aviation.scale, height: 30 * DRONES.aviation.scale,
-      });
-      g.byKind.aviation.seen++;
-      g.bombDropDone = false;
-      flashDev('MIG');
+      devActionRef.current(k as 'e' | 's' | 'm');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1921,6 +1928,7 @@ export default function App() {
       lowAmmoLabel: TRANSLATIONS[lang].lowAmmo,
       outOfAmmoLabel: TRANSLATIONS[lang].outOfAmmo,
       waveLabel: TRANSLATIONS[lang].wave,
+      maxWave: MAX_WAVE,
     };
 
     (async () => {
@@ -3788,6 +3796,16 @@ export default function App() {
                     <div className="flex justify-center gap-2">
                       <button aria-label="decrease difficulty" onClick={() => bumpTier(-1)} className="w-12 h-9 rounded-lg bg-slate-800 border border-slate-600 text-xl font-black text-white active:scale-95 disabled:opacity-30" disabled={tier === 0}>−</button>
                       <button aria-label="increase difficulty" onClick={() => bumpTier(1)} className="w-12 h-9 rounded-lg bg-cyan-800 border border-cyan-500 text-xl font-black text-white active:scale-95 disabled:opacity-30" disabled={tier === MAX_TIER}>+</button>
+                    </div>
+                    {/* The three test events as buttons: a phone has no keyboard,
+                        and these were keyboard-only until now. */}
+                    <div className="mt-2 flex justify-center gap-1.5">
+                      {([['e', '⚡'], ['s', '✳'], ['m', '✈']] as const).map(([k, icon]) => (
+                        <button key={k} onClick={() => devAction(k)}
+                          className="flex-1 rounded-md border border-slate-600 bg-slate-800/80 py-1.5 font-mono text-[11px] text-slate-200 active:scale-95">
+                          {icon}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 )}

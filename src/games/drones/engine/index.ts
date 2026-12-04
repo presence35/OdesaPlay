@@ -1224,17 +1224,17 @@ export class Engine {
     this.label(String(hud.score), 50, 28, 24, 0xffffff, 1, 'left');
     // Wave and ammo are back: the header was so bare that only the flag and the
     // score read as "the HUD is missing".
-    this.label(`${this.config.waveLabel} ${hud.wave}`, view.alert ? 50 : 16, 54, 12, 0xcbd5e1, 1, 'left');
-    // How much of this wave is down, under the number it belongs to. Two
-    // elements: a track and a cyan fill, the same cyan the rest of the HUD uses
-    // for "you are doing this right".
+    // The wave owns the top middle: the number, the campaign it belongs to,
+    // and how much of this one is down. It moved off the left because the left
+    // is the score's, and "WAVE 12" under a score read as part of it.
+    const waveText = `${this.config.waveLabel} ${hud.wave} / ${this.config.maxWave}`;
+    this.label(waveText, w / 2, 20, 13, 0xe2e8f0, 1, 'center');
     if (hud.waveTargets > 0) {
-      const px = view.alert ? 50 : 16;
-      const pw = Math.min(118, w * 0.34);
+      const pw = Math.min(148, w * 0.42);
       const prog = Math.max(0, Math.min(1, hud.waveKills / hud.waveTargets));
-      this.alpha.push({ tex: this.white, x: px + pw / 2, y: 66, w: pw, h: 3, color: 0x1e293b, alpha: 0.85 });
+      this.alpha.push({ tex: this.white, x: w / 2, y: 31, w: pw, h: 3, color: 0x1e293b, alpha: 0.85 });
       if (prog > 0.001) {
-        this.alpha.push({ tex: this.white, x: px + (pw * prog) / 2, y: 66, w: pw * prog, h: 3, color: 0x67e8f9, alpha: 1 });
+        this.alpha.push({ tex: this.white, x: w / 2 - pw / 2 + (pw * prog) / 2, y: 31, w: pw * prog, h: 3, color: 0x67e8f9, alpha: 1 });
       }
     }
 

@@ -124,4 +124,6 @@ export interface EngineConfig {
   lowAmmoLabel: string;
   outOfAmmoLabel: string;
   waveLabel: string;
+  /** Last wave of the campaign, so the HUD can say "12 / 21". */
+  maxWave: number;
 }
