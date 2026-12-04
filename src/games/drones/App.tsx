@@ -4329,7 +4329,7 @@ export default function App() {
       {/* Between the press and the first frame: the renderer is being built on
           the main thread, so the screen has to say so instead of going dark. */}
       {starting && (
-        <div className="absolute inset-0 z-[110] bg-slate-950/95">
+        <div className="absolute inset-0 z-[110] bg-slate-950">
           <LoadingSky lang={lang} />
         </div>
       )}
