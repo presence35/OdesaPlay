@@ -634,12 +634,14 @@ export class Engine {
       p.x += p.vx * dtSec;
       p.y += p.vy * dtSec;
       p.rot += p.spin * dtSec;
-      // The truck's own smoke is the health bar: when it reaches its row it
-      // stops being a puff and becomes gas in that square.
+      // The truck's own smoke is the health bar: when it reaches the strip it
+      // stops being a puff and becomes gas in that square. Both rows land at
+      // the top edge — the colour decides which row it joins. Previously the
+      // yellow puffs had to fall 28 px further, died on the way, and the bottom
+      // row never filled at all.
       if (p.tint !== undefined) {
         const row = p.tint === 0xfde047 ? 1 : 0;
-        const rowTop = this.h - 60 + (row === 0 ? 16 : 44) - 12;
-        if (p.y >= rowTop) {
+        if (p.y >= this.h - 58) {
           const block = Math.max(0, Math.min(blocks - 1, Math.floor((p.x / Math.max(1, this.w)) * blocks)));
           const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
           // The nearest square that can still take gas, not the one directly
@@ -655,7 +657,10 @@ export class Engine {
           if (target >= 0) {
             const slot = row * blocks + target;
             this.barLand[slot] = view.now;
-            this.barFill[slot] = Math.min(1.04, this.barFill[slot] + p.size * 0.03);
+            // A landed puff fills its square outright. Partial heights made the
+            // strip look half-broken while it was working; a cell that is lit is
+            // a cell the pipe has reached.
+            this.barFill[slot] = 1;
             this.barVel[slot] += 2.4;
           }
           this.puffs.splice(i, 1);
