@@ -660,7 +660,7 @@ export class Engine {
             // A landed puff fills its square outright. Partial heights made the
             // strip look half-broken while it was working; a cell that is lit is
             // a cell the pipe has reached.
-            this.barFill[slot] = 1;
+            this.barFill[slot] = Math.min(1, this.barFill[slot] + 0.55);
             this.barVel[slot] += 2.4;
           }
           this.puffs.splice(i, 1);
@@ -685,12 +685,10 @@ export class Engine {
       const base = row * blocks;
       for (let i = 0; i < blocks; i++) {
         const idx = base + i;
-        if (i < lit) {
-          // A slow leak even in the squares health allows: the pipe is always
-          // pouring, so the exhaust and the gas stay one visible system.
-          this.barFill[idx] = Math.max(0, this.barFill[idx] - 0.05 * dtSec);
-        } else if (this.barFill[idx] > 0) {
-          // Health no longer allows this square: it empties fast.
+        // Health no longer allows this square: it empties fast. Allowed squares
+        // keep their gas — the strip is not a fountain, it is filled by the pipe
+        // once and then holds.
+        if (i >= lit && this.barFill[idx] > 0) {
           this.barFill[idx] = Math.max(0, this.barFill[idx] - 1.6 * dtSec);
         }
       }
@@ -722,13 +720,10 @@ export class Engine {
     for (let i = 0; i < lit; i++) {
       deficit += Math.max(0, 0.97 - this.barFill[i]) + Math.max(0, 0.97 - this.barFill[20 + i]);
     }
-    // The pipe never fully stops. A thin idle trickle keeps the exhaust
-    // legible when the bar is already full; the same puffs land and fill it
-    // whenever there is room. Without this the pipe ran a burst every 1.4 s and
-    // every screenshot, and most glances, caught it silent.
-    this.truckEmitAcc += dtSec * (deficit >= 0.08
-      ? Math.min(1.1, 0.5 + deficit * 0.02)
-      : Math.max(0.35, Math.min(1.6, speed / 180)));
+    // The pipe pours until the strip is full, then stops: a fill, not a
+    // fountain. About twelve puffs a second, so the squares light one by one.
+    if (deficit < 0.04) { this.truckEmitAcc = 0; return; }
+    this.truckEmitAcc += dtSec * Math.min(0.28, 0.12 + deficit * 0.008);
     const facing = this.truckFacing;
     while (this.truckEmitAcc > 0.016) {
       this.truckEmitAcc -= 0.016;
