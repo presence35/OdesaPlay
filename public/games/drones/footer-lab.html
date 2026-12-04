@@ -127,11 +127,11 @@
     health: ['pairs', 'gauge', 'ticks', 'rounds'],
     waveStyle: ['plate', 'big', 'stencil', 'flag'],
     progStyle: ['rail', 'pips', 'fill', 'none'],
-    scorePos: ['top-left', 'dock-left', 'off'],
-    ammoPos: ['top-right', 'dock-right', 'off'],
+    scorePos: ['dock', 'sky', 'off'],
+    ammoPos: ['dock', 'sky', 'off'],
     skin: ['asphalt', 'glass', 'plain'],
   };
-  const pick = { layout: 'footer', health: 'pairs', waveStyle: 'plate', progStyle: 'rail', scorePos: 'top-left', ammoPos: 'top-right', skin: 'asphalt' };
+  const pick = { layout: 'footer', health: 'pairs', waveStyle: 'plate', progStyle: 'rail', scorePos: 'dock', ammoPos: 'dock', skin: 'asphalt' };
 
   // deterministic variant number: every axis is a digit
   const variant = () => {
@@ -193,14 +193,18 @@
     dock.innerHTML = '';
 
     const waveInSky = pick.layout === 'over-sky';
-    const scoreInSky = pick.layout === 'over-sky' ? pick.scorePos === 'top-left' : pick.scorePos === 'top-left';
-    const ammoInSky = pick.layout === 'over-sky' ? pick.ammoPos === 'top-right' : pick.ammoPos === 'top-right';
+    // mixed puts score and ammo up in the sky; footer keeps them in the strip
+    // unless the axis says sky.
+    const skyScore = pick.layout === 'over-sky' || pick.layout === 'mixed' || pick.scorePos === 'sky';
+    const skyAmmo = pick.layout === 'over-sky' || pick.layout === 'mixed' || pick.ammoPos === 'sky';
+    const dockScore = !skyScore && pick.scorePos !== 'off';
+    const dockAmmo = !skyAmmo && pick.ammoPos !== 'off';
 
     // sky layer
-    if (scoreInSky && pick.scorePos !== 'off') {
+    if (skyScore && pick.scorePos !== 'off') {
       hud.insertAdjacentHTML('beforeend', `<div class="el" style="left:12px; top:12px">${scoreHTML()}</div>`);
     }
-    if (ammoInSky && pick.ammoPos !== 'off') {
+    if (skyAmmo && pick.ammoPos !== 'off') {
       hud.insertAdjacentHTML('beforeend', `<div class="el" style="right:12px; top:18px">${ammoHTML()}</div>`);
     }
     if (waveInSky) {
@@ -212,9 +216,10 @@
         hud.insertAdjacentHTML('beforeend', `<div class="el" style="left:12px; right:12px; bottom:96px">${progHTML()}</div>`);
       }
     } else {
-      // footer composition
-      const left = (pick.scorePos === 'dock-left' && pick.scorePos !== 'off') ? scoreHTML() : '';
-      const right = (pick.ammoPos === 'dock-right' && pick.ammoPos !== 'off') ? ammoHTML() : '';
+      // Footer composition: score and ammo sit in the strip with everything
+      // else, unless the axis says off.
+      const left = dockScore ? scoreHTML() : '';
+      const right = dockAmmo ? ammoHTML() : '';
       dock.innerHTML = `
         <div class="el" style="left:10px; right:10px; top:10px; display:flex; align-items:center; gap:10px">
           ${left ? `<span>${left}</span>` : ''}
