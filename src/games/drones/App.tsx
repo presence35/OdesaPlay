@@ -158,6 +158,37 @@ const threatArtUrl = (kind: string, pack: string) =>
 // reads as snapped cable rather than a drawn squiggle. Vector, so it stays
 // crisp at any density — and alive: the cable flickers and a spark runs along
 // it, so the outage announces itself instead of cutting in.
+// The Starlink outage, shown rather than announced: a satellite drifts in,
+// stalls, then tumbles down trailing smoke. The caption stays upright so the
+// words can still be read while it falls.
+const SatFall = ({ title, sub }: { title: string; sub: string }) => (
+  <motion.div
+    className="pointer-events-none absolute z-[18] flex flex-col items-center"
+    initial={{ left: '-16%', top: '22%', opacity: 1 }}
+    animate={{ left: ['-16%', '50%', '52%'], top: ['22%', '30%', '98%'], opacity: [1, 1, 0.15] }}
+    transition={{ duration: 4.2, times: [0, 0.4, 1], ease: ['easeOut', 'easeIn'] }}
+  >
+    <div className="relative">
+      {[0, 1, 2, 3].map(i => (
+        <motion.span
+          key={i}
+          className="absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 rounded-full bg-slate-300/40 blur-[2px]"
+          animate={{ y: [0, -22 - i * 8], opacity: [0.5, 0], scale: [0.6, 2.2] }}
+          transition={{ duration: 1.3, delay: 0.5 + i * 0.3, repeat: Infinity, ease: 'easeOut' }}
+        />
+      ))}
+      <motion.div animate={{ rotate: [0, 0, 150] }}
+        transition={{ duration: 4.2, times: [0, 0.4, 1], ease: ['linear', 'easeIn'] }}>
+        <SatGlyph width={44} tint="#fca5a5" />
+      </motion.div>
+    </div>
+    <div className="mt-1 flex flex-col items-center rounded-md border border-red-400/40 bg-slate-950/90 px-2 py-1">
+      <span className="font-mono text-[9px] font-black uppercase tracking-[0.2em] text-red-200">{title}</span>
+      <span className="font-mono text-[8px] uppercase tracking-widest text-slate-300">{sub}</span>
+    </div>
+  </motion.div>
+);
+
 const BoltLine = ({ className = '' }: { className?: string }) => {
   const jitter = (i: number) => {
     const raw = Math.sin(i * 12.9898 + 4.7) * 43758.5453;
@@ -338,7 +369,7 @@ const SHOT_RATE: Record<Mode, number> = { easy: 12, normal: 9, hard: 7 };
 // The Starlink outage gets a spoken warning too, but on screen rather than in
 // the footer: a footer chip is what you read after the fact, and by then the
 // feed has already dropped.
-const STARLINK_WARN_MS = 2600;
+const STARLINK_WARN_MS = 4200;
 const WARP_KINDS = new Set<DroneKind>(['tank']);
 // Ordnance flies true: no banking wobble and no hard-mode weave.
 const STRAIGHT_KINDS = new Set<DroneKind>(['cruise', 'ballistic', 'kab']);
@@ -794,6 +825,8 @@ export default function App() {
   // Starlink's own pre-warning: a short card in the play area, because a feed
   // failure is news the player has to read before the sky changes under them.
   const [feedWarn, setFeedWarn] = useState(false);
+  // Timestamp of the last Starlink fall: each one replays the satellite animation.
+  const [satFall, setSatFall] = useState(0);
   const feedWarnRef = useRef(false);
   const setDisruptionKind = (kind: 'starlink' | 'blackout' | null) => {
     if (disruptionRef.current === kind) return;
@@ -1380,7 +1413,7 @@ export default function App() {
     flashRed: 0, waveFlashTimer: 2000, waveFlashStart: 0, threatKind: null as DroneKind | null, lowAmmoTimer: 0,
     shotTokens: 0, shotTokenAt: 0,
     disruptKind: null as 'starlink' | 'blackout' | null, disruptUntil: 0, disruptSpawnAt: 0,
-    disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false, fakeActive: false,
+    disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false, fakeActive: false, starlinkQueued: false,
     holdKind: null as 'starlink' | 'blackout' | null, holdUntil: 0,
     calmUntil: 0, onslaughtUntil: 0,
     nextDisruptAt: 0, disruptCount: 0, blackoutEase: 0,
@@ -1501,15 +1534,14 @@ export default function App() {
       if (k === 's' || k === 'e') {
         if (g.disruptKind || g.holdKind) return;
         const kind = k === 's' ? 'starlink' : 'blackout';
-        g.holdKind = kind;
-        g.holdUntil = gameNow() + (kind === 'blackout' ? POWER_WARN_MS : STARLINK_WARN_MS);
-        if (kind === 'blackout') {
-          powerWarnRef.current = POWER_WARN_MS / 1000;
-          setPowerWarn(POWER_WARN_MS / 1000);
-        } else {
-          feedWarnRef.current = true;
-          setFeedWarn(true);
+        if (kind === 'starlink') {
+          g.starlinkQueued = true;
+          return;
         }
+        g.holdKind = kind;
+        g.holdUntil = gameNow() + POWER_WARN_MS;
+        powerWarnRef.current = POWER_WARN_MS / 1000;
+        setPowerWarn(POWER_WARN_MS / 1000);
         return;
       }
       // m: a MiG pass, right now.
@@ -1680,7 +1712,7 @@ export default function App() {
       assistMissileId: null, assistPoint: null, assistUntil: 0,
       byKind: emptyKindStats(),
       disruptKind: null, disruptUntil: 0, disruptSpawnAt: 0, calmUntil: 0, onslaughtUntil: 0, nextDisruptAt: now + 24000,
-      disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false, fakeActive: false,
+      disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false, fakeActive: false, starlinkQueued: false,
       holdKind: null, holdUntil: 0,
       disruptCount: 0, blackoutEase: 0,
       disruptWave: 0, lastScheduledWave: 0,
@@ -2154,18 +2186,23 @@ export default function App() {
           g.disruptCount++;
           g.lastScheduledWave = g.wave;
           g.seenDisrupt[kind] = true;
-          // Both events announce themselves first, each in its own voice: the
-          // blackout counts down in the footer, the Starlink feed says on screen
-          // that it is failing before it fails.
-          g.holdKind = kind;
-          g.holdUntil = timeMs + (kind === 'blackout' ? POWER_WARN_MS : STARLINK_WARN_MS);
-          if (kind === 'blackout') {
+          if (kind === 'starlink') {
+            // Starlink waits for a cleared sky: the satellite is shown failing,
+            // and nothing else should be on screen while it does.
+            g.starlinkQueued = true;
+          } else {
+            // The blackout counts down in the footer.
+            g.holdKind = kind;
+            g.holdUntil = timeMs + POWER_WARN_MS;
             powerWarnRef.current = POWER_WARN_MS / 1000;
             setPowerWarn(POWER_WARN_MS / 1000);
-          } else {
-            feedWarnRef.current = true;
-            setFeedWarn(true);
           }
+        }
+        if (g.starlinkQueued && g.enemies.length === 0 && !g.holdKind && !g.disruptKind) {
+          g.starlinkQueued = false;
+          g.holdKind = 'starlink';
+          g.holdUntil = timeMs + STARLINK_WARN_MS;
+          setSatFall(gameNow());
         }
         if (g.holdKind) {
           if (timeMs >= g.holdUntil) {
@@ -3793,9 +3830,8 @@ export default function App() {
                 ) : (
                   <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.constReal}</div>
                 )}
-                <div className="mt-2 font-mono text-[8px] uppercase tracking-widest text-slate-600">{t.satClose}</div>
+                </div>
               </div>
-            </div>
           )}
           {paused && !skyCard && (
             <div
@@ -3923,45 +3959,42 @@ export default function App() {
             <>
               {/* The card owns the screen while it is open: any tap resumes. */}
               <div className="absolute inset-0 z-[69]" onPointerDown={() => setAlertOpen(false)} />
-              <div className="absolute left-2 top-[70px] z-[70] w-[248px] overflow-hidden rounded-xl border border-red-500/50 bg-slate-950/97 shadow-[0_12px_40px_rgba(0,0,0,0.6)]">
-              <div className="flex items-center gap-2 border-b border-red-500/30 bg-red-950/50 px-2.5 py-2">
-                <span className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded bg-black">
-                  <img src="/images/oko-icon.png" alt=""
-                    className="absolute left-1/2 top-1/2 h-[185%] w-[185%] -translate-x-1/2 -translate-y-1/2" />
-                </span>
-                <span className="flex-1 font-mono text-[11px] font-black uppercase tracking-widest text-red-100">
-                  {t.okoName}
-                </span>
-                <button onClick={() => setAlertOpen(false)} aria-label="close"
-                  className="px-1 text-xs font-black text-red-300/70 hover:text-white">✕</button>
-              </div>
-              <div className="px-2.5 py-2">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="font-mono text-2xl font-black leading-none text-red-400 tabular-nums">
+              <div className="absolute left-3 top-[64px] z-[70] w-[264px] rounded-2xl border border-slate-700/80 bg-slate-950/96 p-4 shadow-[0_16px_48px_rgba(0,0,0,0.55)]">
+                <div className="flex items-center gap-2">
+                  <img src="/images/oko-icon.png" alt="" className="h-5 w-5 rounded-[4px] object-cover" />
+                  <span className="font-mono text-[10px] font-black uppercase tracking-[0.2em] text-slate-300">{t.airAlert}</span>
+                </div>
+                <div className="mt-4 flex items-baseline gap-2">
+                  <span className="font-mono text-4xl font-black leading-none tabular-nums" style={{ color: alertColour }}>
                     {airAlert.zones.length}
                   </span>
-                  <span className="font-mono text-[9px] font-bold uppercase tracking-widest text-red-200">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-slate-300">
                     {airAlert.zones.length === 1 ? t.okoCountOne : t.okoCount}
                   </span>
                 </div>
                 {airAlert.zones.length > 0 && (
-                  <div className="mt-1 max-h-16 space-y-0.5 overflow-y-auto font-mono text-[9px] leading-relaxed">
+                  <ul className="mt-4 space-y-2 border-t border-slate-800 pt-3">
                     {airAlert.zones.map(raw => {
                       const z = zoneParts(raw);
+                      const c = ALERT_LEVEL_COLOUR[z.level] ?? '#cbd5e1';
                       return (
-                        <div key={raw} className="truncate"
-                          style={{ color: ALERT_LEVEL_COLOUR[z.level] ?? '#cbd5e1' }}>
-                          {zoneLabel(z.name, lang)}
-                        </div>
+                        <li key={raw} className="flex items-center gap-2 text-[13px] text-slate-100">
+                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: c }} />
+                          <span className="min-w-0 flex-1 truncate">{zoneLabel(z.name, lang)}</span>
+                          {z.level && (
+                            <span className="font-mono text-[9px] font-bold uppercase tracking-widest" style={{ color: c }}>
+                              {z.level}
+                            </span>
+                          )}
+                        </li>
                       );
                     })}
-                  </div>
+                  </ul>
                 )}
-              </div>
-              <a href="https://odesaplay.com.ua/oko/" target="_blank" rel="noopener noreferrer"
-                className="block border-t border-slate-800 px-2.5 py-2 text-right font-mono text-[10px] font-black uppercase tracking-widest text-sky-300 active:bg-slate-800">
-                {t.okoOpen}
-              </a>
+                <a href="https://odesaplay.com.ua/oko/" target="_blank" rel="noopener noreferrer"
+                  className="mt-4 block font-mono text-[10px] font-black uppercase tracking-widest text-sky-300">
+                  {t.okoOpen}
+                </a>
               </div>
             </>
           )}
@@ -4069,29 +4102,8 @@ export default function App() {
               </motion.div>
             </>
           )}
-          {feedWarn && gameState === 'playing' && !paused && !disruption && (
-            <motion.div
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2, ease: 'easeOut' }}
-              className="pointer-events-none absolute bottom-[92px] left-1/2 z-[66] -translate-x-1/2">
-              <div className="flex flex-col items-center rounded-lg border border-amber-400/40 bg-slate-950/90 px-2.5 pb-1 pt-1.5">
-                {/* One X, greyed out: a second red X over the logo read as two
-                    crossed-out marks. The logo fades and a red heartbeat sits in
-                    it instead. */}
-                <div className="relative h-8 w-14">
-                  <StarlinkMark className="h-8 w-full object-contain opacity-25" />
-                  <motion.span
-                    className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500"
-                    animate={{ opacity: [1, 0.2, 1], scale: [1, 0.7, 1] }}
-                    transition={{ duration: 0.9, repeat: Infinity, ease: 'easeInOut' }}
-                  />
-                </div>
-                <div className="mt-0.5 font-mono text-[8px] font-black uppercase tracking-[0.32em] text-red-300">
-                  STARLINK
-                </div>
-              </div>
-            </motion.div>
+          {satFall > 0 && gameState === 'playing' && !paused && (
+            <SatFall key={satFall} title={t.satFallTitle} sub={t.satFallSub} />
           )}
           {strikeOver && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
