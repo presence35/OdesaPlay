@@ -4589,7 +4589,7 @@ export default function App() {
           )}
           {strikeOver === 'blackout' && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-              className="pointer-events-none absolute bottom-[92px] left-1/2 z-[65] -translate-x-1/2">
+              className="pointer-events-none absolute bottom-[76px] left-1/2 z-[65] -translate-x-1/2">
               <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-slate-950/90 px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-widest text-emerald-200">
                 <BoltLine className="h-3 w-7 shrink-0" />
                 {t.lightsBack.replace('{city}', city)}

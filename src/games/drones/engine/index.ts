@@ -26,9 +26,19 @@ import { detectTier, QualityGovernor, tierSettings, type QualitySettings } from 
 import type { EngineConfig, FrameView, QualityTier, SkyEventKind } from './types';
 
 const TRUCK_SCALE = 0.21;
-// The strip is 92 px and its kerb sits at 84; the rig's wheels stand on that
-// kerb, not inside the strip where the score row lives.
-const TRUCK_BOTTOM_GAP = 84;
+// The bottom strip. One place for the geometry: the dark band, the kerb the
+// rig stands on, the text row and the two rows of gas cells. These numbers were
+// scattered across three draw paths and a puff landing test, which is how the
+// text row ended up sitting on the kerb with the score under the wheels.
+const HUD_STRIP = 76;   // band height, measured up from the bottom edge
+const HUD_KERB = 68;    // the yellow bar, and where the truck's wheels are
+const HUD_TEXT_Y = 20;  // text row centre, from the strip's top
+const HUD_ROW0_Y = 40;  // cell rows, from the strip's top
+const HUD_ROW1_Y = 60;
+const HUD_CELL_H = 16;
+// The rig's wheels stand on the kerb, not inside the strip where the score row
+// lives.
+const TRUCK_BOTTOM_GAP = HUD_KERB;
 const GUN_SCALE = 0.10;
 const GUN_ANCHOR = { x: 88, y: 246 };
 const GUN_BASE_ANGLE = Math.atan2(20 - GUN_ANCHOR.y, 238 - GUN_ANCHOR.x);
@@ -477,9 +487,9 @@ export class Engine {
 
     this.alpha.begin();
     // The strip is the whole HUD now, so it starts at 92 px from the bottom.
-    this.alpha.push({ tex: this.white, x: w / 2, y: h - 46, w, h: 92, color: 0x070c16, alpha: 0.92 });
-    this.alpha.push({ tex: this.white, x: w / 2, y: h - 84, w, h: 2, color: 0xeab308, alpha: 0.9 - 0.35 * view.blackout });
-    this.alpha.push({ tex: this.white, x: w / 2, y: h - 82, w, h: 14, color: 0xeab308, alpha: 0.1 - 0.05 * view.blackout });
+    this.alpha.push({ tex: this.white, x: w / 2, y: h - HUD_STRIP / 2, w, h: HUD_STRIP, color: 0x070c16, alpha: 0.92 });
+    this.alpha.push({ tex: this.white, x: w / 2, y: h - HUD_KERB, w, h: 2, color: 0xeab308, alpha: 0.9 - 0.35 * view.blackout });
+    this.alpha.push({ tex: this.white, x: w / 2, y: h - HUD_KERB + 2, w, h: 12, color: 0xeab308, alpha: 0.1 - 0.05 * view.blackout });
 
     if (!paused) {
       const dtSec = Math.min(0.05, view.dt / 1000);
@@ -805,7 +815,7 @@ export class Engine {
       // row never filled at all.
       if (p.tint !== undefined) {
         const row = p.tint === 0xfde047 ? 1 : 0;
-        if (p.y >= this.h - 58) {
+        if (p.y >= this.h - HUD_STRIP + HUD_ROW0_Y - HUD_CELL_H / 2) {
           const block = Math.max(0, Math.min(blocks - 1, Math.floor((p.x / Math.max(1, this.w)) * blocks)));
           const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
           // The nearest square that can still take gas, not the one directly
@@ -1119,7 +1129,7 @@ export class Engine {
       });
       this.add.push({
         tex: this.glow,
-        x: g.x + ox, y: h - 60 + oy,
+        x: g.x + ox, y: h - HUD_KERB + oy,
         w: span * 0.6, h: span * 0.32,
         color: 0xfff1d2,
         alpha: 0.9 * Math.pow(1 - t, 2.8),
@@ -1316,44 +1326,53 @@ export class Engine {
     // before the sprite batch, so only the content is here. Content starts
     // below the kerb: the truck stands on that line and covered the score when
     // the row was drawn above it.
-    const stripTop = h - 72;
+    const stripTop = h - HUD_STRIP;
+    const textY = stripTop + HUD_TEXT_Y;
 
     if (!view.alert) {
-      this.alpha.push({ tex: this.white, x: 20, y: stripTop + 4, w: 16, h: 3.5, color: 0xffffff });
-      this.alpha.push({ tex: this.white, x: 20, y: stripTop + 8, w: 16, h: 3.5, color: 0x0039a6 });
-      this.alpha.push({ tex: this.white, x: 20, y: stripTop + 12, w: 16, h: 3.5, color: 0xd52b1e });
+      this.alpha.push({ tex: this.white, x: 20, y: textY - 4, w: 16, h: 3, color: 0xffffff });
+      this.alpha.push({ tex: this.white, x: 20, y: textY, w: 16, h: 3, color: 0x0039a6 });
+      this.alpha.push({ tex: this.white, x: 20, y: textY + 4, w: 16, h: 3, color: 0xd52b1e });
     }
-    this.label(String(hud.score), 33, stripTop + 8, 18, 0xffffff, 1, 'left');
+    this.label(String(hud.score), 33, textY, 18, 0xffffff, 1, 'left');
 
-    // Wave: one atom, current level and campaign together, total muted.
+    // Wave: one atom, current level and campaign together, total muted. Both
+    // halves sit on the same baseline — the total used to be a pixel lower,
+    // which made "5 / 21" read as two sizes falling over each other.
     const curW = this.text.get(String(hud.wave), 14, 0xe2e8f0).w;
     const totW = this.text.get(`/ ${this.config.maxWave}`, 9, 0x64748b).w;
     const waveLeft = w / 2 - (curW + 2 + totW) / 2;
     // A dark plate behind the atom: the truck's exhaust is additive and blooms
     // right over this row, and a number you cannot read is worse than no number.
     this.alpha.push({
-      tex: this.white, x: w / 2, y: stripTop + 8,
-      w: curW + 2 + totW + 12, h: 19, color: 0x070c16, alpha: 0.9,
+      tex: this.white, x: w / 2, y: textY,
+      w: curW + 2 + totW + 12, h: 18, color: 0x070c16, alpha: 0.9,
     });
-    this.label(String(hud.wave), waveLeft + curW, stripTop + 8, 14, 0xe2e8f0, 1, 'right');
-    this.label(`/ ${this.config.maxWave}`, waveLeft + curW + 2, stripTop + 9, 9, 0x64748b, 1, 'left');
+    this.label(String(hud.wave), waveLeft + curW, textY, 14, 0xe2e8f0, 1, 'right');
+    this.label(`/ ${this.config.maxWave}`, waveLeft + curW + 2, textY, 9, 0x64748b, 1, 'left');
 
     const ammo = Math.floor(hud.ammo);
     const ammoColor = ammo <= 5 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffdd00;
-    this.label(String(ammo), w - 12, stripTop + 8, 18, ammoColor, 1, 'right');
+    this.label(String(ammo), w - 12, textY, 18, ammoColor, 1, 'right');
     const bullet = this.tex('bullet');
     if (bullet) {
-      const s = 20 / bullet.h;
+      // Measured from the number's own width instead of a guess at 10 px a
+      // digit, so a two- or three-digit reserve never pushed the icon off the
+      // edge or into the digits.
+      const numW = this.text.get(String(ammo), 18, ammoColor).w;
+      const s = 18 / bullet.h;
       this.alpha.push({
         tex: bullet.tex,
-        x: w - 12 - (String(ammo).length * 10) - 10,
-        y: stripTop + 8,
+        x: w - 14 - numW - (bullet.w * s) / 2,
+        y: textY,
         w: bullet.w * s,
         h: bullet.h * s,
       });
     }
-    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, w - 12, stripTop + 22, 9, 0xef4444, 1, 'right');
-    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, w - 12, stripTop + 22, 8, 0xfca5a5, 1, 'right');
+    // The warning goes over the play area, right-aligned on the kerb: inside
+    // the strip it had nowhere to sit that was not the cells.
+    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, w - 12, stripTop - 7, 9, 0xef4444, 1, 'right');
+    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, w - 12, stripTop - 7, 8, 0xfca5a5, 1, 'right');
 
     // The wave's progress is the strip's bottom edge: full bleed, no gutter.
     if (hud.waveTargets > 0) {
@@ -1385,14 +1404,15 @@ export class Engine {
     const blocks = 20, gap = 2;
     const bw = (w - gap * (blocks - 1)) / blocks;
     const lit = Math.round(Math.max(0, Math.min(1, hud.health / 100)) * blocks);
-    const barY = h - 60;
     // Early waves wear the retro art, and the bar is part of that art: a flat
     // stepped fill, no wisps, no breathing, no glow. The gas is the reward for
     // getting past wave 5, not the first thing the player sees.
     const retroBar = view.wave <= 5;
-    // The strip's own surface is drawn once, at the top of the HUD; this is the
-    // darker gutter the cells sit in.
-    this.alpha.push({ tex: this.white, x: w / 2, y: barY + 30, w, h: 60, color: 0x0a1120, alpha: 0.5 });
+    // The strip's own surface is drawn once, above; this is the darker gutter
+    // the cells sit in, sized to the cells so it cannot overlap the text row.
+    const cellTop = stripTop + HUD_ROW0_Y - HUD_CELL_H / 2;
+    const cellBottom = stripTop + HUD_ROW1_Y + HUD_CELL_H / 2;
+    this.alpha.push({ tex: this.white, x: w / 2, y: (cellTop + cellBottom) / 2, w, h: cellBottom - cellTop, color: 0x0a1120, alpha: 0.5 });
     // The bar is a row of empty boxes. Nothing in them is coloured until the
     // truck's exhaust falls in: the gas is the only colour the bar has, and
     // health decides how many boxes are allowed to hold any.
@@ -1414,24 +1434,24 @@ export class Engine {
         this.barVel[idx] *= Math.pow(0.03, dtSec);
         const pulse = Math.max(0, 1 - (view.now - this.barLand[idx]) / 420);
         const breathe = 0.5 + 0.5 * Math.sin(view.now * 0.0023 + i * 0.7 + row * 1.9);
-        const y = barY + (row === 0 ? 16 : 44);
+        const y = stripTop + (row === 0 ? HUD_ROW0_Y : HUD_ROW1_Y);
         const frame = 0x94a3b8;
         const gasCol = row === 0 ? 0x4f8ff0 : 0xffd94a;
         const b = 1.1;
         // The box itself: a solid dark square, brighter while health allows it
         // to hold gas. The HUD has to read before any gas arrives.
         this.alpha.push({
-          tex: this.white, x, y, w: bw - 1.2, h: 24,
+          tex: this.white, x, y, w: bw - 1.2, h: HUD_CELL_H,
           color: on ? 0x16263f : 0x0a1120, alpha: 0.9,
         });
         // Empty: four grey hairlines, still readable as a box. Health shows in
         // the frame itself, so a wave that starts with a dry bar still reads as
         // full health instead of no HUD at all.
         const edge = on ? (gas > 0.02 ? 0.34 : 0.26) : 0.1;
-        this.alpha.push({ tex: this.white, x, y: y - 12.4, w: bw, h: b, color: frame, alpha: edge });
-        this.alpha.push({ tex: this.white, x, y: y + 12.4, w: bw, h: b, color: frame, alpha: edge });
-        this.alpha.push({ tex: this.white, x: x - bw / 2 + b / 2, y, w: b, h: 26, color: frame, alpha: edge });
-        this.alpha.push({ tex: this.white, x: x + bw / 2 - b / 2, y, w: b, h: 26, color: frame, alpha: edge });
+        this.alpha.push({ tex: this.white, x, y: y - HUD_CELL_H / 2 - 0.4, w: bw, h: b, color: frame, alpha: edge });
+        this.alpha.push({ tex: this.white, x, y: y + HUD_CELL_H / 2 + 0.4, w: bw, h: b, color: frame, alpha: edge });
+        this.alpha.push({ tex: this.white, x: x - bw / 2 + b / 2, y, w: b, h: HUD_CELL_H + 2, color: frame, alpha: edge });
+        this.alpha.push({ tex: this.white, x: x + bw / 2 - b / 2, y, w: b, h: HUD_CELL_H + 2, color: frame, alpha: edge });
         // The gas itself: a shallow body, two wisps climbing through it, and a
         // soft surface instead of a hard cut. At 24 px a flat rect with a bright
         // line on top is a filled gauge; the wisps and the soft edge are what
@@ -1440,11 +1460,11 @@ export class Engine {
         if (show > 0.01 && retroBar) {
           // Four-pixel steps, no wobble, no pulse: the level clicks up like a
           // segmented meter rather than flowing.
-          const hgt = Math.min(23.2, Math.round(23.2 * show / 4) * 4);
+          const hgt = Math.min(HUD_CELL_H - 0.8, Math.round((HUD_CELL_H - 0.8) * show / 4) * 4);
           if (hgt > 0) {
-            const surf = y + 12.4 - hgt;
+            const surf = y + HUD_CELL_H / 2 - 0.4 - hgt;
             this.alpha.push({
-              tex: this.white, x, y: y + 12.4 - hgt / 2,
+              tex: this.white, x, y: y + HUD_CELL_H / 2 - 0.4 - hgt / 2,
               w: bw - 2.4, h: hgt,
               color: gasCol, alpha: 0.62,
             });
@@ -1456,9 +1476,9 @@ export class Engine {
           }
         } else if (show > 0.01) {
           const wob = this.barVel[idx] * 0.6 + breathe * 0.3;
-          const hgt = 23.2 * show;
-          const cy = y + 12.4 - hgt / 2 - wob * 0.3;
-          const surf = y + 12.4 - hgt - wob * 0.5;
+          const hgt = (HUD_CELL_H - 0.8) * show;
+          const cy = y + HUD_CELL_H / 2 - 0.4 - hgt / 2 - wob * 0.3;
+          const surf = y + HUD_CELL_H / 2 - 0.4 - hgt - wob * 0.5;
           const a0 = Math.min(1, show * 2.2);
           this.alpha.push({
             tex: this.white, x, y: cy,
@@ -1477,7 +1497,7 @@ export class Engine {
               this.alpha.push({
                 tex: this.glow,
                 x: x + Math.sin(ph * 2.3) * bw * 0.2,
-                y: y + 12.4 - hgt * (0.18 + rise * 0.82),
+                y: y + HUD_CELL_H / 2 - 0.4 - hgt * (0.18 + rise * 0.82),
                 w: bw * 0.85, h: Math.max(6, hgt * 0.55),
                 color: gasCol,
                 alpha: (0.17 - 0.09 * rise) * a0,
@@ -1503,7 +1523,9 @@ export class Engine {
         }
       }
     }
-    this.alpha.push({ tex: this.white, x: w / 2, y: barY, w, h: 2, color: 0xffffff, alpha: 0.22 });
+    // A hairline on the strip's top edge: the cells need a lid, or the top row
+    // floats in the band.
+    this.alpha.push({ tex: this.white, x: w / 2, y: stripTop + 1, w, h: 2, color: 0xffffff, alpha: 0.22 });
   }
 
   private drawWaveCard(view: FrameView, w: number, h: number) {
