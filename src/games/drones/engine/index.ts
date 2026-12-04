@@ -914,8 +914,9 @@ export class Engine {
       this.exhaustFlip = !this.exhaustFlip;
       // The plume is part of the ramp, not a fixed effect: wave 1 emits chunky
       // opaque pixels with no halo, and the soft diesel haze fades in over the
-      // next six waves. Same volume of gas either way — the strip still fills.
-      const haze = Math.min(1, Math.max(0, (view.hud.wave - 1) / 6));
+      // next eleven waves — the same window the truck itself takes to stop
+      // looking retro. Same volume of gas either way: the strip still fills.
+      const haze = Math.min(1, Math.max(0, (view.hud.wave - 1) / 11));
       this.pushPuff({
         // Just outside the rear bumper: inside the silhouette the trail fell
         // behind the body and never read as gas leaving the truck.
@@ -1521,7 +1522,7 @@ export class Engine {
     this.alpha.push({ tex: this.white, x: w / 2, y: cy + ch / 2, w: cw, h: 1.5, color: 0x67e8f9, alpha: 0.65 * a });
 
     if (isThreat) {
-      this.label(hud.waveTitle, w / 2, cy - ch / 2 + 20, 11, 0x67e8f9, a);
+      this.label(hud.waveTitle, w / 2, cy - ch / 2 + 22, 15, 0x67e8f9, a);
       const t = this.threatTex(hud.threatKind!, view.wave <= 5);
       if (t) {
         // Fit the art inside the card, never grow it to fill: the title row and
@@ -1539,7 +1540,7 @@ export class Engine {
           alpha: a,
         });
       }
-      const nameSize = hud.waveSub.length > 22 ? 12 : 15;
+      const nameSize = hud.waveSub.length > 26 ? 11 : 13;
       this.label(hud.waveSub, w / 2, cy + ch / 2 - 26, nameSize, 0xffffff, a);
       return;
     }

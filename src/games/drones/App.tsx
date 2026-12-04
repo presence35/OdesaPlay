@@ -3553,10 +3553,14 @@ export default function App() {
         let waveTitle = showCard ? `WAVE ${g.wave}` : '';
         if (showCard) {
           if (kind) {
-            // A new threat gets its own card: label, big art, name.
+            // The wave is what the player needs to place themselves; the new
+            // threat is the news inside it. The card used to headline "NEW
+            // THREAT" with no wave number anywhere, so a player could not tell
+            // whether they were on wave 4 or 14. The art already names the
+            // threat, so the subtitle only has to confirm it.
             const key = `drone${kind[0].toUpperCase()}${kind.slice(1)}`;
-            waveTitle = tx.newThreat;
-            waveSub = (tx as unknown as Record<string, string>)[key] || kind;
+            waveTitle = `WAVE ${g.wave}`;
+            waveSub = `${tx.newThreat} · ${(tx as unknown as Record<string, string>)[key] || kind}`;
           } else if (g.wave === 1) {
             waveSub = tx.tapDroneToSaveCity;
           } else if (g.wave === 2) {
