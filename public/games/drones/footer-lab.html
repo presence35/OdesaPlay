@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Drones — the street</title>
+<title>Drones — the road</title>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; background: #05080f; }
@@ -13,9 +13,8 @@
     display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 26px 12px 60px;
   }
   h1 { font-size: 12px; letter-spacing: .26em; text-transform: uppercase; color: #67e8f9; margin: 0; font-weight: 800; }
-  .note { font-size: 11px; color: #64748b; margin: 0; max-width: 460px; text-align: center; line-height: 1.6; }
+  .note { font-size: 11px; color: #64748b; margin: 0; max-width: 440px; text-align: center; line-height: 1.6; }
 
-  /* ---------- the frame ---------- */
   .phone {
     width: min(412px, 100%); position: relative; overflow: hidden;
     border-radius: 18px; border: 1px solid rgba(148,163,184,.18);
@@ -37,19 +36,20 @@
     text-transform: uppercase; color: #475569;
   }
 
-  /* ---------- the footer: a street at night ---------- */
+  /* ---------- the footer: one cross-section of the road ---------- */
   .foot {
-    position: relative; height: 96px; display: flex; align-items: stretch; gap: 10px;
-    padding: 8px 10px 10px;
+    position: relative; height: 92px; display: flex; flex-direction: column; gap: 6px;
+    padding: 7px 10px 9px;
     background:
-      linear-gradient(180deg, rgba(11,17,30,0) 0%, #0b111e 34%, #0a0f1a 100%);
-    border-top: 1px solid rgba(148,163,184,.16);
+      linear-gradient(180deg, rgba(12,19,34,.96), rgba(6,10,18,.98));
+    border-top: 1px solid rgba(148,163,184,.14);
     box-shadow: 0 -18px 40px rgba(0,0,0,.55);
   }
-  /* the kerb: a lit strip under the windows, the truck stands on it */
-  .foot::after {
-    content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
-    background: linear-gradient(90deg, rgba(56,189,248,.25), rgba(250,204,21,.35) 60%, rgba(56,189,248,.2));
+  /* asphalt grain, so the strip is a surface and not a box */
+  .foot::before {
+    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+    background-image: radial-gradient(rgba(148,163,184,.10) 1px, transparent 1px);
+    background-size: 4px 4px;
   }
   .foot.shake { animation: shake .18s linear; }
   @keyframes shake {
@@ -58,82 +58,87 @@
     60% { transform: translate(2px,-1px) }
   }
 
-  /* ---------- fuel: a sight glass ---------- */
-  .fuel { width: 44px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
-  .fuel .tubes { display: flex; gap: 4px; flex: 1; }
-  .tube {
-    position: relative; flex: 1 1 0; border: 1px solid rgba(148,163,184,.22); border-radius: 2px;
-    background: #060b16; overflow: hidden;
+  /* ---------- fuel: two lanes, the width of the road ---------- */
+  .fuel { position: relative; display: flex; flex-direction: column; gap: 3px; }
+  .fuel .row { display: flex; align-items: center; gap: 6px; height: 7px; }
+  .fuel .tag {
+    font-size: 7px; letter-spacing: .18em; text-transform: uppercase; color: #64748b;
+    width: 34px; flex: 0 0 auto; text-align: right;
   }
-  /* the glass: two highlights down the length of the tube */
-  .tube::after {
-    content: ''; position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(90deg, rgba(255,255,255,.14), transparent 34%, transparent 70%, rgba(0,0,0,.35));
+  .lane {
+    position: relative; flex: 1 1 auto; height: 5px; border-radius: 1px;
+    background: #070c16; border: 1px solid rgba(148,163,184,.16); overflow: hidden;
   }
-  .tube .liq {
-    position: absolute; left: 0; right: 0; bottom: 0; transition: height .38s cubic-bezier(.3,.8,.4,1);
-    background-size: 100% 200%;
+  .lane > i {
+    position: absolute; inset: 0 auto 0 0; display: block;
+    transition: width .42s cubic-bezier(.3,.8,.4,1);
   }
-  .tube.diesel .liq { background: linear-gradient(180deg, #7dd3fc, #2563eb); box-shadow: 0 0 10px rgba(56,189,248,.5); }
-  .tube.kero .liq { background: linear-gradient(180deg, #fde68a, #eab308); box-shadow: 0 0 10px rgba(250,204,21,.45); }
-  .tube .liq::before {
-    content: ''; position: absolute; left: 0; right: 0; top: -2px; height: 3px;
-    background: rgba(255,255,255,.65);
+  .lane.diesel > i { background: linear-gradient(90deg, #1d4ed8, #60a5fa); box-shadow: 0 0 8px rgba(59,130,246,.5); }
+  .lane.kero > i { background: linear-gradient(90deg, #ca8a04, #fde047); box-shadow: 0 0 8px rgba(250,204,21,.4); }
+  /* the sweep that runs while refuelling */
+  .lane > b {
+    position: absolute; top: 0; bottom: 0; width: 34px; opacity: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.85), transparent);
   }
-  .tube.filling .liq { animation: slosh .5s ease-in-out infinite; }
-  @keyframes slosh { 0%,100%{ transform: rotate(0) } 50%{ transform: rotate(-1.4deg) } }
-  .bubble {
-    position: absolute; width: 3px; height: 3px; border-radius: 50%; background: rgba(255,255,255,.7);
-    bottom: -4px; animation: rise .9s ease-out forwards;
-  }
-  @keyframes rise { to { transform: translateY(-52px); opacity: 0 } }
+  .lane.filling > b { animation: sweep .75s linear forwards; }
+  @keyframes sweep { 0% { opacity: .9; left: -34px } 100% { opacity: 0; left: 100% } }
   .fuel .pct {
-    font-size: 8px; letter-spacing: .12em; color: #7dd3fc; text-align: center; height: 10px; line-height: 10px;
+    font-size: 8px; letter-spacing: .12em; color: #7dd3fc; width: 34px; flex: 0 0 auto; text-align: right;
   }
 
-  /* ---------- the block: windows are health ---------- */
-  .block { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 5px; padding-bottom: 3px; }
-  /* a pavement in front of the facade, so the windows sit on something */
-  .block .units { display: flex; gap: 6px; justify-content: center; align-items: stretch; }
-  .unit { display: flex; flex-direction: column; gap: 2px; width: 16px; flex: 0 0 auto; }
+  /* ---------- health: the centre line of the road ---------- */
+  .mid { flex: 1 1 auto; display: flex; align-items: center; gap: 9px; min-height: 0; }
+  .units { flex: 1 1 auto; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .unit { position: relative; flex: 1 1 0; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .unit i {
-    display: block; height: 11px; border-radius: 1px; border: 1px solid rgba(148,163,184,.18);
-    background: #0a1120; transition: background .25s, box-shadow .25s, opacity .25s;
+    display: block; height: 4px; border-radius: 1px;
+    background: #101a2b; border: 1px solid rgba(148,163,184,.12);
+    transition: background .22s, box-shadow .22s, opacity .22s, transform .22s;
   }
-  .unit i.on.b { background: linear-gradient(180deg, #93c5fd, #3b82f6); box-shadow: 0 0 8px rgba(59,130,246,.55); }
-  .unit i.on.y { background: linear-gradient(180deg, #fde68a, #eab308); box-shadow: 0 0 8px rgba(234,179,8,.5); }
-  .unit i.dying { background: #141d2e; box-shadow: none; }
-  .unit.broken i { opacity: .55; }
-  .block .base { height: 4px; border-radius: 2px; overflow: hidden; background: #060b16; border: 1px solid rgba(148,163,184,.12); }
-  .block .base > i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, rgba(56,189,248,.35), rgba(56,189,248,.6)); transition: width .3s ease-out; }
+  .unit i.on.b { background: linear-gradient(180deg, #93c5fd, #3b82f6); box-shadow: 0 0 7px rgba(59,130,246,.55); border-color: transparent; }
+  .unit i.on.y { background: linear-gradient(180deg, #fde68a, #eab308); box-shadow: 0 0 7px rgba(234,179,8,.5); border-color: transparent; }
+  .unit.dead i { background: #0b1220; border-color: rgba(148,163,184,.07); transform: scaleY(.6); }
+  /* a crater: the pair is gone and the road is chewed */
+  .unit.dead::after {
+    content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 9px; transform: translateY(-50%);
+    border-radius: 50%; background: radial-gradient(ellipse at center, rgba(2,6,23,.98) 42%, rgba(2,6,23,0) 70%);
+  }
+  .unit.flash i { animation: burn .5s ease-out; }
+  @keyframes burn {
+    0% { background: #fff7d6; box-shadow: 0 0 12px #fbbf24; transform: scaleY(1.5) }
+    100% { transform: scaleY(1) }
+  }
+
+  /* ---------- wave: a plate bolted to the kerb ---------- */
+  .wave {
+    width: 46px; flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+    padding: 3px 5px 3px; border-radius: 4px;
+    background: #0a111d; border: 1px solid rgba(148,163,184,.22);
+    box-shadow: inset 0 1px 0 rgba(226,232,240,.06);
+  }
+  .wave .label { font-size: 7px; letter-spacing: .2em; text-transform: uppercase; color: #94a3b8; }
+  .drum { height: 19px; overflow: hidden; position: relative; }
+  .drum .strip { position: absolute; left: 0; right: 0; top: 0; transition: transform .4s cubic-bezier(.5,.05,.2,1); }
+  .drum .strip span {
+    display: flex; align-items: center; justify-content: flex-end; height: 19px;
+    font-size: 16px; font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- the target rail: how much of the wave is down ---------- */
+  .targets { position: relative; height: 3px; border-radius: 1px; background: #070c16; overflow: hidden; margin-top: 1px; }
+  .targets > i {
+    position: absolute; inset: 0 auto 0 0; display: block;
+    background: linear-gradient(90deg, #0e7490, #67e8f9);
+    box-shadow: 0 0 6px rgba(103,232,249,.55);
+    transition: width .35s cubic-bezier(.3,.8,.4,1);
+  }
+
   .spark {
     position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fef3c7;
     pointer-events: none; animation: spark .5s ease-out forwards;
   }
   @keyframes spark { to { transform: translate(var(--dx), var(--dy)); opacity: 0 } }
 
-  /* ---------- wave: a drum counter ---------- */
-  .wave { width: 56px; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; }
-  .wave .label { font-size: 8px; letter-spacing: .2em; text-transform: uppercase; color: #94a3b8; text-align: right; }
-  .drum {
-    height: 28px; overflow: hidden; border-radius: 4px; border: 1px solid rgba(148,163,184,.2);
-    background: #060b16; position: relative;
-  }
-  .drum .strip { position: absolute; left: 0; right: 0; top: 0; transition: transform .42s cubic-bezier(.5,.05,.2,1); }
-  .drum .strip span {
-    display: flex; align-items: center; justify-content: flex-end; height: 28px; padding-right: 6px;
-    font-size: 17px; font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums;
-  }
-  .drum::before, .drum::after {
-    content: ''; position: absolute; left: 0; right: 0; height: 4px; z-index: 2; pointer-events: none;
-  }
-  .drum::before { top: 0; background: linear-gradient(#060b16, transparent); }
-  .drum::after { bottom: 0; background: linear-gradient(transparent, #060b16); }
-  .wave .tick { display: flex; gap: 2px; }
-  .wave .tick i { flex: 1 1 0; height: 3px; background: rgba(148,163,184,.18); transition: background .2s; }
-  .wave .tick i.on { background: #67e8f9; box-shadow: 0 0 6px rgba(103,232,249,.6); }
-
-  /* ---------- controls ---------- */
   .bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
   button {
     font: 700 10px/1 ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase;
@@ -145,10 +150,10 @@
 </style>
 </head>
 <body>
-  <h1>the street</h1>
-  <p class="note" id="note">
-    The footer is the street the truck stands on. Fuel is a sight glass on the kerb, health is the block's windows
-    (one blue window over one yellow is still one unit), and the wave is a counter drum. Press a control to see it move.
+  <h1>the road</h1>
+  <p class="note">
+    A cross-section of the road under the truck, in three horizontal bands: fuel on top, health as the centre line
+    (blue dash over yellow dash is still one unit), the wave bolted to the right. Nothing stands up.
   </p>
 
   <div class="phone">
@@ -159,22 +164,25 @@
 
     <div class="foot" id="foot">
       <div class="fuel">
-        <div class="tubes">
-          <div class="tube diesel" id="diesel"><div class="liq" style="height:78%"></div></div>
-          <div class="tube kero" id="kero"><div class="liq" style="height:64%"></div></div>
+        <div class="row">
+          <span class="tag">fuel</span>
+          <span class="lane diesel" id="diesel"><i style="width:78%"></i><b></b></span>
+          <span class="pct" id="pct">78%</span>
         </div>
-        <div class="pct" id="pct">78%</div>
+        <div class="row">
+          <span class="tag"></span>
+          <span class="lane kero" id="kero"><i style="width:64%"></i><b></b></span>
+          <span class="pct"></span>
+        </div>
       </div>
 
-      <div class="block">
+      <div class="mid">
         <div class="units" id="units"></div>
-        <div class="base"><i id="baseFill"></i></div>
-      </div>
-
-      <div class="wave">
-        <div class="label">wave</div>
-        <div class="drum"><div class="strip" id="strip"></div></div>
-        <div class="tick" id="ticks"></div>
+        <div class="wave">
+          <div class="label">wave</div>
+          <div class="drum"><div class="strip" id="strip"></div></div>
+          <div class="targets"><i id="targetFill"></i></div>
+        </div>
       </div>
     </div>
   </div>
@@ -187,17 +195,16 @@
   </div>
 
 <script>
-  const UNITS = 10;
+  const UNITS = 12;
   const unitsEl = document.getElementById('units');
   const stripEl = document.getElementById('strip');
-  const ticksEl = document.getElementById('ticks');
   const foot = document.getElementById('foot');
   const diesel = document.getElementById('diesel');
   const kero = document.getElementById('kero');
   const pctEl = document.getElementById('pct');
+  const targetFill = document.getElementById('targetFill');
   const sky = document.getElementById('sky');
 
-  // stars
   for (let i = 0; i < 40; i++) {
     const s = document.createElement('i');
     s.style.left = Math.random() * 100 + '%';
@@ -206,7 +213,6 @@
     sky.appendChild(s);
   }
 
-  // one unit = one blue window over one yellow window
   for (let i = 0; i < UNITS; i++) {
     const u = document.createElement('div');
     u.className = 'unit';
@@ -214,9 +220,6 @@
     unitsEl.appendChild(u);
   }
   const units = [...unitsEl.children];
-
-  for (let i = 0; i < 10; i++) ticksEl.appendChild(document.createElement('i'));
-  const ticks = [...ticksEl.children];
 
   for (let i = 1; i <= 21; i++) {
     const s = document.createElement('span');
@@ -227,16 +230,16 @@
   const state = { alive: UNITS, fuel: 0.78, wave: 3, killed: 4, targets: 10 };
   let auto = null;
 
-  const sparks = (el) => {
-    const r = el.getBoundingClientRect();
+  const sparks = (unit) => {
+    const r = unit.getBoundingClientRect();
     const f = foot.getBoundingClientRect();
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 8; i++) {
       const p = document.createElement('span');
       p.className = 'spark';
       p.style.left = (r.left - f.left + r.width / 2) + 'px';
       p.style.top = (r.top - f.top + r.height / 2) + 'px';
-      p.style.setProperty('--dx', (Math.random() * 26 - 13) + 'px');
-      p.style.setProperty('--dy', (-Math.random() * 20 - 2) + 'px');
+      p.style.setProperty('--dx', (Math.random() * 30 - 15) + 'px');
+      p.style.setProperty('--dy', (-Math.random() * 16 - 1) + 'px');
       foot.appendChild(p);
       setTimeout(() => p.remove(), 520);
     }
@@ -248,46 +251,53 @@
   const render = () => {
     units.forEach((u, i) => {
       const on = i < state.alive;
-      [...u.children].forEach(w => {
-        w.classList.toggle('on', on);
-        w.classList.toggle('dying', !on);
-      });
-      u.classList.toggle('broken', i >= state.alive);
+      u.classList.toggle('dead', !on);
+      [...u.children].forEach(w => w.classList.toggle('on', on));
     });
-    diesel.querySelector('.liq').style.height = (state.fuel * 100) + '%';
-    kero.querySelector('.liq').style.height = (state.fuel * 82) + '%';
+    diesel.querySelector('i').style.width = (state.fuel * 100) + '%';
+    kero.querySelector('i').style.width = (state.fuel * 82) + '%';
     pctEl.textContent = Math.round(state.fuel * 100) + '%';
-    document.getElementById('baseFill').style.width = (state.killed / state.targets * 100) + '%';
-    ticks.forEach((t, i) => t.classList.toggle('on', i < Math.min(10, Math.round(state.killed / state.targets * 10))));
-    stripEl.style.transform = 'translateY(' + (-(state.wave - 1) * 28) + 'px)';
+    targetFill.style.width = (state.killed / state.targets * 100) + '%';
+    stripEl.style.transform = 'translateY(' + (-(state.wave - 1) * 19) + 'px)';
   };
 
   const hit = () => {
-    if (state.alive > 0) {
-      state.alive--;
-      state.killed = Math.min(state.targets, state.killed + 1);
-      state.fuel = Math.max(0, state.fuel - 0.06);
-      sparks(units[Math.max(0, state.alive)]);
-      render();
-    }
+    if (state.alive <= 0) return;
+    state.alive--;
+    state.killed = Math.min(state.targets, state.killed + 1);
+    state.fuel = Math.max(0, state.fuel - 0.05);
+    const u = units[Math.max(0, state.alive)];
+    u.classList.add('flash');
+    setTimeout(() => u.classList.remove('flash'), 520);
+    sparks(u);
+    render();
   };
 
   const refuel = () => {
     state.fuel = 0.78;
     state.alive = UNITS;
-    [diesel, kero].forEach(t => {
-      t.classList.add('filling');
-      for (let i = 0; i < 5; i++) {
-        const b = document.createElement('span');
-        b.className = 'bubble';
-        b.style.left = (14 + Math.random() * 16) + 'px';
-        b.style.animationDelay = (i * 0.1) + 's';
-        t.appendChild(b);
-        setTimeout(() => b.remove(), 1400);
-      }
-      setTimeout(() => t.classList.remove('filling'), 1200);
+    [diesel, kero].forEach(lane => {
+      lane.classList.remove('filling');
+      void lane.offsetWidth;
+      lane.classList.add('filling');
+      setTimeout(() => lane.classList.remove('filling'), 800);
     });
     render();
+  };
+
+  const start = () => {
+    if (auto) return;
+    document.querySelector('[data-act="auto"]').textContent = 'stop';
+    auto = setInterval(() => {
+      if (state.alive > 3) hit(); else refuel();
+      if (Math.random() > 0.72) { state.wave = state.wave % 21 + 1; state.killed = 0; render(); }
+    }, 900);
+  };
+  const stop = () => {
+    if (!auto) return;
+    clearInterval(auto);
+    auto = null;
+    document.querySelector('[data-act="auto"]').textContent = 'auto';
   };
 
   document.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
@@ -298,25 +308,7 @@
     if (a === 'auto') auto ? stop() : start();
   }));
 
-  const start = () => {
-    if (auto) return;
-    document.querySelector('[data-act="auto"]').textContent = 'stop';
-    auto = setInterval(() => {
-      if (state.alive > 2) hit();
-      else refuel();
-      if (Math.random() > 0.72) state.wave = state.wave % 21 + 1;
-      render();
-    }, 900);
-  };
-  const stop = () => {
-    if (!auto) return;
-    clearInterval(auto);
-    auto = null;
-    document.querySelector('[data-act="auto"]').textContent = 'auto';
-  };
-
   render();
-  // It runs by itself so the motion is visible without touching anything.
   setTimeout(start, 700);
 </script>
 </body>
