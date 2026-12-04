@@ -723,7 +723,9 @@ export class Engine {
     // Fast: the strip is full within half a second of the wave starting, so
     // play begins with a full tank and the exhaust is a quick pour, not a
     // fifteen-second drizzle.
-    if (deficit < 0.04) { this.truckEmitAcc = 0; return; }
+    // Diffusion keeps every square a hair under full, so a low threshold kept
+    // the pipe pouring forever. Stop once the strip is effectively full.
+    if (deficit < 2.0) { this.truckEmitAcc = 0; return; }
     this.truckEmitAcc += dtSec * Math.min(1.1, 0.5 + deficit * 0.02);
     const facing = this.truckFacing;
     while (this.truckEmitAcc > 0.016) {

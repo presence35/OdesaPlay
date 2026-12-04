@@ -486,6 +486,20 @@ const RAION_EN: Record<string, string> = {
   'Роздільнянський': 'Rozdilna',
 };
 
+// Generic Ukrainian → Latin, so a raion nobody hand-listed still reads in
+// English instead of staying Cyrillic.
+const UA_LATIN: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'h', ґ: 'g', д: 'd', е: 'e', є: 'ie', ж: 'zh', з: 'z',
+  и: 'y', і: 'i', ї: 'i', й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p',
+  р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh',
+  щ: 'shch', ь: '', ю: 'iu', я: 'ia', "'": '', '’': '',
+};
+
+function translitUa(word: string) {
+  const lower = word.toLowerCase().split('').map(c => UA_LATIN[c] ?? c).join('');
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
 function zoneParts(raw: string): { name: string; level: string } {
   const i = raw.lastIndexOf(':');
   if (i <= 0) return { name: raw.trim(), level: '' };
@@ -495,7 +509,7 @@ function zoneParts(raw: string): { name: string; level: string } {
 function zoneLabel(name: string, lang: string): string {
   if (lang !== 'en') return name;
   const stem = name.replace(/\s*район$/i, '').trim();
-  return RAION_EN[stem] ?? stem;
+  return RAION_EN[stem] ?? `${translitUa(stem)} raion`;
 }
 
 export default function App() {
@@ -830,6 +844,11 @@ export default function App() {
   };
   const [airAlert, setAirAlert] = useState<AirAlert | null>(() => readAlert());
   const [alertOpen, setAlertOpen] = useState(false);
+  // The worst level in the feed decides the colour: a yellow alert must not be
+  // dressed as a red one.
+  const alertLv = airAlert?.zones.map(z => zoneParts(z).level)
+    .find(l => l === 'red' || l === 'orange' || l === 'yellow') ?? 'red';
+  const alertColour = ALERT_LEVEL_COLOUR[alertLv] ?? '#ef4444';
   // The Oko card is a place to read: the run holds still underneath it.
   const alertCardRef = useRef(false);
   alertCardRef.current = alertOpen;
@@ -1194,6 +1213,33 @@ export default function App() {
         }
       }
       if (!adminUnlockedRef.current) return;
+      // Test keys, useful when the events take a whole wave to reach:
+      //   e = electricity off, s = Starlink outage, m = a MiG right now.
+      const k = e.key.toLowerCase();
+      if (k === 'e' || k === 's') {
+        const g = game.current;
+        if (gameStateRef.current === 'playing' && !g.disruptKind && !g.holdKind) {
+          const kind = k === 'e' ? 'blackout' as const : 'starlink' as const;
+          g.holdKind = kind;
+          g.holdUntil = gameNow() + (kind === 'blackout' ? POWER_WARN_MS : STARLINK_WARN_MS);
+          if (kind === 'blackout') {
+            powerWarnRef.current = POWER_WARN_MS / 1000;
+            setPowerWarn(POWER_WARN_MS / 1000);
+          } else {
+            feedWarnRef.current = true;
+            setFeedWarn(true);
+          }
+        }
+        return;
+      }
+      if (k === 'm') {
+        const g = game.current;
+        if (gameStateRef.current === 'playing') {
+          g.manifest.splice(g.manifestIndex, 0, { ...DRONES.aviation, hp: 2 });
+          g.nextSpawn = Math.min(g.nextSpawn, gameNow() + 250);
+        }
+        return;
+      }
       if (e.key === '+' || e.key === '=' || e.key === 'ArrowUp') {
         e.preventDefault();
         bumpTier(1);
@@ -2034,7 +2080,9 @@ export default function App() {
             g.fakeBlackoutAt = timeMs + 1500;
             g.swallowFakeOut = true;
           } else {
-            g.calmUntil = timeMs + 3000;
+            // The lights are back: the sky should get busy again straight away,
+            // not after a five-second hush.
+            g.calmUntil = timeMs + 350;
           }
           g.onslaughtUntil = 0;
           showStrikeOver(finished);
@@ -2064,10 +2112,8 @@ export default function App() {
             g.manifest.push(...buildManifest(g.wave, g.pressure, tier).slice(0, 4));
             g.waveTargets = g.manifest.length;
           }
-          // Let "…or not!" land before anything falls: the joke is the pause,
-          // not an instant wall of drones in a sky the player just stopped
-          // watching.
-          g.nextSpawn = timeMs + 900;
+          // Let "…or not!" land, then get straight back to it.
+          g.nextSpawn = timeMs + 350;
           // The all-clear is a repair, not a reprieve from a corpse: coming out
           // of an event on 10 HP is what made the punchline feel like a trap.
           g.health = Math.max(g.health, 45);
@@ -3785,28 +3831,39 @@ export default function App() {
           {/* Real-world alert. The run is held, not paused: no ceasefire card,
               and the strip is the way into Oko. */}
           {airPaused && gameState === 'playing' && (
-            <div className="absolute inset-x-0 bottom-0 z-[68]">
-              <a href="https://odesaplay.com.ua/oko/" target="_blank" rel="noopener noreferrer"
-                className="flex w-full items-center gap-2.5 border-t-2 border-red-500/70 bg-red-950/95 px-3 py-2 text-left">
-                <span className="relative flex h-3 w-3 shrink-0">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
-                  <span className="relative inline-flex h-3 w-3 rounded-full bg-red-500" />
-                </span>
+            <div className="absolute inset-x-0 bottom-[70px] z-[68] px-2">
+              <div className="flex w-full items-center gap-2 rounded-lg border px-2 py-1.5"
+                style={{ borderColor: alertColour, background: 'rgba(14,10,16,0.95)' }}>
+                <img src="/images/oko-icon.png" alt=""
+                  className="h-6 w-6 shrink-0 rounded-[3px] object-cover" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-mono text-[11px] font-black uppercase tracking-widest text-red-100">
+                  <span className="block truncate font-mono text-[10px] font-black uppercase tracking-widest"
+                    style={{ color: alertColour }}>
                     {t.airAlert}
                   </span>
-                  <span className="block truncate font-mono text-[9px] font-bold uppercase tracking-widest text-red-300/80">
-                    {airAlert?.zones.length ? airAlert.zones.join(' · ') : t.airZones}
+                  <span className="block truncate font-mono text-[9px] font-bold uppercase tracking-widest text-slate-300">
+                    {airAlert?.zones.length
+                      ? airAlert.zones.map(raw => zoneLabel(zoneParts(raw).name, lang)).join(' · ')
+                      : t.airZones}
                   </span>
                 </span>
-                <span className="shrink-0 font-mono text-[10px] font-black uppercase tracking-widest text-red-200">
-                  Oko →
+                <a href="https://odesaplay.com.ua/oko/" target="_blank" rel="noopener noreferrer"
+                  className="shrink-0 rounded border px-1.5 py-1 font-mono text-[9px] font-black uppercase tracking-widest"
+                  style={{ borderColor: `${alertColour}88`, color: alertColour }}>
+                  Oko
+                </a>
+                <button onClick={resumeFromAlert}
+                  className="shrink-0 rounded px-2 py-1 font-mono text-[10px] font-black uppercase tracking-widest"
+                  style={{ background: alertColour, color: '#120c10' }}>
+                  {t.airResume}
+                </button>
+              </div>
+              <button onClick={toggleAlertPref} aria-pressed={alertPref}
+                className="mt-1 flex w-full items-center justify-end gap-1.5 pr-1 font-mono text-[8px] font-bold uppercase tracking-widest text-slate-400">
+                <span className={`flex h-3 w-5 items-center rounded-full px-0.5 ${alertPref ? 'bg-emerald-500/80 justify-end' : 'bg-slate-700 justify-start'}`}>
+                  <span className="h-2 w-2 rounded-full bg-white" />
                 </span>
-              </a>
-              <button onClick={resumeFromAlert}
-                className="w-full bg-slate-950/95 py-1.5 font-mono text-[10px] font-black uppercase tracking-widest text-slate-300 active:bg-slate-800">
-                {t.airResume}
+                {t.okoName}
               </button>
             </div>
           )}
@@ -3816,7 +3873,8 @@ export default function App() {
               aria-expanded={alertOpen}
               aria-label={t.airAlert}
               className="absolute left-3 top-2 z-[66] flex flex-col items-center gap-0.5">
-              <span className="relative block h-[26px] w-[36px] overflow-hidden rounded-[5px] border border-red-500/50">
+              <span className="relative block h-[26px] w-[36px] overflow-hidden rounded-[5px] border"
+                style={{ borderColor: `${alertColour}99` }}>
                 <span className="absolute inset-0 flex flex-col">
                   <span className="h-1/3 w-full bg-white/90" />
                   <span className="h-1/3 w-full bg-[#0039a6]" />
@@ -3827,7 +3885,8 @@ export default function App() {
                     className="h-[18px] w-[18px] rounded-[3px] object-cover shadow-[0_1px_3px_rgba(0,0,0,0.8)]" />
                 </span>
               </span>
-              <span className="font-mono text-[8px] font-black uppercase tracking-[0.2em] text-red-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+              <span className="font-mono text-[8px] font-black uppercase tracking-[0.2em] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                style={{ color: alertColour }}>
                 LIVE
               </span>
             </button>
@@ -3987,7 +4046,7 @@ export default function App() {
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.2, ease: 'easeOut' }}
-              className="pointer-events-none absolute left-1/2 top-[20%] z-[66] -translate-x-1/2">
+              className="pointer-events-none absolute bottom-[92px] left-1/2 z-[66] -translate-x-1/2">
               <div className="flex flex-col items-center rounded-lg border border-amber-400/40 bg-slate-950/90 px-2.5 pb-1 pt-1.5">
                 <div className="relative h-8 w-14">
                   <StarlinkMark className="h-8 w-full object-contain opacity-85" />
@@ -4005,7 +4064,7 @@ export default function App() {
           )}
           {strikeOver && gameState === 'playing' && !paused && !disruption && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-              className="pointer-events-none absolute left-1/2 top-[25%] z-[65] -translate-x-1/2">
+              className="pointer-events-none absolute bottom-[92px] left-1/2 z-[65] -translate-x-1/2">
               {strikeOver === 'starlink' ? (
                 <div className="flex flex-col items-center rounded-lg border border-emerald-400/40 bg-slate-950/90 px-2.5 pb-1 pt-1.5">
                   <StarlinkMark className="h-8 w-14 object-contain" />

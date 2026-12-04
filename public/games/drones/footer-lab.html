@@ -5,138 +5,126 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Drones — footer lab</title>
 <style>
-  :root { --cell: 22px; --gap: 2px; }
   * { box-sizing: border-box; }
   body {
     margin: 0; min-height: 100vh; background: #060a14; color: #cbd5e1;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 28px 14px 60px;
+    display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 26px 12px 70px;
   }
   h1 { font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: #67e8f9; margin: 0; }
-  p.note { font-size: 11px; color: #64748b; margin: 0; text-align: center; max-width: 520px; line-height: 1.5; }
-  .rig { width: min(430px, 100%); }
-  .label { font-size: 9px; letter-spacing: .18em; text-transform: uppercase; color: #94a3b8; margin: 0 0 6px 2px; }
+  p.note { font-size: 11px; color: #64748b; margin: 0 0 6px; text-align: center; max-width: 560px; line-height: 1.5; }
+  .rig { width: min(440px, 100%); }
+  .label { font-size: 9px; letter-spacing: .16em; text-transform: uppercase; color: #94a3b8; margin: 0 0 5px 2px; }
   .foot {
-    display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 8px;
+    display: flex; align-items: flex-end; gap: 8px; padding: 7px 7px 8px;
     background: #0b111e; border-top: 2px solid #eab308; box-shadow: 0 -8px 24px rgba(0,0,0,.5);
   }
-  .row { display: flex; flex-direction: column; gap: 4px; }
-  .cells { display: flex; gap: var(--gap); }
-  .cell {
-    width: var(--cell); height: 24px; border: 1px solid rgba(148,163,184,.22);
-    background: #0a1120; position: relative; overflow: hidden;
-  }
-  .cell::after { content: ""; position: absolute; inset: auto 0 0 0; height: 0; }
-  .cell.blue::after { height: 74%; background: #4f8ff0; box-shadow: 0 0 8px rgba(79,143,240,.6), inset 0 1px 0 rgba(207,228,255,.8); }
-  .cell.gold::after { height: 62%; background: #ffd94a; box-shadow: 0 0 8px rgba(255,217,74,.55), inset 0 1px 0 rgba(255,243,184,.85); }
-  .cell.empty::after { height: 0; }
-  .cell.fade::after { height: 28%; background: #4f8ff0; opacity: .35; }
-  .vsep { width: 1px; align-self: stretch; background: linear-gradient(transparent, rgba(148,163,184,.35), transparent); }
-  /* design A — health half / progress half */
-  .half { flex: 1 1 0; min-width: 0; }
-  .compact .cell { width: auto; flex: 1 1 0; min-width: 4px; }
-  /* design B — two stacked progress layers over a full-width health row */
-  .stack { display: flex; flex-direction: column; gap: 5px; flex: 1 1 0; }
-  .track { position: relative; height: 7px; background: #0a1120; border: 1px solid rgba(148,163,184,.2); overflow: hidden; }
-  .track > i { position: absolute; inset: 0 auto 0 0; width: 0; }
-  .track .base { width: 68%; background: rgba(34,211,238,.22); }
-  .track .wave { width: 46%; background: linear-gradient(90deg,#22d3ee,#a5f3fc); box-shadow: 0 0 10px rgba(34,211,238,.55); }
-  .track .rim { width: 46%; height: 1px; top: 0; background: #e0f7ff; }
-  .ticks { display: flex; gap: 2px; }
-  .ticks span { flex: 1 1 0; height: 6px; background: rgba(148,163,184,.16); }
-  .ticks span.on { background: #22d3ee; box-shadow: 0 0 6px rgba(34,211,238,.6); }
-  /* design C — pips right, health left, no split line */
-  .pips { display: grid; grid-template-columns: repeat(7, 5px); gap: 3px; padding-bottom: 3px; }
-  .pips span { width: 5px; height: 5px; background: rgba(148,163,184,.22); }
-  .pips span.on { background: #ffd94a; box-shadow: 0 0 6px rgba(255,217,74,.7); }
-  .meta { display: flex; justify-content: space-between; font-size: 9px; letter-spacing: .16em; text-transform: uppercase; color: #64748b; padding: 2px 2px 0; }
-  /* live-badge sample */
-  .live { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 44px; }
-  .lf { position: relative; display: block; width: 36px; height: 26px; border-radius: 5px; overflow: hidden; border: 1px solid rgba(239,68,68,.5); }
-  .lf i { display: block; height: 33.33%; }
-  .lf .w { background: rgba(255,255,255,.9); }
-  .lf .b { background: #0039a6; }
-  .lf .r { background: #d52b1e; }
-  .lf img { position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border-radius: 3px; object-fit: cover; box-shadow: 0 1px 3px rgba(0,0,0,.8); }
-  .lt { font-size: 8px; letter-spacing: .2em; text-transform: uppercase; color: #fca5a5; }
+  /* one column = one health unit: blue over yellow */
+  .health { display: flex; gap: 2px; }
+  .health .u { display: flex; flex-direction: column; gap: 2px; }
+  .health .u i { display: block; width: 18px; height: 12px; border: 1px solid rgba(148,163,184,.2); background: #0a1120; }
+  .health i.b { background: #4f8ff0; box-shadow: inset 0 1px 0 rgba(207,228,255,.75); }
+  .health i.y { background: #ffd94a; box-shadow: inset 0 1px 0 rgba(255,243,184,.8); }
+  .health i.f { opacity: .35; }
+  /* progress side */
+  .prog { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .track { position: relative; height: 6px; background: #0a1120; border: 1px solid rgba(148,163,184,.18); overflow: hidden; }
+  .track > i { position: absolute; top: 0; bottom: 0; left: 0; display: block; }
+  .track .base { background: rgba(34,211,238,.2); }
+  .track .fill { background: linear-gradient(90deg,#22d3ee,#a5f3fc); box-shadow: 0 0 8px rgba(34,211,238,.5); }
+  .track .gold { background: linear-gradient(90deg,#eab308,#fde68a); box-shadow: 0 0 8px rgba(234,179,8,.45); }
+  .pips { display: flex; gap: 2px; }
+  .pips i { flex: 1 1 0; height: 5px; background: rgba(148,163,184,.16); }
+  .pips i.on { background: #22d3ee; box-shadow: 0 0 6px rgba(34,211,238,.55); }
+  .meta { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .meta .w { font-size: 9px; letter-spacing: .16em; text-transform: uppercase; color: #94a3b8; }
+  .meta .p { font-size: 10px; color: #a5f3fc; }
+  .meta .big { font-size: 14px; color: #e0f7ff; }
+  .small { font-size: 8px; letter-spacing: .18em; text-transform: uppercase; color: #64748b; }
 </style>
 </head>
 <body>
   <h1>Drones — footer lab</h1>
-  <p class="note">Three takes on a 50/50 footer: health compartments on one side, wave progress on the other. Static mocks; the numbers are made up.</p>
+  <p class="note">Health keeps the game's own language: each column is one unit, blue over yellow. Ten takes on the wave side, all with the wave reading on the right.</p>
 
-  <div class="rig" style="max-width:140px">
+  <div class="rig">
     <p class="label">Live badge</p>
-    <div class="live">
-      <span class="lf"><i class="w"></i><i class="b"></i><i class="r"></i><img src="/images/oko-icon.png" alt="" /></span>
-      <span class="lt">live</span>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:3px;width:44px">
+      <span style="position:relative;display:block;width:36px;height:26px;border-radius:5px;overflow:hidden;border:1px solid rgba(239,68,68,.6)">
+        <span style="display:block;height:33.33%;background:rgba(255,255,255,.9)"></span>
+        <span style="display:block;height:33.33%;background:#0039a6"></span>
+        <span style="display:block;height:33.33%;background:#d52b1e"></span>
+        <img src="/images/oko-icon.png" alt="" style="position:absolute;inset:0;margin:auto;width:18px;height:18px;border-radius:3px;object-fit:cover" />
+      </span>
+      <span style="font-size:8px;letter-spacing:.2em;text-transform:uppercase;color:#fca5a5">live</span>
     </div>
   </div>
 
-  <div class="rig">
-    <p class="label">A — health left, progress right, one split</p>
-    <div class="foot">
-      <div class="row half">
-        <div class="cells compact">
-          <div class="cell blue"></div><div class="cell blue"></div><div class="cell blue"></div>
-          <div class="cell gold"></div><div class="cell gold"></div><div class="cell gold"></div>
-          <div class="cell fade"></div><div class="cell empty"></div><div class="cell empty"></div>
-          <div class="cell empty"></div><div class="cell empty"></div><div class="cell empty"></div>
-        </div>
-        <div class="cells compact">
-          <div class="cell gold"></div><div class="cell gold"></div><div class="cell gold"></div>
-          <div class="cell gold"></div><div class="cell fade"></div><div class="cell empty"></div>
-          <div class="cell empty"></div><div class="cell empty"></div><div class="cell empty"></div>
-          <div class="cell empty"></div><div class="cell empty"></div><div class="cell empty"></div>
-        </div>
-      </div>
-      <div class="vsep"></div>
-      <div class="row half">
-        <div class="track"><i class="base"></i><i class="wave"></i><i class="rim"></i></div>
-        <div class="ticks">
-          <span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span>
-          <span class="on"></span><span class="on"></span><span></span><span></span><span></span><span></span>
-        </div>
-        <div class="meta"><span>wave 6</span><span>62%</span></div>
-      </div>
-    </div>
-  </div>
+  <div id="labs"></div>
 
-  <div class="rig">
-    <p class="label">B — full-width progress above a full-width health row</p>
-    <div class="foot" style="flex-direction:column; gap:7px;">
-      <div class="track w-full" style="width:100%"><i class="base"></i><i class="wave"></i><i class="rim"></i></div>
-      <div class="cells" style="width:100%">
-        <div class="cell blue" style="flex:1 1 0"></div><div class="cell blue" style="flex:1 1 0"></div>
-        <div class="cell blue" style="flex:1 1 0"></div><div class="cell blue" style="flex:1 1 0"></div>
-        <div class="cell gold" style="flex:1 1 0"></div><div class="cell gold" style="flex:1 1 0"></div>
-        <div class="cell gold" style="flex:1 1 0"></div><div class="cell gold" style="flex:1 1 0"></div>
-        <div class="cell fade" style="flex:1 1 0"></div><div class="cell empty" style="flex:1 1 0"></div>
-        <div class="cell empty" style="flex:1 1 0"></div><div class="cell empty" style="flex:1 1 0"></div>
-      </div>
-      <div class="meta" style="width:100%"><span>wave 6 · 62%</span><span>health 74</span></div>
-    </div>
-  </div>
+<script>
+  const health = () => {
+    // 10 units, each two compartments. Six full, two fading, two empty.
+    let out = '';
+    for (let i = 0; i < 10; i++) {
+      const cls = i < 6 ? '' : i < 8 ? ' f' : '';
+      out += `<span class="u"><i class="b${cls}"></i><i class="y${cls}"></i></span>`;
+    }
+    return out;
+  };
 
-  <div class="rig">
-    <p class="label">C — health left, wave pips right, quieter</p>
-    <div class="foot">
-      <div class="row half">
-        <div class="cells compact">
-          <div class="cell blue"></div><div class="cell blue"></div><div class="cell blue"></div>
-          <div class="cell gold"></div><div class="cell gold"></div><div class="cell gold"></div>
-          <div class="cell fade"></div><div class="cell empty"></div><div class="cell empty"></div>
-          <div class="cell empty"></div><div class="cell empty"></div><div class="cell empty"></div>
-        </div>
+  const variants = [
+    { name: '1 — two bars, percent right', bars: 2, pct: true },
+    { name: '2 — two bars, wave right', bars: 2, wave: 'WAVE 6' },
+    { name: '3 — segmented pair', bars: 2, seg: true },
+    { name: '4 — one bar, wave and percent', bars: 1, wave: 'WAVE 6', pct: true },
+    { name: '5 — bar over pips', bars: 1, pips: true },
+    { name: '6 — gold progress on the health colours', bars: 2, gold: true },
+    { name: '7 — word left, big number right', bars: 1, big: true },
+    { name: '8 — two bars, 6 / 21', bars: 2, wave: '6 / 21' },
+    { name: '9 — one bar, small word, percent', bars: 1, small: true, pct: true },
+    { name: '10 — minimal: one line and a percentage', bars: 1, pct: true, thin: true }
+  ];
+
+  const bar = (cls, w, h) =>
+    `<div class="track"${h ? ` style="height:${h}px"` : ''}><i class="base" style="width:68%"></i><i class="fill ${cls || ''}" style="width:${w}%"></i></div>`;
+
+  const pips = () => {
+    let p = '';
+    for (let i = 0; i < 10; i++) p += `<i class="${i < 6 ? 'on' : ''}"></i>`;
+    return `<div class="pips">${p}</div>`;
+  };
+
+  const right = (v) => {
+    let out = '';
+    if (v.seg) {
+      out += pips();
+      out += pips();
+    } else if (v.bars === 2) {
+      out += bar('', 62, v.thin ? 4 : 0);
+      out += bar(v.gold ? 'gold' : '', 46, v.thin ? 4 : 0);
+    } else {
+      out += bar(v.gold ? 'gold' : '', 62, v.thin ? 4 : 0);
+      if (v.pips) out += pips();
+    }
+    const w = v.wave || '';
+    const p = v.pct ? '<span class="p">62%</span>' : '';
+    if (v.big) out += `<div class="meta"><span class="w">wave</span><span class="big">6</span></div>`;
+    else if (v.small) out += `<div class="meta"><span class="small">wave 6</span>${p}</div>`;
+    else if (w) out += `<div class="meta"><span class="w">${w}</span>${p}</div>`;
+    else out += `<div class="meta"><span class="w"></span>${p}</div>`;
+    return out;
+  };
+
+  const root = document.getElementById('labs');
+  root.innerHTML = variants.map(v => `
+    <div class="rig" style="margin-top:14px">
+      <p class="label">${v.name}</p>
+      <div class="foot">
+        <div class="health">${health()}</div>
+        <div class="prog">${right(v)}</div>
       </div>
-      <div class="row half" style="align-items:flex-end; gap:6px">
-        <div class="pips">
-          <span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span>
-          <span class="on"></span><span class="on"></span><span></span>
-        </div>
-        <div class="meta" style="width:100%"><span>wave 6</span><span>62%</span></div>
-      </div>
-    </div>
-  </div>
+    </div>`).join('');
+</script>
 </body>
 </html>

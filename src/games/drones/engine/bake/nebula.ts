@@ -119,10 +119,10 @@ export function projectSkyStereographic(
     Math.sin(dec) * Math.cos(lat) - Math.cos(dec) * Math.sin(lat) * Math.cos(ha),
   );
   const k = 1 / (1 + sinAlt);
-  // Facing south from the city: east is on the left. With +sin(az) the chart
-  // was a map seen from outside the sky, so every constellation read mirrored —
-  // the Big Dipper looked upside down.
-  const sx = -cosAlt * Math.sin(az) * k;
+  // Face-up view of the sky: north up, east on the right, exactly as a player
+  // lying on their back sees it. Mirroring this made every constellation read
+  // as its reflection.
+  const sx = cosAlt * Math.sin(az) * k;
   const sy = -cosAlt * Math.cos(az) * k;
 
   const scale = Math.max(w, h) * 0.56;
