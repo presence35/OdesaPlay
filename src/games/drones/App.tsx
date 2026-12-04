@@ -3457,6 +3457,7 @@ export default function App() {
                       <p className="text-[12px] leading-snug text-slate-400">{t.briefWhat}</p>
                       <p className="text-[12px] leading-snug text-slate-400">{t.briefHow}</p>
                       <p className="text-[12px] leading-snug text-slate-400">{t.briefBright}</p>
+                      <p className="text-[12px] leading-snug text-slate-400">{t.briefSecret}</p>
                     </div>
                   </div>
                 )}
