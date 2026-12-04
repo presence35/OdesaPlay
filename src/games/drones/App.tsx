@@ -3810,14 +3810,23 @@ export default function App() {
               </button>
             </div>
           )}
-          {/* Live raid: Oko takes the flag's slot, quiet enough not to shout. */}
+          {/* Live raid: the enemy flag behind the Oko mark, quiet enough not to shout. */}
           {airAlert?.active && gameState === 'playing' && !airPaused && (
             <button onClick={() => setAlertOpen(v => !v)}
               aria-expanded={alertOpen}
               aria-label={t.airAlert}
               className="absolute left-3 top-2 z-[66] flex flex-col items-center gap-0.5">
-              <img src="/images/oko-icon.png" alt=""
-                className="h-7 w-7 rounded-md border border-red-500/50 object-cover" />
+              <span className="relative block h-[26px] w-[36px] overflow-hidden rounded-[5px] border border-red-500/50">
+                <span className="absolute inset-0 flex flex-col">
+                  <span className="h-1/3 w-full bg-white/90" />
+                  <span className="h-1/3 w-full bg-[#0039a6]" />
+                  <span className="h-1/3 w-full bg-[#d52b1e]" />
+                </span>
+                <span className="absolute inset-0 flex items-center justify-center">
+                  <img src="/images/oko-icon.png" alt=""
+                    className="h-[18px] w-[18px] rounded-[3px] object-cover shadow-[0_1px_3px_rgba(0,0,0,0.8)]" />
+                </span>
+              </span>
               <span className="font-mono text-[8px] font-black uppercase tracking-[0.2em] text-red-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
                 LIVE
               </span>

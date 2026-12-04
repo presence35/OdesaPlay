@@ -50,11 +50,28 @@
   .pips span { width: 5px; height: 5px; background: rgba(148,163,184,.22); }
   .pips span.on { background: #ffd94a; box-shadow: 0 0 6px rgba(255,217,74,.7); }
   .meta { display: flex; justify-content: space-between; font-size: 9px; letter-spacing: .16em; text-transform: uppercase; color: #64748b; padding: 2px 2px 0; }
+  /* live-badge sample */
+  .live { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 44px; }
+  .lf { position: relative; display: block; width: 36px; height: 26px; border-radius: 5px; overflow: hidden; border: 1px solid rgba(239,68,68,.5); }
+  .lf i { display: block; height: 33.33%; }
+  .lf .w { background: rgba(255,255,255,.9); }
+  .lf .b { background: #0039a6; }
+  .lf .r { background: #d52b1e; }
+  .lf img { position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border-radius: 3px; object-fit: cover; box-shadow: 0 1px 3px rgba(0,0,0,.8); }
+  .lt { font-size: 8px; letter-spacing: .2em; text-transform: uppercase; color: #fca5a5; }
 </style>
 </head>
 <body>
   <h1>Drones — footer lab</h1>
   <p class="note">Three takes on a 50/50 footer: health compartments on one side, wave progress on the other. Static mocks; the numbers are made up.</p>
+
+  <div class="rig" style="max-width:140px">
+    <p class="label">Live badge</p>
+    <div class="live">
+      <span class="lf"><i class="w"></i><i class="b"></i><i class="r"></i><img src="/images/oko-icon.png" alt="" /></span>
+      <span class="lt">live</span>
+    </div>
+  </div>
 
   <div class="rig">
     <p class="label">A — health left, progress right, one split</p>
