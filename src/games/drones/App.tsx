@@ -107,7 +107,7 @@ const UaFlag = ({ className = '' }: { className?: string }) => (
 // for tonight over Odesa, the satellites are real passes, the stars are seeded
 // by the wave. The wait is short, but the line says what is being built.
 const SKY_LINES = {
-  en: ['reticulating the sky', 'finding your constellations', 'locating satellites over Ukraine', 'counting tonight’s stars'],
+  en: ['reticulating skies', 'finding your constellations', 'locating satellites over Ukraine', 'counting tonight’s stars'],
   uk: ['перепрошиваю небо', 'шукаю твої сузір’я', 'ловлю супутники над Україною', 'рахую сьогоднішні зорі'],
 };
 const LoadingSky = ({ lang }: { lang: string }) => {
