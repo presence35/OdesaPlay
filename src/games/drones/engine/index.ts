@@ -1362,13 +1362,16 @@ export class Engine {
     const g = hudGeo(w, h);
     const { stripTop, midY, barL, barR } = g;
 
-    // Everything lives on the two cell rows: no separate text row.
+    // Everything lives on the two cell rows: no separate text row. The flag is
+    // the background of the score rather than a separate icon beside it — one
+    // mark, 30% opacity, the number reads on top of it.
     if (!view.alert) {
-      this.alpha.push({ tex: this.white, x: barL + 12, y: midY - 4, w: 16, h: 3, color: 0xffffff });
-      this.alpha.push({ tex: this.white, x: barL + 12, y: midY, w: 16, h: 3, color: 0x0039a6 });
-      this.alpha.push({ tex: this.white, x: barL + 12, y: midY + 4, w: 16, h: 3, color: 0xd52b1e });
+      const fy = midY, fw = 26, fh = 18, fx = barL + 17;
+      this.alpha.push({ tex: this.white, x: fx, y: fy - fh / 3, w: fw, h: fh / 3, color: 0xffffff, alpha: 0.3 });
+      this.alpha.push({ tex: this.white, x: fx, y: fy, w: fw, h: fh / 3, color: 0x0039a6, alpha: 0.3 });
+      this.alpha.push({ tex: this.white, x: fx, y: fy + fh / 3, w: fw, h: fh / 3, color: 0xd52b1e, alpha: 0.3 });
     }
-    this.label(String(hud.score), barL + 24, midY, 18, 0xffffff, 1, 'left');
+    this.label(String(hud.score), barL + 35, midY, 18, 0xffffff, 1, 'left');
 
     // Wave: the current level and the campaign together on a plate between the
     // two banks of cells, total muted. Both halves share a baseline.
@@ -1387,22 +1390,20 @@ export class Engine {
     const ammo = Math.floor(hud.ammo);
     const ammoColor = ammo <= 5 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffdd00;
     const padR = barR - 8;
-    this.label(String(ammo), padR, midY, 18, ammoColor, 1, 'right');
+    // The round is the background of the count, same 30% trick as the flag.
     const bullet = this.tex('bullet');
     if (bullet) {
-      // Measured from the number's own width instead of a guess at 10 px a
-      // digit, so a two- or three-digit reserve never pushed the icon off the
-      // edge or into the digits.
-      const numW = this.text.get(String(ammo), 18, ammoColor).w;
-      const s = 18 / bullet.h;
+      const s = 30 / bullet.h;
       this.alpha.push({
         tex: bullet.tex,
-        x: padR - numW - (bullet.w * s) / 2 - 3,
+        x: padR - 20,
         y: midY,
         w: bullet.w * s,
         h: bullet.h * s,
+        alpha: 0.3,
       });
     }
+    this.label(String(ammo), padR, midY, 18, ammoColor, 1, 'right');
     // The warning goes over the play area, right-aligned on the kerb: inside
     // the strip it had nowhere to sit that was not the cells.
     if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, padR, stripTop - 7, 9, 0xef4444, 1, 'right');

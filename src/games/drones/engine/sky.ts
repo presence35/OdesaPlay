@@ -364,11 +364,11 @@ void main() {
   }
 
   float seed = fract(aPhase * 7.137);
-  // Most of the sky holds steady: only the top third of the seed range
-  // shimmers, and a handful blink hard. One sinusoid on every star read as a
-  // mechanical pulse rather than a sky.
-  float depth = (0.05 + 0.5 * smoothstep(0.6, 0.96, seed))
-    * (1.0 - 0.55 * smoothstep(2.2, 3.4, aSize));
+  // Twinkle is most of the sky again: a third of the stars barely moved, which
+  // read as a static sky. The largest stars still hold steady, because a big
+  // star pulsing is the one that looks wrong.
+  float depth = (0.16 + 0.55 * smoothstep(0.35, 0.96, seed))
+    * (1.0 - 0.6 * smoothstep(2.2, 3.4, aSize));
   float speed = 0.8 + fract(aPhase * 3.713) * 3.4;
   float shimmer = sin(uTime * speed + aPhase * 6.2831)
     + 0.35 * sin(uTime * speed * 2.31 + aPhase * 19.7);
