@@ -9,10 +9,10 @@
 // twenty columns instead of two banks split around a centre plate.
 export const HUD_STRIP = 52;   // band height, measured up from the bottom edge
 export const HUD_KERB = 44;    // the yellow bar, and where the truck's wheels are
-export const HUD_ROW_DY = 10;  // the two cell rows sit either side of the band's centre
-export const HUD_CELL_H = 16;
-// The left column: a 22 px mark and a four-digit number at 22 px.
-const HUD_LEFT = 90;
+export const HUD_ROW_DY = 9;   // the two cell rows sit either side of the band's centre
+export const HUD_CELL_H = 14;
+// The left column: a 20 px mark and a four-digit number at 20 px.
+const HUD_LEFT = 86;
 // The wave alone at the right end. The campaign total used to sit behind it as
 // a ghost, and two overlapping numbers read as a three-digit level.
 const HUD_RIGHT = 52;

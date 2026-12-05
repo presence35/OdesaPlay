@@ -3,136 +3,331 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Drones — take 3, three densities</title>
+<title>Drones · strip lab</title>
 <style>
+  :root {
+    --bg: #04060c; --line: #1b2434; --ink: #e6ecf7; --muted: #7e8da6;
+    --cyan: #67e8f9; --yellow: #fde047; --blue: #4f8ff0; --cell: #94a3b8;
+  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: #05080f; }
-  body {
-    min-height: 100vh; color: #cbd5e1;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 20px 12px 60px;
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  body { padding: 0 0 60px; }
+  header { padding: 14px 20px 10px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 12px; letter-spacing: .24em; text-transform: uppercase; }
+  h1 span { color: var(--cyan); }
+  .sub { margin-top: 4px; font-size: 10.5px; color: var(--muted); max-width: 760px; line-height: 1.6; }
+  section { max-width: 900px; margin: 0 auto; padding: 18px 20px 4px; }
+  h2 { font-size: 10px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin: 0 0 3px; }
+  .why { font-size: 10.5px; color: var(--muted); margin: 0 0 10px; line-height: 1.6; }
+  .why b { color: #cbd5e1; }
+
+  /* one phone-wide strip */
+  .rig { width: 390px; max-width: 100%; }
+  .stage { position: relative; height: 84px; border-radius: 10px; overflow: hidden;
+    background: linear-gradient(180deg, #071021 0%, #04070f 62%, #03060c 100%);
+    border: 1px solid rgba(148,163,184,.14); }
+  .stage::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+    background-image: radial-gradient(rgba(180,200,255,.16) .7px, transparent .7px);
+    background-size: 26px 26px; }
+  .stage .moon { position: absolute; right: 46px; top: 8px; width: 16px; height: 16px; border-radius: 50%;
+    background: #dfe8fb; box-shadow: 0 0 18px rgba(223,232,251,.35); }
+  .stage .moon::after { content: ''; position: absolute; inset: 0; border-radius: 50%;
+    background: #08111f; transform: translateX(6px); }
+  .stage .rigart { position: absolute; left: 58%; bottom: 44px; width: 92px; height: 22px;
+    background: #2b3a2a; border-radius: 3px 6px 2px 2px; }
+  .stage .rigart::before { content: ''; position: absolute; left: 34px; top: -7px; width: 22px; height: 9px;
+    background: #33452f; border-radius: 3px 6px 0 0; }
+  .stage .rigart::after { content: ''; position: absolute; left: 8px; bottom: -5px; width: 74px; height: 10px;
+    background: radial-gradient(circle at 12px 5px, #0a0f16 5px, transparent 5.5px),
+                radial-gradient(circle at 37px 5px, #0a0f16 5px, transparent 5.5px),
+                radial-gradient(circle at 62px 5px, #0a0f16 5px, transparent 5.5px); }
+
+  .strip { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; background: rgba(7,12,22,.94); }
+  .kerb { position: absolute; left: 0; right: 0; bottom: 41px; height: 3px; background: #24334d; }
+  .kerb > i { display: block; height: 100%; background: #67e8f9; }
+  .hud { position: absolute; inset: 0; }
+  .hud .num { position: absolute; font-weight: 900; white-space: nowrap; line-height: 1;
+    text-shadow: 0 1px 2px rgba(0,0,0,.9); }
+
+  .flag { position: absolute; display: flex; flex-direction: column; opacity: .3; overflow: hidden; border-radius: 1px; }
+  .flag i { flex: 1; } .flag .w { background: #fff; } .flag .b { background: #0039a6; } .flag .r { background: #d52b1e; }
+  .round { position: absolute; opacity: .3; width: 26px; height: 9px; border-radius: 2px;
+    background: linear-gradient(180deg,#f7e8b0,#d9b25a 60%,#8a6a2a); }
+  .round::after { content: ''; position: absolute; right: -5px; top: 2px; width: 6px; height: 5px;
+    background: #b98f45; border-radius: 0 2px 2px 0; }
+
+  .gauge { position: absolute; display: flex; gap: 2px; align-items: center; }
+  .col { display: flex; flex-direction: column; gap: 2px; }
+  .cell { width: 9.53px; height: 14px; border: 1px solid rgba(148,163,184,.34); }
+  .cell.top.on { background: rgba(79,143,240,.95); }
+  .cell.bot.on { background: rgba(255,217,74,.95); }
+
+  .wave { position: absolute; text-align: right; }
+
+  /* current */
+  .currentbar { position: relative; height: 52px; background: rgba(2,6,23,.94);
+    border-top: 2px solid rgba(251,191,36,.66); display: flex; align-items: center; gap: 10px;
+    padding: 0 12px; overflow: hidden; }
+  .wire { position: relative; flex: 1; height: 22px; }
+  .wire .line { position: absolute; left: 0; right: 0; top: 50%; height: 1.5px; transform: translateY(-50%);
+    background: linear-gradient(90deg, rgba(255,176,32,.10), rgba(255,214,120,.75), rgba(255,176,32,.10)); }
+  .spark { position: absolute; top: 50%; width: 52px; height: 18px; transform: translateY(-50%);
+    background: radial-gradient(ellipse at center, rgba(255,250,230,.95), rgba(255,176,32,.5) 42%, transparent 72%);
+    filter: blur(.3px); animation: run 1.5s linear infinite; }
+  .spark.s2 { animation-duration: 2.1s; animation-delay: -.7s; opacity: .75; }
+  .spark.s3 { animation-duration: 1.05s; animation-delay: -.3s; opacity: .55; }
+  .spark.s4 { animation-duration: 1.8s; animation-delay: -1.2s; opacity: .9; }
+  @keyframes run { from { left: -60px; } to { left: 100%; } }
+  .powerlabel { font-size: 13px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase;
+    color: #fde68a; white-space: nowrap; }
+  .dense .spark { height: 22px; filter: blur(.1px); }
+  .dense .wire .line { background: linear-gradient(90deg, rgba(255,200,80,.3), rgba(255,240,200,.95), rgba(255,200,80,.3)); }
+
+  /* wave treatments */
+  .pips { position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    display: flex; gap: 2px; align-items: flex-end; }
+  .pips i { width: 3px; height: 10px; border-radius: 1px; background: #1e293b; }
+  .pips i.past { background: rgba(103,232,249,.45); }
+  .pips i.now { background: #67e8f9; height: 15px; box-shadow: 0 0 6px rgba(103,232,249,.8); }
+  .gauge .tail { position: absolute; right: -40px; top: 50%; transform: translateY(-50%);
+    font-size: 10px; letter-spacing: .14em; color: #67e8f9; white-space: nowrap; }
+  .ladder { position: absolute; right: 8px; top: 7px; bottom: 7px; display: flex; flex-direction: column;
+    justify-content: space-between; }
+  .ladder i { width: 10px; height: 1.4px; background: #1e293b; }
+  .ladder i.past { background: rgba(103,232,249,.4); }
+  .ladder i.now { background: #67e8f9; width: 16px; box-shadow: 0 0 6px rgba(103,232,249,.9); }
+  .odometer { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); height: 22px;
+    overflow: hidden; width: 22px; }
+  .odometer .reel { position: absolute; left: 0; width: 100%; animation: roll 4s steps(1) infinite; }
+  .odometer .reel b { display: flex; align-items: center; justify-content: center; height: 22px;
+    font-size: 22px; font-weight: 900; color: #e2e8f0; }
+  @keyframes roll {
+    0%, 44% { top: 0; } 45%, 49% { top: -22px; } 50%, 94% { top: -44px; } 95%, 100% { top: -66px; }
   }
-  h1 { font-size: 11px; letter-spacing: .26em; text-transform: uppercase; color: #67e8f9; margin: 0; font-weight: 800; }
-  .note { font-size: 11px; color: #64748b; margin: 0; max-width: 460px; text-align: center; line-height: 1.55; }
-  .rig { width: min(412px, 100%); }
-  .label { display: flex; justify-content: space-between; font-size: 8px; letter-spacing: .18em; text-transform: uppercase; color: #64748b; margin: 0 2px 5px; }
-  .stage {
-    position: relative; overflow: hidden; border-radius: 10px;
-    background: linear-gradient(180deg,#0c1322,#070c17);
-    border: 1px solid rgba(148,163,184,.16);
-  }
-  .stage::before {
-    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .38;
-    background-image: radial-gradient(rgba(148,163,184,.10) 1px, transparent 1px);
-    background-size: 4px 4px;
-  }
-
-  .take { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 7px 10px 8px; }
-  .take .top { display: flex; align-items: baseline; justify-content: space-between; }
-  .take .bottom { display: flex; align-items: center; gap: 8px; }
-  .take .rail { height: 3px; background: #0a1120; overflow: hidden; border-radius: 1px; }
-  .take .rail > i { display: block; height: 100%; background: linear-gradient(90deg,#0e7490,#67e8f9); box-shadow: 0 0 6px rgba(103,232,249,.5); transition: width .3s; }
-
-  .score { display: flex; align-items: center; gap: 5px; }
-  .flag { display: flex; flex-direction: column; width: 18px; height: 12px; border-radius: 1px; overflow: hidden; }
-  .flag i { flex: 1; }
-  .flag .w { background: #fff; } .flag .b { background: #0039a6; } .flag .r { background: #d52b1e; }
-  .score b { font-size: 20px; font-weight: 900; color: #fff; line-height: 1; font-variant-numeric: tabular-nums; }
-
-  .ammo { display: flex; align-items: center; gap: 3px; }
-  .ammo b { font-size: 16px; font-weight: 900; color: #ffdd00; font-variant-numeric: tabular-nums; line-height: 1; }
-  .ammo svg { width: 8px; height: 18px; }
-
-  .gauge { position: relative; height: 14px; border-radius: 3px; overflow: hidden; background: #0a1120; flex: 1; min-width: 0; }
-  .gauge .b { position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg,#60a5fa,#1d4ed8); }
-  .gauge .y { position: absolute; left: 0; bottom: 0; height: 50%; background: linear-gradient(180deg,#fde047,#ca8a04); }
-  .gauge .ticks { position: absolute; inset: 0; background-image: repeating-linear-gradient(90deg, transparent 0 15px, rgba(2,6,23,.4) 15px 16px); }
-
-  .wave { display: flex; align-items: baseline; gap: 2px; flex: 0 0 auto; }
-  .wave .n { font-size: 15px; font-weight: 900; color: #e2e8f0; font-variant-numeric: tabular-nums; }
-  .wave .of { font-size: 9px; color: #64748b; }
-
-  /* density: the same content, tighter */
-  .d92 .take { padding: 9px 10px 9px; }
-  .d92 { height: 92px; }
-  .d80 { height: 80px; }
-  .d80 .take { padding: 6px 10px 7px; }
-  .d80 .gauge { height: 12px; }
-  .d80 .score b { font-size: 18px; }
-  .d80 .take .rail { height: 2px; }
-  .d70 { height: 70px; }
-  .d70 .take { padding: 5px 9px 6px; }
-  .d70 .gauge { height: 10px; }
-  .d70 .score b { font-size: 16px; }
-  .d70 .ammo b { font-size: 14px; }
-  .d70 .wave .n { font-size: 13px; }
-  .d70 .take .rail { height: 2px; }
-
-  .chips { display: flex; gap: 8px; }
-  button { font: 700 10px/1 ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase; color: #cbd5e1; background: #0f172a; border: 1px solid rgba(148,163,184,.28); padding: 9px 12px; border-radius: 7px; cursor: pointer; }
-  button:hover { border-color: #38bdf8; color: #e0f2fe; }
+  .tag { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; }
+  .tag b { font-size: 10px; letter-spacing: .18em; text-transform: uppercase; color: #cbd5e1; }
+  .tag span { font-size: 10px; color: var(--muted); }
+  .rows { display: flex; flex-direction: column; gap: 16px; }
+  footer { max-width: 900px; margin: 0 auto; padding: 20px; font-size: 10.5px; color: var(--muted); line-height: 1.7; }
 </style>
 </head>
 <body>
-  <h1>take 3 — three densities</h1>
-  <p class="note">Two tiers: score and ammo on the first line, health and the wave on the second, the wave's progress hairline along the bottom. Same content at 92, 80 and 70 px.</p>
-
-  <div class="chips">
-    <button data-act="hit">hit</button>
-    <button data-act="heal">heal</button>
-    <button data-act="wave">next wave</button>
-    <button data-act="auto">auto</button>
+<header>
+  <h1>STRIP <span>·</span> WAVE IDEAS</h1>
+  <div class="sub">
+    Real geometry: 390 px wide, 52 px band, cells 20 columns × two rows (blue over yellow), kerb at 44.
+    The wave is the only open question — five ways to say it, then the arrangements and the blackout current.
   </div>
+</header>
 
-  <div class="rig"><p class="label"><span>92 px — current strip</span><span>roomy</span></p><div class="stage d92" data-v="92"></div></div>
-  <div class="rig"><p class="label"><span>80 px</span><span>same content, tighter</span></p><div class="stage d80" data-v="80"></div></div>
-  <div class="rig"><p class="label"><span>70 px</span><span>the floor, still readable</span></p><div class="stage d70" data-v="70"></div></div>
+<section>
+  <h2>Wave treatments</h2>
+  <p class="why">
+    The number alone floats: nothing on screen says what it counts. Each option below either gives it a
+    subject or replaces it with something that cannot be misread.
+  </p>
+  <div class="rows">
+
+    <div class="rig">
+      <div class="tag"><b>1 · campaign ticks</b><span>21 pips, no number — the climb is the message</span></div>
+      <div class="stage">
+        <div class="rigart"></div>
+        <div class="strip"></div>
+        <div class="kerb"><i style="width:62%"></i></div>
+        <div class="hud">
+          <div class="flag" style="left:16px;top:11px;width:22px;height:12px"><i class="w"></i><i class="b"></i><i class="r"></i></div>
+          <div class="num" style="left:44px;top:8px;font-size:20px">1240</div>
+          <div class="round" style="left:18px;top:35px"></div>
+          <div class="num" style="left:44px;top:30px;font-size:18px;color:#ffdd00">117</div>
+          <div class="gauge" style="left:90px;top:8px" id="g1"></div>
+          <div class="pips" id="pips1"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rig">
+      <div class="tag"><b>2 · label on the gauge</b><span>W19 at the bar's end, 10 px, cyan</span></div>
+      <div class="stage">
+        <div class="rigart"></div>
+        <div class="strip"></div>
+        <div class="kerb"><i style="width:62%"></i></div>
+        <div class="hud">
+          <div class="flag" style="left:16px;top:11px;width:22px;height:12px"><i class="w"></i><i class="b"></i><i class="r"></i></div>
+          <div class="num" style="left:44px;top:8px;font-size:20px">1240</div>
+          <div class="round" style="left:18px;top:35px"></div>
+          <div class="num" style="left:44px;top:30px;font-size:18px;color:#ffdd00">117</div>
+          <div class="gauge" style="left:90px;top:8px" id="g2"><span class="tail">W·19</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rig">
+      <div class="tag"><b>3 · rolling counter</b><span>the digit rolls on each wave, like an odometer</span></div>
+      <div class="stage">
+        <div class="rigart"></div>
+        <div class="strip"></div>
+        <div class="kerb"><i style="width:62%"></i></div>
+        <div class="hud">
+          <div class="flag" style="left:16px;top:11px;width:22px;height:12px"><i class="w"></i><i class="b"></i><i class="r"></i></div>
+          <div class="num" style="left:44px;top:8px;font-size:20px">1240</div>
+          <div class="round" style="left:18px;top:35px"></div>
+          <div class="num" style="left:44px;top:30px;font-size:18px;color:#ffdd00">117</div>
+          <div class="gauge" style="left:90px;top:8px" id="g3"></div>
+          <div class="odometer"><div class="reel"><b>17</b><b>18</b><b>19</b><b>20</b></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rig">
+      <div class="tag"><b>4 · ladder</b><span>21 rungs, the current one lit — height as the campaign</span></div>
+      <div class="stage">
+        <div class="rigart"></div>
+        <div class="strip"></div>
+        <div class="kerb"><i style="width:62%"></i></div>
+        <div class="hud">
+          <div class="flag" style="left:16px;top:11px;width:22px;height:12px"><i class="w"></i><i class="b"></i><i class="r"></i></div>
+          <div class="num" style="left:44px;top:8px;font-size:20px">1240</div>
+          <div class="round" style="left:18px;top:35px"></div>
+          <div class="num" style="left:44px;top:30px;font-size:18px;color:#ffdd00">117</div>
+          <div class="gauge" style="left:90px;top:8px" id="g4"></div>
+          <div class="ladder" id="ladder"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rig">
+      <div class="tag"><b>5 · briefing only</b><span>no wave in the strip; it lives in the wave card and the pause</span></div>
+      <div class="stage">
+        <div class="rigart"></div>
+        <div class="strip"></div>
+        <div class="kerb"><i style="width:62%"></i></div>
+        <div class="hud">
+          <div class="flag" style="left:16px;top:11px;width:22px;height:12px"><i class="w"></i><i class="b"></i><i class="r"></i></div>
+          <div class="num" style="left:44px;top:8px;font-size:20px">1240</div>
+          <div class="round" style="left:18px;top:35px"></div>
+          <div class="num" style="left:44px;top:30px;font-size:18px;color:#ffdd00">117</div>
+          <div class="gauge" style="left:90px;top:8px" id="g5"></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<section>
+  <h2>The strip as a whole</h2>
+  <p class="why">
+    <b>A</b> is what is on the phone now: four things of equal weight. <b>B</b> gives the gauge the whole middle
+    and lets the ammo read as the live number, the score as the record. Neither is final — say which half you want.
+  </p>
+  <div class="rows">
+    <div class="rig">
+      <div class="tag"><b>A · as built</b><span>score 22, ammo 22, wave 26</span></div>
+      <div class="stage">
+        <div class="rigart"></div>
+        <div class="strip"></div>
+        <div class="kerb"><i style="width:62%"></i></div>
+        <div class="hud">
+          <div class="flag" style="left:16px;top:11px;width:22px;height:12px"><i class="w"></i><i class="b"></i><i class="r"></i></div>
+          <div class="num" style="left:44px;top:8px;font-size:22px">1240</div>
+          <div class="round" style="left:18px;top:36px"></div>
+          <div class="num" style="left:44px;top:29px;font-size:22px;color:#ffdd00">117</div>
+          <div class="gauge" style="left:92px;top:8px" id="gA"></div>
+          <div class="num" style="right:8px;top:12px;font-size:26px">19</div>
+        </div>
+      </div>
+    </div>
+    <div class="rig">
+      <div class="tag"><b>B · record and live</b><span>score 20 quiet, ammo 18 loud, wave labelled</span></div>
+      <div class="stage">
+        <div class="rigart"></div>
+        <div class="strip"></div>
+        <div class="kerb"><i style="width:62%"></i></div>
+        <div class="hud">
+          <div class="flag" style="left:15px;top:12px;width:20px;height:11px"><i class="w"></i><i class="b"></i><i class="r"></i></div>
+          <div class="num" style="left:40px;top:10px;font-size:19px;color:#cbd5e1">1240</div>
+          <div class="round" style="left:15px;top:35px;width:24px;height:8px"></div>
+          <div class="num" style="left:40px;top:31px;font-size:17px;color:#ffdd00">117</div>
+          <div class="gauge" style="left:85px;top:10px" id="gB"></div>
+          <div class="wave" style="right:7px;top:9px">
+            <div style="font-size:7px;letter-spacing:.2em;color:#64748b">WAVE</div>
+            <div style="font-size:21px;font-weight:900;color:#e2e8f0;line-height:1">19</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Blackout footer</h2>
+  <p class="why">
+    One continuous current instead of the old flicker. Wave 5 is a thin amber trickle; wave 19 runs four
+    streams, brighter and thicker. The label stays the same size — only the electricity gets louder.
+  </p>
+  <div class="rows">
+    <div class="rig">
+      <div class="tag"><b>wave 5</b><span>one stream, dim</span></div>
+      <div class="stage" style="height:64px">
+        <div class="currentbar" style="height:64px">
+          <span class="wire"><span class="line"></span><span class="spark"></span></span>
+          <span class="powerlabel">НЕМАЄ СВІТЛА</span>
+          <span class="wire"><span class="line"></span><span class="spark s2"></span></span>
+        </div>
+      </div>
+    </div>
+    <div class="rig">
+      <div class="tag"><b>wave 19</b><span>four streams, white-hot, denser</span></div>
+      <div class="stage dense" style="height:64px">
+        <div class="currentbar" style="height:64px">
+          <span class="wire"><span class="line"></span><span class="spark"></span><span class="spark s2"></span><span class="spark s4"></span></span>
+          <span class="powerlabel">НЕМАЄ СВІТЛА</span>
+          <span class="wire"><span class="line"></span><span class="spark s3"></span><span class="spark s4"></span><span class="spark s2"></span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Ticks, the odometer and the labelled number are all buildable in a day. The ladder needs 21 rows at 1.4 px,
+  which reads on a desktop and smears on a phone — worth testing before it ships.
+</footer>
 
 <script>
-  const UNITS = 20;
-  const state = { alive: 15, wave: 12, killed: 4, targets: 10, score: 1240, ammo: 42 };
-  let auto = null;
-  const pct = () => (state.alive / UNITS) * 100;
-  const prog = () => Math.min(1, state.killed / state.targets);
-
-  const take = () => `<div class="take">
-    <div class="top">
-      <span class="score"><span class="flag"><i class="w"></i><i class="b"></i><i class="r"></i></span><b>${state.score}</b></span>
-      <span class="ammo"><svg viewBox="0 0 10 22"><rect x="2" y="0" width="6" height="12" rx="3" fill="#cbd5e1"/><rect x="3" y="12" width="4" height="9" fill="#94a3b8"/></svg><b>${state.ammo}</b></span>
-    </div>
-    <div class="bottom">
-      <span class="gauge"><span class="b" style="width:${pct()}%"></span><span class="y" style="width:${pct()}%"></span><span class="ticks"></span></span>
-      <span class="wave"><span class="n">${state.wave}</span><span class="of">/ 21</span></span>
-    </div>
-    <div class="rail"><i style="width:${prog() * 100}%"></i></div>
-  </div>`;
-
-  const render = () => { document.querySelectorAll('.stage').forEach(s => { s.innerHTML = take(); }); };
-
-  const hit = () => { if (state.alive > 0) { state.alive--; state.killed = Math.min(state.targets, state.killed + 1); render(); } };
-  document.querySelectorAll('button[data-act]').forEach(b => b.addEventListener('click', () => {
-    const a = b.dataset.act;
-    if (a === 'hit') { stop(); hit(); }
-    if (a === 'heal') { stop(); state.alive = UNITS; render(); }
-    if (a === 'wave') { stop(); state.wave = state.wave % 21 + 1; state.killed = 0; render(); }
-    if (a === 'auto') auto ? stop() : start();
-  }));
-  const start = () => {
-    if (auto) return;
-    document.querySelector('[data-act="auto"]').textContent = 'stop';
-    auto = setInterval(() => {
-      if (state.alive > 4) hit(); else { state.alive = UNITS; render(); }
-      if (Math.random() > 0.75) { state.wave = state.wave % 21 + 1; state.killed = 0; render(); }
-    }, 950);
+  // Fill the gauges exactly as the engine does: 20 columns, two rows.
+  const fill = (id, lit, hole) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.display = 'flex';
+    el.style.gap = '2px';
+    for (let i = 0; i < 20; i++) {
+      const col = document.createElement('div');
+      col.className = 'col';
+      const on = i < lit && i !== hole;
+      col.innerHTML = `<div class="cell top${on ? ' on' : ''}"></div><div class="cell bot${on ? ' on' : ''}"></div>`;
+      el.appendChild(col);
+    }
   };
-  const stop = () => {
-    if (!auto) return;
-    clearInterval(auto); auto = null;
-    document.querySelector('[data-act="auto"]').textContent = 'auto';
-  };
+  ['g1', 'g2', 'g3', 'g4', 'g5'].forEach(id => fill(id, 14, -1));
+  fill('gA', 14, -1);
+  fill('gB', 14, -1);
 
-  render();
-  setTimeout(start, 700);
+  const pips = document.getElementById('pips1');
+  for (let i = 0; i < 21; i++) {
+    const p = document.createElement('i');
+    if (i < 18) p.className = 'past';
+    if (i === 18) p.className = 'now';
+    pips.appendChild(p);
+  }
+  const ladder = document.getElementById('ladder');
+  for (let i = 0; i < 21; i++) {
+    const r = document.createElement('i');
+    if (i < 18) r.className = 'past';
+    if (i === 18) r.className = 'now';
+    ladder.appendChild(r);
+  }
 </script>
 </body>
 </html>

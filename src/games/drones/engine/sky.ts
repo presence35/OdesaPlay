@@ -569,6 +569,8 @@ export class Sky {
   private skyWinBuf: WebGLBuffer;
   private skyWinVerts = 0;
   private skylineKey = '';
+  /** Landmarks in the skyline: their span and roof height, in CSS px. */
+  private skylineMarks: { x: number; w: number; top: number; kind: number }[] = [];
 
   private event: SkyEventKind | null = null;
   private fade = 0;
@@ -858,6 +860,9 @@ export class Sky {
 
   get activeEvent() { return this.event; }
 
+  /** The skyline's landmarks: x/width/roof in CSS px, kind 0-5. */
+  get landmarks() { return this.skylineMarks; }
+
   /**
    * The sky is one picture per run, so this bakes once and then does nothing
    * until the run ends or the canvas changes size. It used to re-bake every
@@ -1020,6 +1025,7 @@ export class Sky {
     const key = `${Math.round(w)}x${Math.round(h)}`;
     if (key === this.skylineKey) return;
     this.skylineKey = key;
+    this.skylineMarks.length = 0;
 
     let st = (this.seed * 73856093) >>> 0;
     const rnd = () => {
@@ -1055,7 +1061,9 @@ export class Sky {
     // Landmarks, one per city. A skyline made only of rectangles is a skyline
     // of nowhere; these are the shapes a Ukrainian recognises in a second.
     // All negative space is real sky, so a colonnade is columns, not a block.
-    const opera = (x0: number, bw: number) => {
+    // Each landmark reports its roof so the label can sit on the spire rather
+    // than on an arbitrary line above the block.
+    const opera = (x0: number, bw: number): number => {
       const baseH = 12, colH = Math.min(42, bw * 0.46);
       body(x0, cityBase - baseH, x0 + bw, cityBase);
       const cols = 5, gap = bw / (cols * 2 + 1);
@@ -1069,9 +1077,10 @@ export class Sky {
       pushTri(x0 + bw * 0.06, top - 7, x0 + bw * 0.5, apex, x0 + bw * 0.94, top - 7);
       body(x0 + bw * 0.44, apex - 7, x0 + bw * 0.56, apex);
       body(x0 + bw * 0.47, apex - 13, x0 + bw * 0.53, apex - 7);
+      return apex - 20;
     };
 
-    const stairs = (x0: number, bw: number) => {
+    const stairs = (x0: number, bw: number): number => {
       const steps = 7, stepH = 8;
       for (let i = 0; i < steps; i++) {
         const right = x0 + bw * (0.34 + 0.66 * (i / (steps - 1)));
@@ -1081,9 +1090,10 @@ export class Sky {
       // The flanking walls that make the descent a place, not a slope.
       body(x0, cityBase - steps * stepH - 12, x0 + 3.5, cityBase);
       body(x0 + bw - 3.5, cityBase - steps * stepH - 4, x0 + bw, cityBase);
+      return cityBase - steps * stepH - 14;
     };
 
-    const bridge = (x0: number, bw: number) => {
+    const bridge = (x0: number, bw: number): number => {
       const deckY = cityBase - 16;
       body(x0, deckY, x0 + bw, deckY + 8);
       body(x0 + bw * 0.16, deckY, x0 + bw * 0.21, cityBase);
@@ -1104,9 +1114,10 @@ export class Sky {
         const y = deckY - Math.sin(t * Math.PI) * (deckY - peakY);
         body(x - 0.8, y, x + 0.8, deckY);
       }
+      return peakY - 2;
     };
 
-    const tower = (x0: number, bw: number) => {
+    const tower = (x0: number, bw: number): number => {
       const baseH = Math.min(24, bw * 0.28);
       body(x0, cityBase - baseH, x0 + bw, cityBase);
       const cx = x0 + bw / 2, half = bw * 0.16;
@@ -1115,9 +1126,10 @@ export class Sky {
       body(cx - half * 1.25, stage - 12, cx + half * 1.25, stage);
       pushTri(cx - half * 1.3, stage - 12, cx, stage - 38, cx + half * 1.3, stage - 12);
       body(cx - 1, stage - 48, cx + 1, stage - 38);
+      return stage - 50;
     };
 
-    const dome = (x0: number, bw: number) => {
+    const dome = (x0: number, bw: number): number => {
       const baseH = Math.min(20, bw * 0.24);
       body(x0, cityBase - baseH, x0 + bw, cityBase);
       const cx = x0 + bw / 2, dw = bw * 0.36;
@@ -1130,9 +1142,10 @@ export class Sky {
         body(cx - r, y, cx + r, y + 9);
       }
       body(cx - 1.1, drum - 46, cx + 1.1, drum - 36);
+      return drum - 48;
     };
 
-    const fortress = (x0: number, bw: number) => {
+    const fortress = (x0: number, bw: number): number => {
       const wallH = 18;
       body(x0, cityBase - wallH, x0 + bw, cityBase);
       for (let i = 0; i < 6; i++) {
@@ -1144,6 +1157,7 @@ export class Sky {
         body(tx, cityBase - 42, tx + tw, cityBase);
         pushTri(tx - 2.5, cityBase - 42, tx + tw / 2, cityBase - 62, tx + tw + 2.5, cityBase - 42);
       }
+      return cityBase - 64;
     };
 
     const LANDMARKS = [opera, stairs, bridge, tower, dome, fortress];
@@ -1158,8 +1172,9 @@ export class Sky {
       if (sinceLandmark >= 3 && cx > 26 && (operaPending || rnd() < 0.55)) {
         const bw = Math.min(96, 58 + rnd() * 36);
         if (cx + bw < w - 8) {
-          const pick = operaPending ? opera : LANDMARKS[Math.floor(rnd() * LANDMARKS.length)];
-          pick(cx, bw);
+          const kind = operaPending ? 0 : Math.floor(rnd() * LANDMARKS.length);
+          const top = LANDMARKS[kind](cx, bw);
+          this.skylineMarks.push({ x: cx, w: bw, top, kind });
           operaPending = false;
           cx += bw + 8 + rnd() * 16;
           sinceLandmark = 0;

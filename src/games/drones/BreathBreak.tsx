@@ -13,9 +13,10 @@ interface Props {
   onDone: () => void;
 }
 
-const HALF = 2600;
-// The copy says breathe, the circle says how long: four counts in, six out.
-// Same half for both phases, so each phase's ticks are spread across HALF.
+// Four seconds in, six out: a count is a real second here. The old break ran
+// 2.6 s a side, which made the numbers tick at 650 ms and read as a stutter.
+const IN_MS = 4000;
+const OUT_MS = 6000;
 const IN_COUNTS = 4;
 const OUT_COUNTS = 6;
 const EASE = [0.37, 0, 0.28, 1] as const;
@@ -27,22 +28,22 @@ export default function BreathBreak({ inhale, inhaleSub, exhale, exhaleSub, onDo
   const [count, setCount] = useState(IN_COUNTS);
 
   useEffect(() => {
-    const swap = setTimeout(() => { setOut(true); setCount(OUT_COUNTS); }, HALF);
-    const end = setTimeout(() => done.current(), HALF * 2);
+    const swap = setTimeout(() => { setOut(true); setCount(OUT_COUNTS); }, IN_MS);
+    const end = setTimeout(() => done.current(), IN_MS + OUT_MS);
     return () => { clearTimeout(swap); clearTimeout(end); };
   }, []);
 
   // One tick per count, spread over the phase. Never below one: the last count
   // holds for the rest of the breath instead of showing a zero.
   useEffect(() => {
-    const per = HALF / (out ? OUT_COUNTS : IN_COUNTS);
+    const per = (out ? OUT_MS : IN_MS) / (out ? OUT_COUNTS : IN_COUNTS);
     const id = setInterval(() => setCount(c => (c > 1 ? c - 1 : c)), per);
     return () => clearInterval(id);
   }, [out]);
 
   // In goes wide, out comes back in.
   const target = out ? 0.8 : 1.2;
-  const dur = HALF / 1000;
+  const dur = (out ? OUT_MS : IN_MS) / 1000;
   const emerald = '#34d399';
 
   return (

@@ -182,7 +182,7 @@ export class Engine {
 
   private constructor(
     private container: HTMLElement,
-    config: EngineConfig,
+    private config: EngineConfig,
     gl: WebGL2RenderingContext,
   ) {
     this.gl = gl;
@@ -552,6 +552,7 @@ export class Engine {
     if (!quiet) {
       this.pushPuffSmoke(ox, oy);
       this.pushPuffHeat(ox, oy);
+      this.pushExhaustStream(view, ox, oy);
       this.drawGroundFlash(view, ox, oy);
       this.drawMissiles(view, ox, oy);
       this.fx.drawParticles(this.add, view.particles, this.quality.maxParticles, this.post.isHdr);
@@ -641,6 +642,22 @@ export class Engine {
 
   /** The figure under a finger, if any. Touch is imprecise, so the hit is a wide
    *  distance to the nearest drawn line; the spotlight then covers the figure. */
+  /** The landmark under a press, for the skyline card. */
+  landmarkAt(x: number, y: number) {
+    const base = this.h - HUD_KERB;
+    for (const m of this.sky.landmarks) {
+      if (x < m.x - 4 || x > m.x + m.w + 4) continue;
+      if (y < m.top - 12 || y > base) continue;
+      return {
+        name: this.config.skylineLabels[m.kind] ?? '',
+        x: m.x + m.w / 2,
+        y: m.top,
+        r: Math.max(20, Math.min(54, m.w / 2)),
+      };
+    }
+    return null;
+  }
+
   constellationAt(x: number, y: number) {
     const lst = localSidereal(new Date());
     const w = this.w, h = this.h;
@@ -877,15 +894,12 @@ export class Engine {
         if (p.y >= geo.row0 - HUD_CELL_H / 2) {
           const block = hudCellAt(geo, p.x);
           const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
-          // The nearest square that can still take gas, not the one directly
-          // under the pipe: a full square used to swallow the puff and the
-          // truck kept pouring forever.
+          // The first square that can still take gas, walking from the left
+          // edge like water finding its level. Nearest-to-the-puff filled the
+          // middle first and read as scattered squares, not one pool filling.
           let target = -1;
-          for (let d = 0; d < blocks && lit > 0; d++) {
-            const a = block - d;
-            const b = block + d;
-            if (a >= 0 && a < lit && this.barFill[row * blocks + a] < 0.97) { target = a; break; }
-            if (b >= 0 && b < lit && this.barFill[row * blocks + b] < 0.97) { target = b; break; }
+          for (let a = 0; a < lit; a++) {
+            if (this.barFill[row * blocks + a] < 0.97) { target = a; break; }
           }
           if (target >= 0) {
             const slot = row * blocks + target;
@@ -950,17 +964,9 @@ export class Engine {
     // strip used to fill from the edge before the truck had even driven in.
     if (box.left + box.tw < 10 || box.left > this.w - 10) return;
     const speed = Math.abs(this.truckVx);
-    // A wave starts a pour with a hard deadline. The cells decide how much
-    // exhaust it takes; the clock decides when it stops giving. Four seconds
-    // covers the fill plus the fall of the last puff, and then the pipe is
-    // quiet for the wave.
-    if (view.hud.wave !== this.pourWave) {
-      this.pourWave = view.hud.wave;
-      this.pourUntil = view.now + 4200;
-    }
-    if (view.now > this.pourUntil) { this.truckEmitAcc = 0; return; }
-    // The exhaust is the health display: the truck pours until every square
-    // health allows holds gas, then goes quiet. Driving only makes it denser.
+    // The pipe pours for as long as the bar still has an allowed empty cell:
+    // one continuous stream, not a burst with a deadline. pourUntil is only the
+    // "still pouring" flag the stream is drawn from, re-armed every frame here.
     const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * 20);
     let deficit = 0;
     for (let i = 0; i < lit; i++) {
@@ -968,7 +974,8 @@ export class Engine {
     }
     // Done means done: the strip is filled by the pipe and then holds, so the
     // pipe stops the moment the last square health allows has gas.
-    if (deficit < 0.6) { this.truckEmitAcc = 0; return; }
+    if (deficit < 0.6) { this.truckEmitAcc = 0; this.pourUntil = 0; return; }
+    this.pourUntil = view.now + 120;
     // Slow enough that the strip fills over a couple of seconds. The old rate
     // leaned on most puffs dying in the air: only one in seven reached the bar,
     // so pouring had to be violent to fill anything. Now almost every puff
@@ -1145,6 +1152,60 @@ export class Engine {
         alpha,
       });
     }
+  }
+
+  /**
+   * The pour itself: a short jet from the pipe to the cell being filled, so the
+   * gas is seen travelling instead of appearing. One stream, not a hundred
+   * independent puffs — the puff cloud is the smoke around it.
+   */
+  private pushExhaustStream(view: FrameView, ox: number, oy: number) {
+    if (view.now > this.pourUntil) return;
+    const box = this.truckBox(view);
+    if (!box) return;
+    if (box.left + box.tw < 10 || box.left > this.w - 10) return;
+    const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * 20);
+    if (lit <= 0) return;
+    // The front is the next cell either row still needs: the stream aims at the
+    // gap being filled, and it walks left to right as the pool fills.
+    let front = -1;
+    for (let i = 0; i < lit; i++) {
+      if (this.barFill[i] < 0.97 || this.barFill[20 + i] < 0.97) { front = i; break; }
+    }
+    if (front < 0) return;
+    const geo = hudGeo(this.w, this.h);
+    const facing = this.truckFacing;
+    const sx = box.left + (facing > 0 ? -4 : box.tw + 4);
+    const sy = box.top + box.th * 0.45 - this.truckBounce;
+    const ex = hudCellX(geo, front);
+    const ey = geo.row0 - HUD_CELL_H / 2;
+    const dx = ex - sx;
+    const dy = ey - sy;
+    const dist = Math.hypot(dx, dy) || 1;
+    // The hose sags: a straight line reads as a laser.
+    const bulge = Math.min(26, dist * 0.22) * (facing > 0 ? 1 : -1);
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = sx + dx * t + Math.sin(t * Math.PI) * bulge * 0.35;
+      const y = sy + dy * t - Math.sin(t * Math.PI) * bulge;
+      const flow = 0.55 + 0.45 * Math.sin(view.now * 0.02 + i * 0.9);
+      const size = 7.5 * (1 - t * 0.45);
+      this.add.push({
+        tex: this.glow,
+        x: x + ox, y: y + oy,
+        w: size, h: size,
+        color: i % 2 ? 0xbfdbfe : 0xfff3b0,
+        alpha: 0.20 * flow,
+        hdr: this.post.isHdr ? 1.6 : 1,
+      });
+    }
+    // Landing splash, so the cell itself is where the eye ends.
+    this.add.push({
+      tex: this.glow, x: ex + ox, y: ey + oy,
+      w: 18, h: 14,
+      color: 0xdbeafe, alpha: 0.24, hdr: this.post.isHdr ? 1.8 : 1,
+    });
   }
 
   private pushPuffHeat(ox: number, oy: number) {
@@ -1394,21 +1455,24 @@ export class Engine {
 
     // Two numbers, one column, far left: the enemy flag over the score and the
     // round over the ammo. The gauge gets everything to the right of them.
-    const markX = barL + 14;
-    const numX = barL + 30;
-    // A five-digit score at 22 px would run into the first cell, so the size
-    // steps down only when the width demands it.
-    const scoreSize = hud.score >= 100000 ? 14 : hud.score >= 10000 ? 18 : 22;
+    const markX = barL + 13;
+    const numX = barL + 28;
+    // The score is the record and the ammo is what you are watching, so they do
+    // not wear the same weight: the score steps down and goes quiet, the ammo
+    // stays yellow and stays bright until it is nearly gone.
+    const scoreSize = hud.score >= 100000 ? 13 : hud.score >= 10000 ? 16 : 19;
     if (!view.alert) {
-      const fw = 22, fh = 12, fy = g.row0;
+      const fw = 20, fh = 11, fy = g.row0;
       this.alpha.push({ tex: this.white, x: markX, y: fy - fh / 3, w: fw, h: fh / 3, color: 0xffffff, alpha: 0.3 });
       this.alpha.push({ tex: this.white, x: markX, y: fy, w: fw, h: fh / 3, color: 0x0039a6, alpha: 0.3 });
       this.alpha.push({ tex: this.white, x: markX, y: fy + fh / 3, w: fw, h: fh / 3, color: 0xd52b1e, alpha: 0.3 });
     }
-    this.label(String(hud.score), numX, g.row0, scoreSize, 0xffffff, 1, 'left');
+    this.label(String(hud.score), numX, g.row0, scoreSize, 0xcbd5e1, 1, 'left');
 
-    // The wave alone at the right end: no ghost total behind it.
-    this.label(String(hud.wave), g.waveX, midY, 26, 0xe2e8f0, 1, 'right');
+    // The wave, labelled: a bare number at the end of a bar says nothing about
+    // what it counts. The word is 7 px, the number is the figure.
+    this.label(this.config.waveLabel, g.waveX, midY - 13, 7, 0x64748b, 1, 'right');
+    this.label(String(hud.wave), g.waveX, midY + 4, 21, 0xe2e8f0, 1, 'right');
 
     // Ammo, under the score, on the round: the slot says everything. Out of
     // ammo turns the round and the zero red; there is no separate warning line
@@ -1417,7 +1481,7 @@ export class Engine {
     const ammoColor = ammo <= 5 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffdd00;
     const bullet = this.tex('bullet');
     if (bullet) {
-      const s = 24 / bullet.h;
+      const s = 22 / bullet.h;
       this.alpha.push({
         tex: bullet.tex,
         x: markX,
@@ -1428,9 +1492,17 @@ export class Engine {
         color: ammo === 0 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffffff,
       });
     }
-    this.label(String(ammo), numX, g.row1, 22, ammoColor, 1, 'left');
+    this.label(String(ammo), numX, g.row1, 18, ammoColor, 1, 'left');
 
     // The progress line is the kerb now, drawn with the strip before the fight.
+    // The skyline's landmarks get their names, in tiny type above the roof:
+    // without them the opera is just another silhouette and nobody finds it.
+    for (const m of this.sky.landmarks) {
+      const name = this.config.skylineLabels[m.kind];
+      if (!name) continue;
+      this.label(name, m.x + m.w / 2, m.top - 7, 6, 0x94a3b8, 0.6);
+    }
+
     this.drawWaveCard(view, w, h);
     if (hud.hint) {
       const lines = hud.hint.split('\n');
@@ -1455,15 +1527,10 @@ export class Engine {
     // stepped fill, no wisps, no breathing, no glow. The gas is the reward for
     // getting past wave 5, not the first thing the player sees.
     const retroBar = view.wave <= 5;
-    // One gutter behind the whole run: the gauge is a single bar now, so two
-    // banked panels would draw a seam through the middle of it.
+    // No panel behind the run: the cells are their own frames, and the dark
+    // gutter drew a second, softer bar under them that only added edges.
     const cellTop = g.row0 - HUD_CELL_H / 2;
     const cellBottom = g.row1 + HUD_CELL_H / 2;
-    const bankW = g.per * g.cw + (g.per - 1) * g.gap;
-    this.alpha.push({
-      tex: this.white, x: g.c0L + bankW / 2, y: (cellTop + cellBottom) / 2,
-      w: bankW, h: cellBottom - cellTop, color: 0x0a1120, alpha: 0.5,
-    });
     // The bar is a row of empty boxes. Nothing in them is coloured until the
     // truck's exhaust falls in: the gas is the only colour the bar has, and
     // health decides how many boxes are allowed to hold any.

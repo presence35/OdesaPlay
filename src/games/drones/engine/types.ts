@@ -138,4 +138,6 @@ export interface EngineConfig {
   waveLabel: string;
   /** Last wave of the campaign, so the HUD can say "12 / 21". */
   maxWave: number;
+  /** Names over the skyline's six landmark shapes, in the player's language. */
+  skylineLabels: string[];
 }

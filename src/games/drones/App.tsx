@@ -134,6 +134,7 @@ type SkyCard = { x: number; y: number; r: number } & (
   | { kind: 'sat'; name: string; altKm: number; periodMin: number; incDeg: number }
   | { kind: 'planet'; key: string; alt: number; az: number; dist: number }
   | { kind: 'const'; names: { en: string; uk: string } }
+  | { kind: 'place'; name: string }
 );
 
 /** The pause card's spotlight: the sky goes almost black, with a hole and a
@@ -310,6 +311,26 @@ const SatFall = ({ lines, elapsed }: { lines: string[]; elapsed: () => number })
         </div>
       </div>
     </div>
+  );
+};
+
+// The blackout's cable: a continuous current, not a flicker. More sparks and a
+// shorter run as the wave climbs, so wave 19 reads as a grid under load and
+// wave 2 as a cable barely alive. The label never changes size around it.
+const PowerCurrent = ({ wave }: { wave: number }) => {
+  const t = Math.min(1, Math.max(0, (wave - 1) / 20));
+  const sparks = 1 + Math.round(t * 3);
+  return (
+    <span className="power-wire" style={{ ['--pw' as string]: t.toFixed(2) } as React.CSSProperties}>
+      <span className="power-line" />
+      {Array.from({ length: sparks }, (_, i) => (
+        <span key={i} className="power-spark" style={{
+          ['--dur' as string]: `${(1.75 - t * 0.85 + i * 0.3).toFixed(2)}s`,
+          animationDelay: `${(-i * 0.37).toFixed(2)}s`,
+          opacity: 0.55 + t * 0.45,
+        } as React.CSSProperties} />
+      ))}
+    </span>
   );
 };
 
@@ -859,6 +880,15 @@ export default function App() {
   // The Starlink shell: a train of dots, real sub-points, same rule as the ISS.
   const [starTrain, setStarTrain] = useState(0);
   const starShownRef = useRef(false);
+  // After an outage the train blinks back in at the right edge and leaves: the
+  // link returns, then the shell finishes its pass instead of vanishing.
+  const [starReturn, setStarReturn] = useState(false);
+  const starReturnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const returnStar = () => {
+    setStarReturn(true);
+    if (starReturnTimer.current) clearTimeout(starReturnTimer.current);
+    starReturnTimer.current = setTimeout(() => setStarReturn(false), 3400);
+  };
   useEffect(() => {
     let alive = true;
     let hideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2067,6 +2097,7 @@ export default function App() {
       outOfAmmoLabel: TRANSLATIONS[lang].outOfAmmo,
       waveLabel: TRANSLATIONS[lang].wave,
       maxWave: MAX_WAVE,
+      skylineLabels: TRANSLATIONS[lang].skylineLabels,
     };
 
     (async () => {
@@ -2074,6 +2105,7 @@ export default function App() {
         engine = await Engine.create(parent, engineConfig);
         if (isDestroyed) { engine.destroy(); return; }
         engineRef.current = engine;
+        if (isDebug()) debugProbe('__dronesEngine', engine);
         engineW = Math.max(1, parent.clientWidth);
         engineH = Math.max(1, parent.clientHeight);
         engine.prebakeSky();
@@ -2131,6 +2163,10 @@ export default function App() {
           }
           const figure = engine?.constellationAt(ex, ey) ?? null;
           if (figure) return { kind: 'const', names: figure.names, x: figure.x, y: figure.y, r: figure.r };
+          // The skyline is the last thing tried: it sits under everything, and
+          // its card is the one that names the shape you have been looking at.
+          const mark = engine?.landmarkAt(ex, ey) ?? null;
+          if (mark) return { kind: 'place', name: mark.name, x: mark.x, y: mark.y, r: mark.r };
           return null;
         };
         const down = (e: PointerEvent) => {
@@ -2416,7 +2452,7 @@ export default function App() {
           g.fakeActive = false;
           g.disruptKind = null;
           setDisruptionKind(null);
-          if (finished === 'starlink') setStarlinkOut(false);
+          if (finished === 'starlink') { setStarlinkOut(false); returnStar(); }
           // The false calm: spawns stop for three seconds, then the fake-out.
           // Whatever is already in the air keeps falling — clearing the sky
           // looked like a bug, not a beat.
@@ -4330,6 +4366,7 @@ export default function App() {
                 <div className="font-mono text-[10px] font-black uppercase tracking-[0.22em] text-cyan-300">
                   {skyCard.kind === 'moon' ? t.moonTitle
                     : skyCard.kind === 'sat' ? skyCard.name
+                      : skyCard.kind === 'place' ? skyCard.name
                       : skyCard.kind === 'planet' ? (lang === 'uk' ? PLANET_NAMES[skyCard.key].uk : PLANET_NAMES[skyCard.key].en)
                         : (lang === 'uk' ? skyCard.names.uk : skyCard.names.en)}
                 </div>
@@ -4361,6 +4398,11 @@ export default function App() {
                       {skyCard.dist.toFixed(2)} {t.planetAu} {t.planetFromEarth}
                     </div>
                     <div className="mt-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">{t.planetNaked}</div>
+                  </>
+                ) : skyCard.kind === 'place' ? (
+                  <>
+                    <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.placeReal}</div>
+                    <div className="mt-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">{t.placeHint}</div>
                   </>
                 ) : (
                   <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.constReal}</div>
@@ -4567,8 +4609,8 @@ export default function App() {
               key={`star-${starTrain}`}
               data-sat={starTrain > 1 ? `STARLINK ×${starTrain}` : 'STARLINK'}
               initial={{ left: '12%' }}
-              animate={{ left: '86%' }}
-              transition={{ duration: 47, ease: 'linear' }}
+              animate={{ left: '104%' }}
+              transition={{ duration: 51, ease: 'linear' }}
               className="pointer-events-none absolute top-[21%] z-[17] will-change-[left]"
             >
               {/* A short trail reads as motion; one object alone could be a star. */}
@@ -4577,19 +4619,39 @@ export default function App() {
                 transition={{ duration: 5.2, repeat: Infinity, ease: 'easeInOut' }}>
                 <SatGlyph width={36} />
               </motion.span>
-              <span className="absolute -left-10 bottom-full mb-1 flex items-center gap-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
-                <UaFlag />
-                STARLINK{starTrain > 1 ? ` ×${starTrain}` : ''}
+              <span className="absolute -left-8 bottom-full mb-1 flex w-[104px] flex-col items-stretch">
+                {/* The × is a roof over the words, the way the mark it comes
+                    from is: wide, thin, and quieter than the label. */}
+                <svg viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true"
+                  className="mb-[2px] block h-[9px] w-full text-slate-200/35">
+                  <path d="M2 10 L98 2 M2 2 L98 10" stroke="currentColor" strokeWidth="1.6"
+                    vectorEffect="non-scaling-stroke" />
+                </svg>
+                <span className="flex items-center justify-center gap-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
+                  <UaFlag />
+                  STARLINK{starTrain > 1 ? ` ×${starTrain}` : ''}
+                </span>
               </span>
             </motion.div>
           )}
-          {satPass && !starlinkOut && gameState === 'playing' && (
+          {starReturn && gameState === 'playing' && (
+            <motion.div
+              key={`star-back-${Math.random()}`}
+              initial={{ left: '88%', opacity: 0 }}
+              animate={{ left: '108%', opacity: [0, 1, 0.4, 0.95, 0.15, 0] }}
+              transition={{ left: { duration: 3.4, ease: 'linear' }, opacity: { duration: 3.4, times: [0, 0.18, 0.46, 0.64, 0.86, 1] } }}
+              className="pointer-events-none absolute top-[21%] z-[17] will-change-[left]"
+            >
+              <SatGlyph width={36} />
+            </motion.div>
+          )}
+          {satPass && gameState === 'playing' && (
             <motion.div
               key={satPass}
               data-sat={satPass}
-              initial={{ left: '4%' }}
-              animate={{ left: '92%' }}
-              transition={{ duration: 50, ease: 'linear' }}
+              initial={{ left: '-6%' }}
+              animate={{ left: '104%' }}
+              transition={{ duration: 52, ease: 'linear' }}
               className="pointer-events-none absolute top-[34%] z-[18] will-change-[left]"
             >
               <span className="absolute -left-10 top-1/2 h-px w-10 -translate-y-1/2 bg-gradient-to-r from-transparent to-slate-200/45" />
@@ -4664,14 +4726,14 @@ export default function App() {
                       </span>
                     </>
                   ) : (
-                    // A snapped cable either side of the words: the bolt frames
-                    // the message, it does not compete with the sky.
+                    // A current running the width of the bar behind the words:
+                    // the grid is under load, and the load is what you see.
                     <>
-                      <BoltLine className="h-4 min-w-0 flex-1" />
-                      <span className="shrink-0 whitespace-nowrap font-mono text-sm font-black uppercase tracking-widest">
+                      <PowerCurrent wave={game.current.wave} />
+                      <span className="shrink-0 whitespace-nowrap px-2 font-mono text-sm font-black uppercase tracking-widest">
                         {t.blackout}
                       </span>
-                      <BoltLine className="h-4 min-w-0 flex-1" />
+                      <PowerCurrent wave={game.current.wave} />
                     </>
                   )}
                 </div>
