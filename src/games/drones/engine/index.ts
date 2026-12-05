@@ -202,7 +202,7 @@ export class Engine {
     this.governor = new QualityGovernor(tier, () => performance.now(), tier);
     this.text = new TextCache(gl, Math.max(3, this.quality.dpr));
     this.post = new PostFX(gl, 1, 1, this.quality.hdr, this.quality.bloomLevels);
-    this.sky = new Sky(gl, this.quality, () => {});
+    this.sky = new Sky(gl, this.quality);
     const atlases = bakeGpuAtlases(gl, this.quality.explosionCell);
     this.explosionAtlas = atlases.fire;
     this.explosionAtlasRetro = atlases.fireRetro;
@@ -265,7 +265,7 @@ export class Engine {
     this.white = whiteTexture(gl);
     this.text = new TextCache(gl, Math.max(3, this.quality.dpr));
     this.post = new PostFX(gl, this.canvas.width, this.canvas.height, this.quality.hdr, this.quality.bloomLevels);
-    this.sky = new Sky(gl, this.quality, () => {});
+    this.sky = new Sky(gl, this.quality);
     const atlases = bakeGpuAtlases(gl, this.quality.explosionCell);
     this.explosionAtlas = atlases.fire;
     this.explosionAtlasRetro = atlases.fireRetro;
@@ -376,7 +376,6 @@ export class Engine {
 
   prebakeSky() {
     this.sky.ensureNormal(this.w, this.h);
-    this.sky.prebake('blackout', this.w, this.h);
   }
 
   setEvent(kind: SkyEventKind | null) {

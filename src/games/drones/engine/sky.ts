@@ -89,7 +89,6 @@ in vec2 vUV;
 uniform float uAspect;
 uniform float uSeed;
 uniform float uWave;
-uniform float uBlackout;
 uniform float uTilt;
 // The band's palette, one set per sky: rim, body, core, and the two cosmic
 // cloud hues. Picking these in JS keeps the four references (indigo, rust,
@@ -112,12 +111,6 @@ void main() {
 
   // Near-black sky slightly brighter near the upper dome.
   vec3 col = mix(vec3(3.0, 6.0, 14.0), vec3(8.0, 14.0, 30.0), uv.y) / 255.0;
-
-  // One sky, two exposures. The blackout used to bake a different band from a
-  // different seed, so cutting the lights swapped the picture instead of
-  // brightening it: two random skies, not one sky seen with the city dark.
-  float night = step(0.5, uBlackout);
-  float boost = mix(1.0, 2.6, night);
 
   {
     float t = clamp((uWave - 1.0) / 20.0, 0.0, 1.0);
@@ -189,19 +182,17 @@ void main() {
     vec3 sky = mix(uEdge * 0.35, uMid, smoothstep(0.0, 0.35, dens));
     sky = mix(sky, body, smoothstep(0.20, 0.70, dens));
     sky = mix(sky, uCore, smoothstep(0.60, 1.0, dens));
-    col += sky * dens * (0.16 + t * 0.62) * boost;
-    col += uCore * hot * (0.10 + t * 0.34) * boost;
+    col += sky * dens * (0.16 + t * 0.62);
+    col += uCore * hot * (0.10 + t * 0.34);
     // The knot is part of the band, not a body in front of it: masked to the
     // gas and coloured by the clouds. As a free Gaussian of uCore it read as a
     // sun parked in the middle of the frame, and the game already has a moon.
     float coreIn = smoothstep(0.04, 0.40, max(dens, halo * 0.60));
-    col += body * coreBlob * coreIn * (0.55 + t * 0.60) * boost * 0.55;
+    col += body * coreBlob * coreIn * (0.55 + t * 0.60) * 0.55;
 
     vec4 gems = bandGems(bp, uSeed + 3.0);
     col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.15, 0.85, spine) * (1.0 - rift * 0.9));
   }
-  // With the city dark the eye adapts: the same sky lifts, it does not change.
-  col *= mix(1.0, 1.55, night);
 
   // 8-bit dither. The dust band is a very dark, very smooth gradient, and once
   // it is quantised into a texture it grows contour lines that read as a huge
@@ -215,7 +206,6 @@ const SKY_PORTAL_FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
 uniform sampler2D uNormalSky;
-uniform sampler2D uBlackoutSky;
 uniform float uAspect;
 uniform float uTime;
 uniform float uSkyTurn;
@@ -348,10 +338,13 @@ void main() {
   vec3 finalSky = normalCol;
 
   if (uBlackoutFade > 0.001) {
-    vec2 drift = vec2(sin(uTime * 0.19) * 0.011, cos(uTime * 0.13) * 0.008);
-    vec2 bUV = clamp((skyUV - 0.5) / 1.06 + 0.5 + drift, 0.0, 1.0);
-    vec3 blackCol = texture(uBlackoutSky, bUV).rgb;
-    finalSky = mix(normalCol, blackCol, uBlackoutFade);
+    // One bake, two exposures. The bake holds the nebula at its richest; the
+    // blackout is that same picture lifted, not a second picture. The base
+    // gradient is rebuilt here so only the gas is boosted — multiplying the
+    // whole texture would turn the empty sky grey.
+    vec3 base = mix(vec3(3.0, 6.0, 14.0), vec3(8.0, 14.0, 30.0), 1.0 - skySpin.y) / 255.0;
+    vec3 lifted = base * 1.55 + (normalCol - base) * 4.03;
+    finalSky = mix(normalCol, lifted, uBlackoutFade);
   }
 
   outColor = vec4((finalSky * horizonMask + portalGlow) * uDim, 1.0);
@@ -544,7 +537,6 @@ export class Sky {
   private skylineProg: WebGLProgram;
 
   private normalTarget: RenderTarget | null = null;
-  private blackoutTarget: RenderTarget | null = null;
 
   private normalW = 0;
   private normalH = 0;
@@ -579,9 +571,9 @@ export class Sky {
   private blastVec = new Float32Array(16);
   private shakeVec = new Float32Array(16);
 
-  private uBake: { aspect: WebGLUniformLocation | null; seed: WebGLUniformLocation | null; wave: WebGLUniformLocation | null; blackout: WebGLUniformLocation | null; tilt: WebGLUniformLocation | null; band: WebGLUniformLocation | null; arrange: WebGLUniformLocation | null; edge: WebGLUniformLocation | null; mid: WebGLUniformLocation | null; core: WebGLUniformLocation | null; cloudA: WebGLUniformLocation | null; cloudB: WebGLUniformLocation | null };
+  private uBake: { aspect: WebGLUniformLocation | null; seed: WebGLUniformLocation | null; wave: WebGLUniformLocation | null; tilt: WebGLUniformLocation | null; band: WebGLUniformLocation | null; arrange: WebGLUniformLocation | null; edge: WebGLUniformLocation | null; mid: WebGLUniformLocation | null; core: WebGLUniformLocation | null; cloudA: WebGLUniformLocation | null; cloudB: WebGLUniformLocation | null };
   private uSky: {
-    normalSky: WebGLUniformLocation | null; blackoutSky: WebGLUniformLocation | null;
+    normalSky: WebGLUniformLocation | null;
     aspect: WebGLUniformLocation | null; time: WebGLUniformLocation | null;
     turn: WebGLUniformLocation | null;
     dim: WebGLUniformLocation | null;
@@ -615,7 +607,6 @@ export class Sky {
   constructor(
     private gl: WebGL2RenderingContext,
     private quality: QualitySettings,
-    private onBaked: () => void,
   ) {
     this.quad = fullscreenQuad(gl);
     this.bakeProg = createProgram(gl, FULLSCREEN_VS, NEBULA_BAKE_FS);
@@ -628,7 +619,6 @@ export class Sky {
       aspect: gl.getUniformLocation(this.bakeProg, 'uAspect'),
       seed: gl.getUniformLocation(this.bakeProg, 'uSeed'),
       wave: gl.getUniformLocation(this.bakeProg, 'uWave'),
-      blackout: gl.getUniformLocation(this.bakeProg, 'uBlackout'),
       tilt: gl.getUniformLocation(this.bakeProg, 'uTilt'),
       band: gl.getUniformLocation(this.bakeProg, 'uBand'),
       arrange: gl.getUniformLocation(this.bakeProg, 'uArrange'),
@@ -640,7 +630,6 @@ export class Sky {
     };
     this.uSky = {
       normalSky: gl.getUniformLocation(this.skyPortalProg, 'uNormalSky'),
-      blackoutSky: gl.getUniformLocation(this.skyPortalProg, 'uBlackoutSky'),
       aspect: gl.getUniformLocation(this.skyPortalProg, 'uAspect'),
       time: gl.getUniformLocation(this.skyPortalProg, 'uTime'),
       turn: gl.getUniformLocation(this.skyPortalProg, 'uSkyTurn'),
@@ -730,8 +719,6 @@ export class Sky {
 
   setQuality(q: QualitySettings) {
     this.quality = q;
-    destroyTarget(this.gl, this.blackoutTarget);
-    this.blackoutTarget = null;
     this.starKey = '';
   }
 
@@ -808,7 +795,7 @@ export class Sky {
     };
   }
 
-  private bakeTexture(target: RenderTarget | null, bw: number, bh: number, blackout: boolean): RenderTarget {
+  private bakeTexture(target: RenderTarget | null, bw: number, bh: number): RenderTarget {
     const gl = this.gl;
     if (!target || target.w !== bw || target.h !== bh) {
       destroyTarget(gl, target);
@@ -822,10 +809,8 @@ export class Sky {
     gl.useProgram(this.bakeProg);
     gl.bindVertexArray(this.quad.vao);
     gl.uniform1f(this.uBake.aspect, bw / Math.max(1, bh));
-    // One seed for both exposures: the blackout is the same sky, brighter.
     gl.uniform1f(this.uBake.seed, this.seed);
     gl.uniform1f(this.uBake.wave, MAX_SKY_WAVE);
-    gl.uniform1f(this.uBake.blackout, blackout ? 1 : 0);
     gl.uniform3f(this.uBake.band, band.tilt, band.offset, band.width);
     gl.uniform1f(this.uBake.arrange, this.styleSeed);
     gl.uniform3fv(this.uBake.edge, pal.edge);
@@ -843,12 +828,6 @@ export class Sky {
     return target;
   }
 
-  prebake(kind: SkyEventKind, w = 430, h = 932) {    if (kind !== 'blackout' || this.blackoutTarget) return;
-    const { bw, bh } = this.bakeDimensions(w, h);
-    this.blackoutTarget = this.bakeTexture(this.blackoutTarget, bw, bh, true);
-    this.onBaked();
-  }
-
   setEvent(kind: SkyEventKind | null) {
     this.event = kind;
   }
@@ -859,7 +838,8 @@ export class Sky {
     // A new run gets a new sky. The seed used to be per engine, so every run in
     // a session opened on the same galaxy, and the palette was keyed to the
     // wave, so wave 1 looked identical run after run. Re-roll both and drop the
-    // baked frame; the next update bakes the new one.
+    // baked frame; the next update bakes the new one. There is only one texture
+    // now, so a re-roll cannot leave a stale blackout behind.
     this.seed = Math.floor(Math.random() * 997);
     this.styleSeed = Math.floor(Math.random() * 4);
   }
@@ -875,7 +855,7 @@ export class Sky {
   ensureNormal(w: number, h: number) {
     const { bw, bh } = this.bakeDimensions(w, h);
     if (this.normalTarget && bw === this.normalW && bh === this.normalH) return;
-    this.normalTarget = this.bakeTexture(this.normalTarget, bw, bh, false);
+    this.normalTarget = this.bakeTexture(this.normalTarget, bw, bh);
     this.normalW = bw;
     this.normalH = bh;
   }
@@ -1217,9 +1197,6 @@ export class Sky {
     this.ensureNormal(w, h);
     this.ensureStars(w, h, wave);
     this.ensureSkyline(w, h);
-    if (this.event === 'blackout' && !this.blackoutTarget) {
-      this.prebake('blackout', w, h);
-    }
     const target = this.event ? 1 : 0;
     const step = Math.min(1, Math.max(0, dt) / EVENT_FADE_MS);
     if (this.fade < target) this.fade = Math.min(target, this.fade + step);
@@ -1268,9 +1245,6 @@ export class Sky {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.normalTarget.tex);
     gl.uniform1i(this.uSky.normalSky, 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, (this.blackoutTarget ?? this.normalTarget).tex);
-    gl.uniform1i(this.uSky.blackoutSky, 1);
 
     gl.uniform1f(this.uSky.aspect, aspect);
     gl.uniform1f(this.uSky.time, now * 0.001);
@@ -1425,7 +1399,6 @@ export class Sky {
   destroy() {
     const gl = this.gl;
     destroyTarget(gl, this.normalTarget);
-    destroyTarget(gl, this.blackoutTarget);
     gl.deleteBuffer(this.quad.buffer);
     gl.deleteVertexArray(this.quad.vao);
     gl.deleteBuffer(this.starBuf);

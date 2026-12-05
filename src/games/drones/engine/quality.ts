@@ -24,7 +24,9 @@ const TIERS: Record<QualityTier, QualitySettings> = {
   ultra: {
     tier: 'ultra',
     dpr: 3.0,
-    skySize: 1024,
+    // 1024 stretched over a 1688-tall device buffer was a 1.6x upscale: the
+    // band read soft next to the stars, which are drawn at screen resolution.
+    skySize: 1280,
     hdr: true,
     bloomLevels: 4,
     portalOctaves: 6,
@@ -37,7 +39,7 @@ const TIERS: Record<QualityTier, QualitySettings> = {
   top: {
     tier: 'top',
     dpr: 2.0,
-    skySize: 960,
+    skySize: 1152,
     hdr: true,
     bloomLevels: 3,
     portalOctaves: 4,

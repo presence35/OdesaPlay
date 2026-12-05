@@ -134,7 +134,6 @@ const page = `<!doctype html>
     <label>samples</label>
     <input id="count" type="range" min="1" max="4" value="3" />
     <span id="countVal" style="font-size:10px;color:#67e8f9">3</span>
-    <button id="blackout">blackout</button>
     <button id="reroll">re-roll</button>
   </div>
 </header>
@@ -144,7 +143,8 @@ const page = `<!doctype html>
   <code>src/games/drones/engine/sky.ts</code>, fed the same uniforms the game feeds it: one seed, the run's band
   (tilt, offset, half-thickness), the arrangement index and its palette. What you see is what the bake produces —
   stars, moon and skyline are separate passes and are not in these samples.
-  <b>Blackout</b> is the same shader at the brighter exposure, not a second bake.
+  The blackout is not here because it is no longer a second bake: the game shows this same texture at a brighter
+  exposure in the display pass.
 </div>
 
 <div id="out"></div>
@@ -172,7 +172,7 @@ const ARRANGEMENTS = [
 
 const W = 300, H = 650;
 
-const state = { perRow: 3, blackout: false, seeds: ARRANGEMENTS.map(() => []) };
+const state = { perRow: 3, seeds: ARRANGEMENTS.map(() => []) };
 
 function compile(gl, type, src) {
   const s = gl.createShader(type);
@@ -203,7 +203,7 @@ function setup() {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  for (const name of ['uAspect', 'uSeed', 'uWave', 'uBlackout', 'uTilt', 'uBand', 'uArrange',
+  for (const name of ['uAspect', 'uSeed', 'uWave', 'uTilt', 'uBand', 'uArrange',
     'uEdge', 'uMid', 'uCore', 'uCloudA', 'uCloudB']) {
     uniforms[name] = gl.getUniformLocation(prog, name);
   }
@@ -234,7 +234,6 @@ function draw(canvas, seed, styleSeed) {
   local.uniform1f(local.getUniformLocation(p, 'uAspect'), canvas.width / canvas.height);
   local.uniform1f(local.getUniformLocation(p, 'uSeed'), seed);
   local.uniform1f(local.getUniformLocation(p, 'uWave'), MAX_SKY_WAVE);
-  local.uniform1f(local.getUniformLocation(p, 'uBlackout'), state.blackout ? 1 : 0);
   local.uniform1f(local.getUniformLocation(p, 'uTilt'), band.tilt);
   local.uniform3f(local.getUniformLocation(p, 'uBand'), band.tilt, band.offset, band.width);
   local.uniform1f(local.getUniformLocation(p, 'uArrange'), styleSeed);
@@ -283,11 +282,6 @@ function render() {
 document.getElementById('count').addEventListener('input', (e) => {
   state.perRow = Number(e.target.value);
   document.getElementById('countVal').textContent = String(state.perRow);
-  render();
-});
-document.getElementById('blackout').addEventListener('click', (e) => {
-  state.blackout = !state.blackout;
-  e.currentTarget.classList.toggle('on', state.blackout);
   render();
 });
 document.getElementById('reroll').addEventListener('click', () => {
