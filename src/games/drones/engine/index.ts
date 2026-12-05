@@ -123,6 +123,9 @@ export class Engine {
   private moonIllum = 0;
   private moonWaxing = true;
   private moonTier: 0 | 1 | 2 = 2;
+  /** Blast light caught on the moon, 0-1: hit hard by a blast, then fades. */
+  private moonFlare = 0;
+  private moonFlareWall = 0;
   /** When the last truck puff landed in each health cell (20 blue + 20 yellow). */
   private barLand = new Array(40).fill(0);
   /** How much gas each health cell holds, 0-1. The truck's exhaust feeds it. */
@@ -782,19 +785,24 @@ export class Engine {
       this.alpha.push({ tex: this.glow, x, y, w: d * 2.1, h: d * 2.1, color: 0xfffdf2, alpha: 0.42 * night });
       this.alpha.push({ tex: this.glow, x, y, w: d * 6.5, h: d * 6.5, color: 0xcfdcff, alpha: 0.13 * night });
     }
-    // Blast light lands on the moon, the way it does on the skyline, but
-    // softer: the disc is 380,000 km away and only its lit face can take it.
-    let rim = 0;
+    // Blast light lands on the moon, the way it does on the skyline, but the
+    // moon keeps it: a hit blooms on the lit limb and then fades over about a
+    // second instead of dying with the blast. At 0.2 alpha it was invisible.
+    let hit = 0;
     for (const b of view.blasts) {
       const age = view.now - b.born;
-      if (age < 0 || age > 700) continue;
+      if (age < 0 || age > 900) continue;
       const dd = Math.hypot(b.x - x, b.y - y);
-      rim += (1 - age / 700) * Math.exp(-dd / (w * 0.30));
+      hit += (1 - age / 900) * Math.exp(-dd / (w * 0.34));
     }
-    rim = Math.min(1, rim);
+    hit = Math.min(1, hit);
+    const dt = Math.min(0.1, Math.max(0, (wall - this.moonFlareWall) / 1000));
+    this.moonFlareWall = wall;
+    this.moonFlare = Math.max(hit, this.moonFlare * Math.exp(-dt * 2.0));
+    const rim = this.moonFlare;
     if (rim > 0.01) {
-      this.alpha.push({ tex: this.glow, x, y, w: d * 2.2, h: d * 2.2, color: 0xffc27a, alpha: 0.20 * rim });
-      this.alpha.push({ tex: this.glow, x, y, w: d * 4.6, h: d * 4.6, color: 0xff9d5c, alpha: 0.08 * rim });
+      this.alpha.push({ tex: this.glow, x, y, w: d * 2.4, h: d * 2.4, color: 0xffd79a, alpha: 0.42 * rim, hdr: hdr ? 1.6 : 1 });
+      this.alpha.push({ tex: this.glow, x, y, w: d * 5.4, h: d * 5.4, color: 0xff9d5c, alpha: 0.20 * rim, hdr: hdr ? 1.3 : 1 });
     }
     this.alpha.push({ tex: tex.tex, x, y, w: d, h: d, alpha: a });
   }

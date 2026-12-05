@@ -106,7 +106,14 @@ export const buildManifest = (wave: number, pressure: number, tier = 0): DroneSp
   const totalW = pool.reduce((s, k) => s + weight(k), 0);
 
   // Wave 1 is a fixed ten-target lesson, independent of tier.
-  let size = wave === 1 ? 10 : 10 + Math.floor(wave * 3) + tier * 3;
+  //
+  // Volume is no longer the ramp. The old 10 + 3*wave made wave 21 a 73-drone
+  // slog, and a clean run was 25-30 minutes to reach the last scene - far too
+  // long for someone who is not a gamer. A wave is now 10-24 targets and the
+  // depth lives in composition and speed, so the whole campaign lands near
+  // five minutes from wave 1. A good player still gets the longer, denser
+  // version: tier adds targets on top of the curve.
+  let size = wave === 1 ? 10 : 10 + Math.floor(wave * 0.7) + tier * 2;
   // Event waves already cost ~18 s of interruption (reveal, calm, surge), so
   // they carry fewer targets — wave 5 was the first place that stacked up.
   const eventWave = wave === 2 || wave === 3 || (wave >= 5 && wave % 3 === 2);

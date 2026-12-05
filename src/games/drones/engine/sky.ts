@@ -191,9 +191,11 @@ void main() {
     sky = mix(sky, uCore, smoothstep(0.60, 1.0, dens));
     col += sky * dens * (0.16 + t * 0.62) * boost;
     col += uCore * hot * (0.10 + t * 0.34) * boost;
-    // The core itself: warm, compact, and the one thing the eye lands on.
-    col += uCore * coreBlob * (0.35 + t * 0.55) * boost * 0.55;
-    col += uEdge * coreBlob * 0.18 * boost;
+    // The knot is part of the band, not a body in front of it: masked to the
+    // gas and coloured by the clouds. As a free Gaussian of uCore it read as a
+    // sun parked in the middle of the frame, and the game already has a moon.
+    float coreIn = smoothstep(0.04, 0.40, max(dens, halo * 0.60));
+    col += body * coreBlob * coreIn * (0.55 + t * 0.60) * boost * 0.55;
 
     vec4 gems = bandGems(bp, uSeed + 3.0);
     col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.15, 0.85, spine) * (1.0 - rift * 0.9));
