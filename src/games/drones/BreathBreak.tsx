@@ -14,18 +14,31 @@ interface Props {
 }
 
 const HALF = 2600;
+// The copy says breathe, the circle says how long: four counts in, six out.
+// Same half for both phases, so each phase's ticks are spread across HALF.
+const IN_COUNTS = 4;
+const OUT_COUNTS = 6;
 const EASE = [0.37, 0, 0.28, 1] as const;
 
 export default function BreathBreak({ inhale, inhaleSub, exhale, exhaleSub, onDone }: Props) {
   const done = useRef(onDone);
   done.current = onDone;
   const [out, setOut] = useState(false);
+  const [count, setCount] = useState(IN_COUNTS);
 
   useEffect(() => {
-    const swap = setTimeout(() => setOut(true), HALF);
+    const swap = setTimeout(() => { setOut(true); setCount(OUT_COUNTS); }, HALF);
     const end = setTimeout(() => done.current(), HALF * 2);
     return () => { clearTimeout(swap); clearTimeout(end); };
   }, []);
+
+  // One tick per count, spread over the phase. Never below one: the last count
+  // holds for the rest of the breath instead of showing a zero.
+  useEffect(() => {
+    const per = HALF / (out ? OUT_COUNTS : IN_COUNTS);
+    const id = setInterval(() => setCount(c => (c > 1 ? c - 1 : c)), per);
+    return () => clearInterval(id);
+  }, [out]);
 
   // In goes wide, out comes back in.
   const target = out ? 0.8 : 1.2;
@@ -95,6 +108,18 @@ export default function BreathBreak({ inhale, inhaleSub, exhale, exhaleSub, onDo
             transition={{ duration: dur, ease: EASE }}
             style={{ background: 'radial-gradient(ellipse, rgba(220,255,240,0.55), transparent 70%)', filter: 'blur(2px)' }}
           />
+          {/* The count, in the circle, riding the orb's own breath: it shrinks
+              with the exhale because it is part of the orb, not a label over it. */}
+          <motion.span
+            key={count}
+            initial={{ opacity: 0, scale: 0.82 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.22, ease: 'easeOut' }}
+            className="absolute inset-0 flex items-center justify-center font-mono text-4xl font-black tabular-nums"
+            style={{ color: '#ecfdf5', textShadow: '0 2px 16px rgba(6,78,59,0.95)' }}
+          >
+            {count}
+          </motion.span>
         </motion.div>
       </div>
 
