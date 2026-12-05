@@ -53,9 +53,11 @@ const RESUME_RAMP_MS = 1200;
 const TRUCK_DRIVE_SPEED = 520;
 const TRUCK_BODY_W = 534 * TRUCK_SCALE;
 const MUZZLE_DIST = 30;
-// Pintle mount on the bed rail: source x 140, y 96 on the 534x265 body.
-const gunPivotAt = (w: number, h: number, offsetX = 0) => ({
-  x: w / 2 - (534 * TRUCK_SCALE) / 2 + 140 * TRUCK_SCALE + offsetX,
+// Pintle mount on the bed rail: source x 140, y 96 on the 534x265 body. The rig
+// mirrors when it drives the other way, so the pivot has to mirror with it —
+// unmirrored, the muzzle sat on the cab and shots left through the windscreen.
+const gunPivotAt = (w: number, h: number, offsetX = 0, face = 1) => ({
+  x: w / 2 - (534 * TRUCK_SCALE) / 2 + (face < 0 ? 534 - 140 : 140) * TRUCK_SCALE + offsetX,
   y: h - TRUCK_BOTTOM_GAP - TRUCK_IMG_H * TRUCK_SCALE + 96 * TRUCK_SCALE,
 });
 
@@ -2242,7 +2244,7 @@ export default function App() {
         const assisted = !!helper && g.wave === 1 && g.tutorialStreak < 3
           && Math.hypot(tx - helper.x, ty - helper.y) <= 46;
         if (assisted && helper) { tx = helper.x; ty = helper.y; }
-        const pivot = gunPivotAt(w, h, g.truckX);
+        const pivot = gunPivotAt(w, h, g.truckX, g.truckFace);
         const angle = Math.atan2(ty - pivot.y, tx - pivot.x);
         const startX = pivot.x + Math.cos(angle) * MUZZLE_DIST;
         const startY = pivot.y + Math.sin(angle) * MUZZLE_DIST;
@@ -2635,7 +2637,7 @@ export default function App() {
             if (!target || e.y > target.y) target = e;
           }
           if (target) {
-            const pivot = gunPivotAt(w, h, g.truckX);
+            const pivot = gunPivotAt(w, h, g.truckX, g.truckFace);
             const gx = pivot.x;
             const gy = pivot.y - MUZZLE_DIST;
             let lead = 0;
@@ -2663,7 +2665,10 @@ export default function App() {
           // a moment — a card owed, a hold, the portal's reveal, the false calm —
           // but a gate that waits with an empty sky for six seconds is a wedge,
           // and the player reads it as the game having nothing left to say.
-          if (g.enemies.length === 0
+          //
+          // The Starlink fall is exempt: eight seconds of an empty sky is the
+          // cutscene, and clearing the hold here killed the portal outright.
+          if (g.holdKind !== 'starlink' && g.enemies.length === 0
             && (g.cardPending > 0 || g.holdKind || g.disruptKind || timeMs < g.calmUntil)) {
             if (g.stallSince === 0) g.stallSince = timeMs;
             if (timeMs - g.stallSince > 6000) {
@@ -4518,10 +4523,10 @@ export default function App() {
             <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[45] flex justify-center">
               <div className="flex h-[52px] w-full items-center justify-between gap-3 border-t-2 border-red-500/70 bg-slate-950/90 px-2 text-red-200">
                 <BoltLine className="h-3.5 w-10 shrink-0" />
-                <span className="min-w-0 flex-1 truncate text-center font-mono text-[10px] font-black uppercase tracking-wide">
+                <span className="min-w-0 flex-1 truncate text-center font-mono text-sm font-black uppercase tracking-wide">
                   {t.powerWarn}
                 </span>
-                <span className="shrink-0 font-mono text-xl font-black leading-none tabular-nums text-red-300">
+                <span className="shrink-0 font-mono text-2xl font-black leading-none tabular-nums text-red-300">
                   {powerWarn}
                 </span>
               </div>

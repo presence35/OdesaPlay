@@ -490,6 +490,9 @@ export class Engine {
       w, h, this.dpr, view.now, view.blackout, this.post.isHdr,
       view.portalPos, view.spawnPulses, view.blasts,
       view.groundHits ?? [], view.wave, view.skyTurn ?? view.now,
+      // A card is open: the hole in the spotlight should show the figures, not
+      // full-brightness dust. Dimming the sky is what stops it reading as a sun.
+      view.quiet ? 0.42 : 1,
     );
 
     this.alpha.begin();
@@ -499,7 +502,7 @@ export class Engine {
     // as a ground marker you were supposed to understand; the one thing at the
     // bottom of the screen the eye follows is the wave, so the line says how
     // much of it is left.
-    this.alpha.push({ tex: this.white, x: w / 2, y: h - HUD_KERB, w, h: 3, color: 0x0f1b2b, alpha: 0.95 });
+    this.alpha.push({ tex: this.white, x: w / 2, y: h - HUD_KERB, w, h: 3, color: 0x24334d, alpha: 1 });
     if (view.hud.waveTargets > 0) {
       const prog = Math.max(0, Math.min(1, view.hud.waveKills / view.hud.waveTargets));
       if (prog > 0.001) {

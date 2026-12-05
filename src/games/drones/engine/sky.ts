@@ -218,6 +218,9 @@ uniform float uAspect;
 uniform float uTime;
 uniform float uSkyTurn;
 uniform float uBlackoutFade;
+// Dims the whole sky when a card is open: the spotlight's hole would otherwise
+// show full-brightness dust and read as a white sun.
+uniform float uDim;
 uniform float uPortalFade;
 uniform vec2 uPortalUV;      // screen-space (0..1, y=0 top)
 uniform float uPortalRadius; // normalized to height
@@ -349,7 +352,7 @@ void main() {
     finalSky = mix(normalCol, blackCol, uBlackoutFade);
   }
 
-  outColor = vec4(finalSky * horizonMask + portalGlow, 1.0);
+  outColor = vec4((finalSky * horizonMask + portalGlow) * uDim, 1.0);
 }`;
 
 const STARS_VS = `#version 300 es
@@ -444,8 +447,9 @@ uniform float uPortalFade;
 uniform vec2 uPortalUV;
 uniform float uPortalRadius;
 uniform float uPortalLensing;
+uniform vec2 uNudge;
 void main() {
-  vec2 uv = aPos;
+  vec2 uv = aPos + uNudge;
   if (uPortalFade > 0.001 && uPortalLensing > 0.5) {
     vec2 d = (uv - uPortalUV) * vec2(uAspect, 1.0);
     float r = length(d);
@@ -578,6 +582,7 @@ export class Sky {
     normalSky: WebGLUniformLocation | null; blackoutSky: WebGLUniformLocation | null;
     aspect: WebGLUniformLocation | null; time: WebGLUniformLocation | null;
     turn: WebGLUniformLocation | null;
+    dim: WebGLUniformLocation | null;
     blackoutFade: WebGLUniformLocation | null; portalFade: WebGLUniformLocation | null;
     portalUV: WebGLUniformLocation | null; portalRadius: WebGLUniformLocation | null;
     portalOctaves: WebGLUniformLocation | null; portalLensing: WebGLUniformLocation | null;
@@ -589,6 +594,7 @@ export class Sky {
     aspect: WebGLUniformLocation | null; portalFade: WebGLUniformLocation | null;
     portalUV: WebGLUniformLocation | null; portalRadius: WebGLUniformLocation | null;
     portalLensing: WebGLUniformLocation | null; alpha: WebGLUniformLocation | null;
+    nudge: WebGLUniformLocation | null;
   };
   private uStars: {
     dpr: WebGLUniformLocation | null; aspect: WebGLUniformLocation | null;
@@ -636,6 +642,7 @@ export class Sky {
       aspect: gl.getUniformLocation(this.skyPortalProg, 'uAspect'),
       time: gl.getUniformLocation(this.skyPortalProg, 'uTime'),
       turn: gl.getUniformLocation(this.skyPortalProg, 'uSkyTurn'),
+      dim: gl.getUniformLocation(this.skyPortalProg, 'uDim'),
       blackoutFade: gl.getUniformLocation(this.skyPortalProg, 'uBlackoutFade'),
       portalFade: gl.getUniformLocation(this.skyPortalProg, 'uPortalFade'),
       portalUV: gl.getUniformLocation(this.skyPortalProg, 'uPortalUV'),
@@ -655,6 +662,7 @@ export class Sky {
       portalRadius: gl.getUniformLocation(this.constProg, 'uPortalRadius'),
       portalLensing: gl.getUniformLocation(this.constProg, 'uPortalLensing'),
       alpha: gl.getUniformLocation(this.constProg, 'uAlpha'),
+      nudge: gl.getUniformLocation(this.constProg, 'uNudge'),
     };
     this.uStars = {
       dpr: gl.getUniformLocation(this.starsProg, 'uDpr'),
@@ -1229,6 +1237,7 @@ export class Sky {
     groundHits: GroundHitView[] = [],
     wave = 1,
     turnMs = now,
+    dim = 1,
   ) {
     if (!this.normalTarget) return;
     const gl = this.gl;
@@ -1264,6 +1273,8 @@ export class Sky {
     gl.uniform1f(this.uSky.aspect, aspect);
     gl.uniform1f(this.uSky.time, now * 0.001);
     gl.uniform1f(this.uSky.turn, turnMs * 0.001);
+    gl.uniform1f(this.uSky.dim, dim);
+    gl.uniform1f(this.uSky.dim, dim);
     gl.uniform1f(this.uSky.blackoutFade, blackoutFade);
     gl.uniform1f(this.uSky.portalFade, portalFade);
     gl.uniform2f(this.uSky.portalUV, px, py);
@@ -1309,8 +1320,17 @@ export class Sky {
       // possible scratch — the tutorial is not the place to show off the sky —
       // and by 21 the constellations are the one thing drawn at full hand.
       const waveT = Math.min(1, Math.max(0, (wave - 1) / 20));
-      gl.uniform1f(this.uConst.alpha, 0.10 + waveT * 0.18 + blackoutFade * 0.14);
-      gl.drawArrays(gl.LINES, 0, this.constVertexCount);
+      // Under a card the figures are the subject: brighter, and drawn as three
+      // passes a pixel apart so the line has weight instead of hair thickness.
+      const focused = dim < 0.9;
+      gl.uniform1f(this.uConst.alpha,
+        (0.10 + waveT * 0.18 + blackoutFade * 0.14) * (focused ? 2.1 : 1));
+      const passes = focused ? 3 : 1;
+      for (let p = 0; p < passes; p++) {
+        const nudge = ((p - (passes - 1) / 2) * 0.9) / Math.max(1, w);
+        gl.uniform2f(this.uConst.nudge, nudge, 0);
+        gl.drawArrays(gl.LINES, 0, this.constVertexCount);
+      }
     }
 
     if (this.starCount > 0) {
