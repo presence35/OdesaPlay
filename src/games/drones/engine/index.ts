@@ -495,8 +495,17 @@ export class Engine {
     this.alpha.begin();
     // The strip is the whole HUD now, so it starts at 92 px from the bottom.
     this.alpha.push({ tex: this.white, x: w / 2, y: h - HUD_STRIP / 2, w, h: HUD_STRIP, color: 0x070c16, alpha: 0.92 });
-    this.alpha.push({ tex: this.white, x: w / 2, y: h - HUD_KERB, w, h: 2, color: 0xeab308, alpha: 0.9 - 0.35 * view.blackout });
-    this.alpha.push({ tex: this.white, x: w / 2, y: h - HUD_KERB + 2, w, h: 12, color: 0xeab308, alpha: 0.1 - 0.05 * view.blackout });
+    // The kerb is the wave's progress. It used to be a yellow line, which read
+    // as a ground marker you were supposed to understand; the one thing at the
+    // bottom of the screen the eye follows is the wave, so the line says how
+    // much of it is left.
+    this.alpha.push({ tex: this.white, x: w / 2, y: h - HUD_KERB, w, h: 3, color: 0x0f1b2b, alpha: 0.95 });
+    if (view.hud.waveTargets > 0) {
+      const prog = Math.max(0, Math.min(1, view.hud.waveKills / view.hud.waveTargets));
+      if (prog > 0.001) {
+        this.alpha.push({ tex: this.white, x: (w * prog) / 2, y: h - HUD_KERB, w: w * prog, h: 3, color: 0x67e8f9, alpha: 1 });
+      }
+    }
 
     if (!paused) {
       const dtSec = Math.min(0.05, view.dt / 1000);
@@ -1409,16 +1418,7 @@ export class Engine {
     if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, padR, stripTop - 7, 9, 0xef4444, 1, 'right');
     else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, padR, stripTop - 7, 8, 0xfca5a5, 1, 'right');
 
-    // The wave's progress rides the strip's top edge: the bar is the wave, and
-    // a line at the bottom of the screen was the one place the eye never went.
-    if (hud.waveTargets > 0) {
-      const prog = Math.max(0, Math.min(1, hud.waveKills / hud.waveTargets));
-      this.alpha.push({ tex: this.white, x: w / 2, y: stripTop + 1, w, h: 3, color: 0x0f1b2b, alpha: 0.9 });
-      if (prog > 0.001) {
-        this.alpha.push({ tex: this.white, x: (w * prog) / 2, y: stripTop + 1, w: w * prog, h: 3, color: 0x67e8f9, alpha: 1 });
-      }
-    }
-
+    // The progress line is the kerb now, drawn with the strip before the fight.
     this.drawWaveCard(view, w, h);
     if (hud.hint) {
       const lines = hud.hint.split('\n');

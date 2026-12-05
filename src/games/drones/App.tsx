@@ -461,7 +461,10 @@ const clamp = (v: number, lo: number, hi: number) => v < lo ? lo : v > hi ? hi :
 // The assistance side is deliberately much wider than the challenge side: a
 // first-time player should be able to finish a wave with no practice at all.
 const speedScale = (p: number) => p > 0 ? 1 - p * 0.52 : 1 - p * 0.2;
-const delayScale = (p: number) => p > 0 ? 1 + p * 1.6 : 1 + p * 0.3;
+// Negative pressure is a player who is not struggling: it has to open the taps
+// as hard as positive pressure closes them, or a good player sits waiting for
+// the next drone while the game decides they are fine.
+const delayScale = (p: number) => p > 0 ? 1 + p * 1.2 : 1 + p * 0.55;
 
 // The adaptive curve above tops out at 1.35x speed for a flawless player. An
 // admin tier is a manual override for people who find that ceiling dull; it
@@ -1672,7 +1675,7 @@ export default function App() {
     disruptKind: null as 'starlink' | 'blackout' | null, disruptUntil: 0, disruptSpawnAt: 0,
     disruptDur: 0, fakeBlackoutAt: 0, fakeActive: false, starlinkQueued: false,
     holdKind: null as 'starlink' | 'blackout' | null, holdUntil: 0,
-    calmUntil: 0, onslaughtUntil: 0,
+    calmUntil: 0, onslaughtUntil: 0, stallSince: 0,
     nextDisruptAt: 0, disruptCount: 0, blackoutEase: 0,
     disruptWave: 0, lastScheduledWave: 0,
     seenDisrupt: { blackout: false, starlink: false },
@@ -1948,7 +1951,7 @@ export default function App() {
       disruptKind: null, disruptUntil: 0, disruptSpawnAt: 0, calmUntil: 0, onslaughtUntil: 0, nextDisruptAt: now + 24000,
       disruptDur: 0, fakeBlackoutAt: 0, fakeActive: false, starlinkQueued: false,
       holdKind: null, holdUntil: 0,
-      disruptCount: 0, blackoutEase: 0,
+      disruptCount: 0, blackoutEase: 0, stallSince: 0,
       disruptWave: 0, lastScheduledWave: 0,
       seenDisrupt: { blackout: false, starlink: false },
       pendingDisruptKind: null, pendingDisruptAt: 0,
@@ -2656,6 +2659,25 @@ export default function App() {
         while (g.perf.length && timeMs - g.perf[0].t > SKILL_WINDOW_MS) g.perf.shift();
 
         if (timeMs > g.nextSpawn) {
+          // A wave must never stand still. Every gate below has a reason to wait
+          // a moment — a card owed, a hold, the portal's reveal, the false calm —
+          // but a gate that waits with an empty sky for six seconds is a wedge,
+          // and the player reads it as the game having nothing left to say.
+          if (g.enemies.length === 0
+            && (g.cardPending > 0 || g.holdKind || g.disruptKind || timeMs < g.calmUntil)) {
+            if (g.stallSince === 0) g.stallSince = timeMs;
+            if (timeMs - g.stallSince > 6000) {
+              g.stallSince = 0;
+              g.cardPending = 0;
+              g.holdKind = null;
+              g.holdUntil = 0;
+              g.calmUntil = 0;
+              if (g.disruptKind) { g.disruptKind = null; setDisruptionKind(null); }
+              g.nextSpawn = timeMs;
+            }
+          } else {
+            g.stallSince = 0;
+          }
           if (g.cardPending > 0 || g.waveFlashTimer > 0) {
             // A card is owed or readable: the wave has not started yet, so
             // nothing arrives while the sky is still being announced.
@@ -2810,7 +2832,7 @@ export default function App() {
               }
             }
 
-            let baseDelay = 2000 * delayScale(g.pressure) / tierDelay(tier)
+            let baseDelay = 1650 * delayScale(g.pressure) / tierDelay(tier)
               * (1 + 0.21 * g.surgeEase) / g.boostEase;
             if (surge) baseDelay *= 1.35;
             // The intro wave keeps a tight rhythm; nobody should wait on it.
@@ -2822,8 +2844,8 @@ export default function App() {
             // Same handicap as the group size: one cursor needs the gap between
             // arrivals to be a beat longer, or the queue never clears.
             if (solo) baseDelay *= 1.45;
-            baseDelay = Math.max(g.wave === 1 ? 350 : 400, baseDelay - (g.wave * 90));
-            g.nextSpawn = timeMs + Math.max(250, baseDelay);
+            baseDelay = Math.max(g.wave === 1 ? 280 : 320, baseDelay - (g.wave * 90));
+            g.nextSpawn = timeMs + Math.max(220, baseDelay);
           } else if (g.enemies.length === 0) {
             if (g.disruptKind || g.holdKind) {
               // A wave can dry up while an event is still running. Roll it over
@@ -4465,7 +4487,7 @@ export default function App() {
                 transition={{ duration: 5.2, repeat: Infinity, ease: 'easeInOut' }}>
                 <SatGlyph width={36} />
               </motion.span>
-              <span className="absolute left-1 top-full mt-1 flex items-center gap-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
+              <span className="absolute -left-10 bottom-full mb-1 flex items-center gap-1 whitespace-nowrap font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-slate-300/80">
                 <UaFlag />
                 STARLINK{starTrain > 1 ? ` ×${starTrain}` : ''}
               </span>
@@ -4494,7 +4516,7 @@ export default function App() {
           )}
           {powerWarn > 0 && gameState === 'playing' && !paused && !disruption && (
             <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[45] flex justify-center">
-              <div className="flex w-full items-center justify-between gap-3 border-t-2 border-red-500/70 bg-slate-950/90 py-1.5 pl-2 pr-14 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-red-200">
+              <div className="flex h-[52px] w-full items-center justify-between gap-3 border-t-2 border-red-500/70 bg-slate-950/90 px-2 text-red-200">
                 <BoltLine className="h-3.5 w-10 shrink-0" />
                 <span className="min-w-0 flex-1 truncate text-center font-mono text-[10px] font-black uppercase tracking-wide">
                   {t.powerWarn}
