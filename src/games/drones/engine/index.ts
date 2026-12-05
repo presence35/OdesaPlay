@@ -132,6 +132,13 @@ export class Engine {
   private barShow = new Array(40).fill(0);
   /** Gas velocity per cell, so a landing puff sloshes instead of snapping. */
   private barVel = new Array(40).fill(0);
+  /**
+   * The gas front: 1 the moment a puff lands in a cell, fading to 0 in about a
+   * sixth of a second. Drawn as a bright band falling from the lid to the
+   * current level, so the exhaust is seen going *down into* the box instead of
+   * stopping at the top edge and a square filling itself afterwards.
+   */
+  private barSink = new Array(40).fill(0);
   private exhaustFlip = false;
   private truckEmitAcc = 0;
   // The pour is an event with an end, not a permanent trickle: a wave gets a
@@ -398,6 +405,7 @@ export class Engine {
     this.barFill.fill(0);
     this.barShow.fill(0);
     this.barVel.fill(0);
+    this.barSink.fill(0);
   }
 
   sync(view: FrameView) {
@@ -853,6 +861,10 @@ export class Engine {
             // a cell the pipe has reached.
             this.barFill[slot] = 1;
             this.barVel[slot] += 2.4;
+            // The fill starts at the same instant the puff arrives, with a
+            // visible front falling to it, or the box appears to fill itself.
+            this.barSink[slot] = 1;
+            this.barShow[slot] = Math.max(this.barShow[slot], 0.22);
           }
           this.puffs.splice(i, 1);
         }
@@ -1455,12 +1467,29 @@ export class Engine {
         this.barShow[idx] += (gas - this.barShow[idx]) * Math.min(1, dtSec * 7);
         const show = this.barShow[idx];
         this.barVel[idx] *= Math.pow(0.03, dtSec);
+        const sink = this.barSink[idx];
+        if (sink > 0) this.barSink[idx] = Math.max(0, sink - dtSec * 6);
         const pulse = Math.max(0, 1 - (view.now - this.barLand[idx]) / 420);
         const breathe = 0.5 + 0.5 * Math.sin(view.now * 0.0023 + i * 0.7 + row * 1.9);
         const y = row === 0 ? g.row0 : g.row1;
         const frame = 0x94a3b8;
         const gasCol = row === 0 ? 0x4f8ff0 : 0xffd94a;
         const b = 1.1;
+        // The gas front: the puff has just gone in, and this is the level
+        // dropping from the lid to meet the gas. Without it the box simply
+        // filled, which is what made a pour look like a gauge resetting.
+        if (sink > 0.01) {
+          const lid = y - HUD_CELL_H / 2 + 1.5;
+          const surf = y + HUD_CELL_H / 2 - (HUD_CELL_H - 1.6) * show - 1;
+          const front = lid + (surf - lid) * (1 - sink);
+          this.alpha.push({
+            tex: this.glow, x, y: front,
+            w: bw * 0.9, h: 5,
+            color: row === 0 ? 0xbfdcff : 0xfff2b0,
+            alpha: 0.5 * sink,
+            hdr: this.post.isHdr ? 1.4 : 1,
+          });
+        }
         // The box itself: a solid dark square, brighter while health allows it
         // to hold gas. The HUD has to read before any gas arrives.
         this.alpha.push({
