@@ -102,6 +102,7 @@ uniform vec3 uCloudB;
 // x = band rotation, y = vertical offset, z = half-thickness. A new one per
 // wave, so the sky is not the same picture wearing a different seed.
 uniform vec3 uBand;
+uniform float uArrange;
 out vec4 outColor;
 ${NOISE_GLSL}
 
@@ -120,17 +121,41 @@ void main() {
 
   {
     float t = clamp((uWave - 1.0) / 20.0, 0.0, 1.0);
-    float c = cos(uBand.x), s = sin(uBand.x);
+    // Four arrangements, not four colours: the band's angle, thickness and
+    // where its bright core sits change with uArrange, so a run can wear a
+    // narrow rift, a high dust lane, a wide low nebula or a band rising off
+    // the horizon.
+    float tilt = uBand.x;
+    float offset = uBand.y;
+    float halfW = max(0.02, uBand.z);
+    vec2 corePos = vec2(-0.04, -0.04);
+    float coreR = 0.10;
+    if (uArrange < 0.5) {
+      halfW *= 0.55;
+      coreR = 0.07;
+    } else if (uArrange < 1.5) {
+      tilt = 0.04; offset = 0.16; halfW *= 0.85;
+      corePos = vec2(0.24, 0.14); coreR = 0.08;
+    } else if (uArrange < 2.5) {
+      tilt = -0.20; offset = -0.14; halfW *= 1.75;
+      corePos = vec2(-0.02, -0.10); coreR = 0.13;
+    } else {
+      tilt = 1.48; offset = 0.26; halfW *= 0.62;
+      corePos = vec2(0.04, 0.30); coreR = 0.09;
+    }
+    float c = cos(tilt), s = sin(tilt);
     // Low-frequency warp: without it the band's edges are two straight lines,
     // and at this brightness they read as a scratch across the sky.
     float warp = (fbm(p * 1.7 + 4.7, uSeed + 5.0, 3) - 0.5) * 0.26;
-    vec2 bp = vec2(p.x * c - p.y * s, p.x * s + p.y * c + uBand.y + warp);
+    vec2 bp = vec2(p.x * c - p.y * s, p.x * s + p.y * c + offset + warp);
 
     // The band's spine and the wide halo around it.
-    float halfW = max(0.02, uBand.z);
     float spine = exp(-(bp.y * bp.y) / (2.0 * halfW * halfW));
     float haloW = halfW * 4.0;
     float halo = exp(-(bp.y * bp.y) / (2.0 * haloW * haloW));
+    // A compact core, offset per arrangement: the bright knot in the refs is
+    // what gives a band a subject instead of a stripe.
+    float coreBlob = exp(-dot(p - corePos, p - corePos) / (coreR * coreR));
 
     // Clouds at three scales. The body of the nebula comes from the big one;
     // the small ones only break its edges.
@@ -166,6 +191,9 @@ void main() {
     sky = mix(sky, uCore, smoothstep(0.60, 1.0, dens));
     col += sky * dens * (0.16 + t * 0.62) * boost;
     col += uCore * hot * (0.10 + t * 0.34) * boost;
+    // The core itself: warm, compact, and the one thing the eye lands on.
+    col += uCore * coreBlob * (0.35 + t * 0.55) * boost * 0.55;
+    col += uEdge * coreBlob * 0.18 * boost;
 
     vec4 gems = bandGems(bp, uSeed + 3.0);
     col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.15, 0.85, spine) * (1.0 - rift * 0.9));
@@ -545,7 +573,7 @@ export class Sky {
   private blastVec = new Float32Array(16);
   private shakeVec = new Float32Array(16);
 
-  private uBake: { aspect: WebGLUniformLocation | null; seed: WebGLUniformLocation | null; wave: WebGLUniformLocation | null; blackout: WebGLUniformLocation | null; tilt: WebGLUniformLocation | null; band: WebGLUniformLocation | null; edge: WebGLUniformLocation | null; mid: WebGLUniformLocation | null; core: WebGLUniformLocation | null; cloudA: WebGLUniformLocation | null; cloudB: WebGLUniformLocation | null };
+  private uBake: { aspect: WebGLUniformLocation | null; seed: WebGLUniformLocation | null; wave: WebGLUniformLocation | null; blackout: WebGLUniformLocation | null; tilt: WebGLUniformLocation | null; band: WebGLUniformLocation | null; arrange: WebGLUniformLocation | null; edge: WebGLUniformLocation | null; mid: WebGLUniformLocation | null; core: WebGLUniformLocation | null; cloudA: WebGLUniformLocation | null; cloudB: WebGLUniformLocation | null };
   private uSky: {
     normalSky: WebGLUniformLocation | null; blackoutSky: WebGLUniformLocation | null;
     aspect: WebGLUniformLocation | null; time: WebGLUniformLocation | null;
@@ -595,6 +623,7 @@ export class Sky {
       blackout: gl.getUniformLocation(this.bakeProg, 'uBlackout'),
       tilt: gl.getUniformLocation(this.bakeProg, 'uTilt'),
       band: gl.getUniformLocation(this.bakeProg, 'uBand'),
+      arrange: gl.getUniformLocation(this.bakeProg, 'uArrange'),
       edge: gl.getUniformLocation(this.bakeProg, 'uEdge'),
       mid: gl.getUniformLocation(this.bakeProg, 'uMid'),
       core: gl.getUniformLocation(this.bakeProg, 'uCore'),
@@ -788,6 +817,7 @@ export class Sky {
     gl.uniform1f(this.uBake.wave, MAX_SKY_WAVE);
     gl.uniform1f(this.uBake.blackout, blackout ? 1 : 0);
     gl.uniform3f(this.uBake.band, band.tilt, band.offset, band.width);
+    gl.uniform1f(this.uBake.arrange, this.styleSeed);
     gl.uniform3fv(this.uBake.edge, pal.edge);
     gl.uniform3fv(this.uBake.mid, pal.mid);
     gl.uniform3fv(this.uBake.core, pal.core);

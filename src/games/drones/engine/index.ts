@@ -1380,39 +1380,31 @@ export class Engine {
       this.alpha.push({ tex: this.white, x: fx, y: fy, w: fw, h: fh / 3, color: 0x0039a6, alpha: 0.3 });
       this.alpha.push({ tex: this.white, x: fx, y: fy + fh / 3, w: fw, h: fh / 3, color: 0xd52b1e, alpha: 0.3 });
     }
-    this.label(String(hud.score), barL + 35, midY, 18, 0xffffff, 1, 'left');
+    this.label(String(hud.score), barL + 35, midY, 22, 0xffffff, 1, 'left');
 
-    // Wave: the current level and the campaign together on a plate between the
-    // two banks of cells, total muted. Both halves share a baseline.
-    const curW = this.text.get(String(hud.wave), 14, 0xe2e8f0).w;
-    const totW = this.text.get(`/ ${this.config.maxWave}`, 9, 0x64748b).w;
-    const waveLeft = w / 2 - (curW + 2 + totW) / 2;
-    // The plate: the truck's exhaust is additive and blooms right over this
-    // row, and a number you cannot read is worse than no number.
-    this.alpha.push({
-      tex: this.white, x: w / 2, y: midY,
-      w: curW + 2 + totW + 12, h: HUD_CELL_H + 8, color: 0x070c16, alpha: 0.95,
-    });
-    this.label(String(hud.wave), waveLeft + curW, midY, 14, 0xe2e8f0, 1, 'right');
-    this.label(`/ ${this.config.maxWave}`, waveLeft + curW + 2, midY, 9, 0x64748b, 1, 'left');
+    // Wave: the campaign is the background, the current level is the figure.
+    // "21" sits behind in near-black, "12" in front in bright mono, both on the
+    // same centre, so the pair reads as a fraction without a slash.
+    this.label(String(this.config.maxWave), w / 2, midY + 2, 34, 0x1e293b, 1, 'center');
+    this.label(String(hud.wave), w / 2, midY, 20, 0xe2e8f0, 1, 'center');
 
     const ammo = Math.floor(hud.ammo);
     const ammoColor = ammo <= 5 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffdd00;
     const padR = barR - 8;
-    // The round is the background of the count, same 30% trick as the flag.
+    // The round is the background of the count, same trick as the flag.
     const bullet = this.tex('bullet');
     if (bullet) {
-      const s = 30 / bullet.h;
+      const s = 34 / bullet.h;
       this.alpha.push({
         tex: bullet.tex,
-        x: padR - 20,
+        x: padR - 22,
         y: midY,
         w: bullet.w * s,
         h: bullet.h * s,
         alpha: 0.3,
       });
     }
-    this.label(String(ammo), padR, midY, 18, ammoColor, 1, 'right');
+    this.label(String(ammo), padR + 4, midY, 22, ammoColor, 1, 'right');
     // The warning goes over the play area, right-aligned on the kerb: inside
     // the strip it had nowhere to sit that was not the cells.
     if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, padR, stripTop - 7, 9, 0xef4444, 1, 'right');
