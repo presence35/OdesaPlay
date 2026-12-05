@@ -1392,12 +1392,13 @@ export class Engine {
     if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, padR, stripTop - 7, 9, 0xef4444, 1, 'right');
     else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, padR, stripTop - 7, 8, 0xfca5a5, 1, 'right');
 
-    // The wave's progress is the strip's bottom edge: full bleed, no gutter.
+    // The wave's progress rides the strip's top edge: the bar is the wave, and
+    // a line at the bottom of the screen was the one place the eye never went.
     if (hud.waveTargets > 0) {
       const prog = Math.max(0, Math.min(1, hud.waveKills / hud.waveTargets));
-      this.alpha.push({ tex: this.white, x: w / 2, y: h - 2, w, h: 3, color: 0x0f1b2b, alpha: 0.9 });
+      this.alpha.push({ tex: this.white, x: w / 2, y: stripTop + 1, w, h: 3, color: 0x0f1b2b, alpha: 0.9 });
       if (prog > 0.001) {
-        this.alpha.push({ tex: this.white, x: (w * prog) / 2, y: h - 2, w: w * prog, h: 3, color: 0x67e8f9, alpha: 1 });
+        this.alpha.push({ tex: this.white, x: (w * prog) / 2, y: stripTop + 1, w: w * prog, h: 3, color: 0x67e8f9, alpha: 1 });
       }
     }
 
@@ -1545,9 +1546,6 @@ export class Engine {
         }
       }
     }
-    // A hairline on the strip's top edge: the cells need a lid, or the top row
-    // floats in the band.
-    this.alpha.push({ tex: this.white, x: w / 2, y: stripTop + 1, w, h: 2, color: 0xffffff, alpha: 0.22 });
   }
 
   private drawWaveCard(view: FrameView, w: number, h: number) {
