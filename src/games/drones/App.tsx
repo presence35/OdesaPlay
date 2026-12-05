@@ -180,7 +180,10 @@ const threatArtUrl = (kind: string, pack: string) =>
 // it, so the outage announces itself instead of cutting in.
 // How long the Starlink failure plays. The outage starts when this ends, so the
 // constant is shared: the craft fades, and the portal opens on the same beat.
-const STARLINK_FALL_MS = 8000;
+// Five seconds, not eight: the whole campaign is meant to run in about five
+// minutes, and the card is a beat in the wave, not a cutscene in the middle of
+// it.
+const STARLINK_FALL_MS = 5000;
 
 // The Starlink outage, shown rather than announced. The satellite drifts in and
 // slows to a stop, holds while the player reads three short lines, then blinks
@@ -2513,9 +2516,16 @@ export default function App() {
             starlinkDoneRef.current = false;
             disarmStarlinkEnd();
             g.disruptKind = held;
-            g.disruptUntil = timeMs + duration;
-            g.disruptDur = duration;
-            g.disruptSpawnAt = timeMs + 1400;
+            // The portal is the beat, so it has to stay open long enough to be
+            // fought through. The Starlink outage gets its own window: the
+            // portal is the only thing on screen and the attack streams out of
+            // it, so it must not close before the first drone clears the mouth.
+            const portalMs = held === 'starlink'
+              ? 6500 + (g.wave / MAX_WAVE) * 2500
+              : duration;
+            g.disruptUntil = timeMs + portalMs;
+            g.disruptDur = portalMs;
+            g.disruptSpawnAt = timeMs + (held === 'starlink' ? 500 : 1400);
             if (g.manifestIndex >= g.manifest.length - 2) {
               g.manifest.push(...buildManifest(g.wave, g.pressure, tier).slice(0, 4));
               g.waveTargets = g.manifest.length;
@@ -2774,9 +2784,12 @@ export default function App() {
             // targets under a cursor: arrivals come in pairs, and the queue
             // between them breathes. Touch keeps the original numbers.
             const solo = mouseModeRef.current;
+            // A Starlink outage is a stream, not a wall: two at a time out of
+            // the portal, with a beat between groups. Four landing together as
+            // the portal opens was the "impossible, basically death" report.
             const groupSize = Math.min(
-              solo ? 2 : (throttled ? 3 : pressing ? 5 : 4),
-              (surge && g.wave > 1 ? (zone >= 2.6 ? 4 : 3) : 1) * (pressing ? 2 : 1) * (throttled ? 1.5 : 1),
+              solo ? 2 : (throttled ? 2 : pressing ? 5 : 4),
+              (surge && g.wave > 1 ? (zone >= 2.6 ? 3 : 2) : 1) * (pressing ? 2 : 1),
             );
             // A swarm card promises four at once, so its four are one spawn,
             // not four turns of the queue. A mouse gets two, and the rest of
@@ -2905,8 +2918,10 @@ export default function App() {
             if (g.wave === 1) baseDelay *= 0.5;
             else if (g.wave === 2) baseDelay *= 0.78;
             if (pressing) baseDelay *= 0.55;
-            // A throttled uplink is the one moment the sky should feel crowded.
-            if (throttled) baseDelay *= 0.55;
+            // A throttled uplink is a portal, not a flood: the same targets
+            // leave it over the outage's whole window instead of all at once.
+            // At 0.55 the portal was over before the first pair cleared the rim.
+            if (throttled) baseDelay *= 1.15;
             // Same handicap as the group size: one cursor needs the gap between
             // arrivals to be a beat longer, or the queue never clears.
             if (solo) baseDelay *= 1.45;
