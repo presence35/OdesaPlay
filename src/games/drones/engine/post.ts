@@ -69,6 +69,9 @@ uniform float uTime;
 uniform vec4 uShocks[4]; // xy = centre, z = radius, w = strength
 uniform float uFlash;
 uniform float uZoom;
+uniform vec2 uLensUV;       // portal centre, screen space (y=0 top)
+uniform float uLensRadius;  // normalized to height
+uniform float uLensFade;
 out vec4 outColor;
 
 vec3 filmic(vec3 x) {
@@ -98,6 +101,26 @@ void main() {
     totalRing += ring;
   }
   uv += totalOffset;
+
+  // The portal's lens belongs to the whole picture, not just the sky: the moon,
+  // the threats and the rig are all behind that hole and have to bend with it.
+  // The same point-mass map as the sky shader, applied once here so nothing is
+  // bent twice; the portal's own disc is the lens, so it is left alone.
+  if (uLensFade > 0.001) {
+    vec2 lensUV = vec2(uLensUV.x, 1.0 - uLensUV.y);
+    vec2 ld = (uv - lensUV) * vec2(aspect, 1.0);
+    float lr = length(ld);
+    if (lr > 0.0001) {
+      float R = uLensRadius;
+      float einstein = R * 2.0;
+      float rr = max(lr, R * 0.70);
+      float beta = rr - (einstein * einstein) / rr;
+      beta = sign(beta) * max(abs(beta), R * 0.045);
+      float k = clamp(mix(1.0, beta / rr, uLensFade), -2.2, 1.0);
+      k = mix(1.0, k, smoothstep(R * 0.98, R * 1.12, lr));
+      uv = lensUV + vec2(ld.x / aspect, ld.y) * k;
+    }
+  }
 
   vec2 c = uv - 0.5;
   float ca = uChroma * 0.002 + totalRing * 0.0055;
@@ -151,6 +174,9 @@ export class PostFX {
   private uShocks: WebGLUniformLocation | null;
   private uFlash: WebGLUniformLocation | null;
   private uZoom: WebGLUniformLocation | null;
+  private uLensUV: WebGLUniformLocation | null;
+  private uLensRadius: WebGLUniformLocation | null;
+  private uLensFade: WebGLUniformLocation | null;
   private shockVec = new Float32Array(16);
 
   constructor(private gl: WebGL2RenderingContext, private w: number, private h: number, hdr = true, bloomLevels = 3) {
@@ -179,6 +205,9 @@ export class PostFX {
     this.uShocks = gl.getUniformLocation(this.compositeProg, 'uShocks[0]');
     this.uFlash = gl.getUniformLocation(this.compositeProg, 'uFlash');
     this.uZoom = gl.getUniformLocation(this.compositeProg, 'uZoom');
+    this.uLensUV = gl.getUniformLocation(this.compositeProg, 'uLensUV');
+    this.uLensRadius = gl.getUniformLocation(this.compositeProg, 'uLensRadius');
+    this.uLensFade = gl.getUniformLocation(this.compositeProg, 'uLensFade');
     this.allocate();
   }
 
@@ -242,7 +271,7 @@ export class PostFX {
     time: number,
     chroma = 0,
     scanline = 0.04,
-    fx: { shocks: ShockwaveState[]; flash: number; zoom: number },
+    fx: { shocks: ShockwaveState[]; flash: number; zoom: number; lens?: { x: number; y: number; r: number; fade: number } | null },
   ) {
     const gl = this.gl;
     let bloomTex = this.scene!.tex;
@@ -324,6 +353,10 @@ export class PostFX {
     gl.uniform4fv(this.uShocks, shockVec);
     gl.uniform1f(this.uFlash, fx.flash);
     gl.uniform1f(this.uZoom, fx.zoom);
+    const lens = fx.lens;
+    gl.uniform2f(this.uLensUV, lens ? lens.x : 0, lens ? lens.y : 0);
+    gl.uniform1f(this.uLensRadius, lens ? lens.r : 0.001);
+    gl.uniform1f(this.uLensFade, lens ? lens.fade : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
     gl.activeTexture(gl.TEXTURE0);

@@ -114,27 +114,26 @@ void main() {
 
   {
     float t = clamp((uWave - 1.0) / 20.0, 0.0, 1.0);
-    // Four arrangements, not four colours: the band's angle, thickness and
-    // where its bright core sits change with uArrange, so a run can wear a
-    // narrow rift, a high dust lane, a wide low nebula or a band rising off
-    // the horizon.
+    // Four arrangements, not four colours: the band's thickness and where its
+    // bright core sits change with uArrange. The angle is always a diagonal:
+    // the near-vertical variants put the band against one edge, which read as
+    // the sky sliding off to the left instead of crossing the frame.
     float tilt = uBand.x;
-    float offset = uBand.y;
+    float offset = 0.0;
     float halfW = max(0.02, uBand.z);
-    vec2 corePos = vec2(-0.04, -0.04);
+    vec2 corePos = vec2(-0.02, 0.02);
     float coreR = 0.10;
     if (uArrange < 0.5) {
-      halfW *= 0.55;
-      coreR = 0.07;
+      tilt = 0.62; halfW *= 0.55; coreR = 0.07;
     } else if (uArrange < 1.5) {
-      tilt = 0.04; offset = 0.16; halfW *= 0.85;
-      corePos = vec2(0.24, 0.14); coreR = 0.08;
+      tilt = -0.58; halfW *= 0.85;
+      corePos = vec2(0.16, 0.10); coreR = 0.08;
     } else if (uArrange < 2.5) {
-      tilt = -0.20; offset = -0.14; halfW *= 1.75;
-      corePos = vec2(-0.02, -0.10); coreR = 0.13;
+      tilt = 0.78; halfW *= 1.60;
+      corePos = vec2(-0.03, -0.05); coreR = 0.13;
     } else {
-      tilt = 1.48; offset = 0.26; halfW *= 0.62;
-      corePos = vec2(0.04, 0.30); coreR = 0.09;
+      tilt = -0.72; offset = 0.06; halfW *= 0.62;
+      corePos = vec2(0.02, 0.18); coreR = 0.09;
     }
     float c = cos(tilt), s = sin(tilt);
     // Low-frequency warp: without it the band's edges are two straight lines,
@@ -194,6 +193,39 @@ void main() {
     col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.15, 0.85, spine) * (1.0 - rift * 0.9));
   }
 
+  // The deep field: the sky behind the band is packed with galaxies, not empty
+  // black. A fixed jittered grid keeps the count and the cost knowable; each is
+  // a tilted ellipse with a hot core, tinted from the run's own palette so the
+  // field belongs to this sky. One bake, so sixty-four of them cost a frame
+  // once instead of every frame.
+  {
+    for (int gy = 0; gy < 8; gy++) {
+      for (int gx = 0; gx < 8; gx++) {
+        vec2 id = vec2(float(gx) + 0.5, float(gy) + 0.5);
+        float h1 = hash21(id, uSeed + 301.0);
+        float h2 = hash21(id, uSeed + 617.0);
+        float h3 = hash21(id, uSeed + 911.0);
+        vec2 gp = ((id + vec2(h1, h2) - 0.5) / 8.0 - 0.5) * vec2(uAspect, 1.0);
+        vec2 d = p - gp;
+        float ang = h1 * 6.2831;
+        float ca = cos(ang), sa = sin(ang);
+        vec2 e = vec2(d.x * ca - d.y * sa, (d.x * sa + d.y * ca) / (0.40 + 0.55 * h2));
+        float size = 0.007 + 0.016 * h3;
+        float r = length(e);
+        if (r < size * 3.4) {
+          // A faint disc plus a hotter core: the two things that make a smudge
+          // read as a galaxy instead of a star.
+          float g = exp(-r * r / (size * size * 0.60))
+            + exp(-r * r / (size * size * 0.055)) * 0.65;
+          vec3 tint = mix(uCloudA, uCloudB, h2 * 0.85 + h1 * 0.15);
+          tint = mix(tint, uCore, pow(h3, 4.0) * 0.5) * 1.18;
+          float edge = 1.0 - 0.45 * smoothstep(0.18, 0.5, length(p));
+          col += tint * g * (0.09 + 0.19 * h3) * edge;
+        }
+      }
+    }
+  }
+
   // 8-bit dither. The dust band is a very dark, very smooth gradient, and once
   // it is quantised into a texture it grows contour lines that read as a huge
   // rectangle across the sky on a normal monitor. Half a code value of noise
@@ -237,24 +269,9 @@ void main() {
     float r = length(d);
     float R = uPortalRadius;
 
-    // A point mass, not a smear: beta = theta - thetaE^2/theta. Outside the
-    // Einstein radius the sky is compressed toward the lens; inside it the
-    // image is the far side of the sky, inverted. The map is the identity at
-    // infinity, so no mask is needed, and the ring is where beta crosses zero.
-    // The radius is exaggerated to 2R - well outside the portal's own rim - so
-    // the arc is a thing you can see, not a wobble at the edge.
-    if (uPortalLensing > 0.5 && r > 0.0001) {
-      float einstein = R * 2.0;
-      float rr = max(r, R * 0.70);
-      float beta = rr - (einstein * einstein) / rr;
-      // Keep the ring a thin band instead of a single-pixel singularity.
-      beta = sign(beta) * max(abs(beta), R * 0.045);
-      float k = clamp(mix(1.0, beta / rr, uPortalFade), -2.2, 1.0);
-      // uPortalUV is screen space (y down); the sky texture is y up, so the
-      // centre has to be flipped or the lensed patch lands 2*py-1 off.
-      vec2 centre = vec2(uPortalUV.x, 1.0 - uPortalUV.y);
-      skyUV = centre + vec2(d.x / uAspect, -d.y) * k;
-    }
+    // The lens is applied in the display pass, over the whole picture, so the
+    // moon and the threats bend with the sky instead of only the sky bending.
+    // Keep the sample here identity: the post pass owns the map.
 
     float tilt = uPortalVariant == 1 ? -0.04 : uPortalVariant == 2 ? 0.38 : -0.14;
     float c = cos(tilt), s = sin(tilt);
@@ -348,10 +365,11 @@ void main() {
   if (uBlackoutFade > 0.001) {
     // One bake, two exposures. The bake holds the nebula at its richest; the
     // blackout is that same picture lifted, not a second picture. The base
-    // gradient is rebuilt here so only the gas is boosted — multiplying the
-    // whole texture would turn the empty sky grey.
+    // gradient is rebuilt here so only the gas is boosted - multiplying the
+    // whole texture would turn the empty sky grey. 4.03x was a purple wash that
+    // swallowed the sky; the night lift is a lift, not a floodlight.
     vec3 base = mix(vec3(3.0, 6.0, 14.0), vec3(8.0, 14.0, 30.0), 1.0 - skySpin.y) / 255.0;
-    vec3 lifted = base * 1.55 + (normalCol - base) * 4.03;
+    vec3 lifted = base * 1.30 + (normalCol - base) * 1.80;
     finalSky = mix(normalCol, lifted, uBlackoutFade);
   }
 
@@ -387,16 +405,6 @@ void main() {
     float R = uPortalRadius;
     if (r < R * 1.03) {
       alphaMul *= mix(1.0, smoothstep(R * 0.92, R * 1.06, r), uPortalFade);
-    }
-    if (uPortalLensing > 0.5 && r > 0.0001) {
-      // Same point-mass map as the sky, on the star's own position: stars pile
-      // up at the Einstein radius and come back inverted inside it.
-      float einstein = R * 2.0;
-      float rr = max(r, R * 0.70);
-      float beta = rr - (einstein * einstein) / rr;
-      beta = sign(beta) * max(abs(beta), R * 0.045);
-      float k = clamp(mix(1.0, beta / rr, uPortalFade), -2.2, 1.0);
-      uv = uPortalUV + vec2(d.x / uAspect, d.y) * k;
     }
   }
 
@@ -456,19 +464,7 @@ uniform float uPortalLensing;
 uniform vec2 uNudge;
 void main() {
   vec2 uv = aPos + uNudge;
-  if (uPortalFade > 0.001 && uPortalLensing > 0.5) {
-    vec2 d = (uv - uPortalUV) * vec2(uAspect, 1.0);
-    float r = length(d);
-    float R = uPortalRadius;
-    if (r > 0.0001) {
-      float einstein = R * 2.0;
-      float rr = max(r, R * 0.70);
-      float beta = rr - (einstein * einstein) / rr;
-      beta = sign(beta) * max(abs(beta), R * 0.045);
-      float k = clamp(mix(1.0, beta / rr, uPortalFade), -2.2, 1.0);
-      uv = uPortalUV + vec2(d.x / uAspect, d.y) * k;
-    }
-  }
+  // The lens is applied once, in the display pass, over the whole picture.
   gl_Position = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
 }`;
 
@@ -581,6 +577,9 @@ export class Sky {
   private eventSeed = Math.floor(Math.random() * 991);
   /** Which of the four palettes this run opens on. Re-rolled per run. */
   private styleSeed = Math.floor(Math.random() * 4);
+  /** The portal's lens as last drawn, normalized to the canvas. The display
+   *  pass needs it so the moon and the threats bend with the sky. */
+  private lastLens: { x: number; y: number; r: number; fade: number } | null = null;
   private pulseVec = new Float32Array(16);
   private blastVec = new Float32Array(16);
   private shakeVec = new Float32Array(16);
@@ -845,6 +844,9 @@ export class Sky {
   setEvent(kind: SkyEventKind | null) {
     this.event = kind;
   }
+
+  /** The portal's lens for this frame, or null when no portal is open. */
+  portalLens() { return this.lastLens; }
 
   reset() {
     this.event = null;
@@ -1260,6 +1262,9 @@ export class Sky {
     const px = (portalPos?.x ?? w * 0.5) / Math.max(1, w);
     const py = (portalPos?.y ?? h * 0.4) / Math.max(1, h);
     const portalRadius = (Math.min(w * 0.70, h * 0.42) * (0.10 + Math.min(1, Math.max(0, (wave - 1) / 20)) * 0.105)) / Math.max(1, h);
+    this.lastLens = portalFade > 0.001
+      ? { x: px, y: py, r: portalRadius, fade: portalFade }
+      : null;
 
     const palettes: PortalPalette[] = ['cyan', 'amber', 'violet'];
     const pal = PORTAL_COLORS[palettes[Math.floor(this.eventSeed / 7) % 3]];

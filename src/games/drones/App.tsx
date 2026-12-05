@@ -4437,9 +4437,26 @@ export default function App() {
                     : 'bg-black/55 backdrop-blur-[1px]'
               } ${pauseFading ? 'pause-fade-out' : ''}`}>
               <div className="flex flex-col items-center gap-2 text-center">
-                <div className="text-white text-4xl sm:text-5xl font-black tracking-wide drop-shadow-lg select-none">
-                  {t.ceasefire}
-                </div>
+                {disruption === 'starlink' && !peeking ? (
+                  // The Easter egg: pause on a live portal and the word is laid
+                  // along an arc that bows toward it. Nothing announces it; it
+                  // is only there if you stopped to look at the hole.
+                  <svg viewBox="0 0 340 96" className="w-[280px] select-none sm:w-[360px]"
+                    role="img" aria-label={t.ceasefire}>
+                    <defs>
+                      <path id="ceasefire-arc" d="M 8 86 Q 170 6 332 86" fill="none" />
+                    </defs>
+                    <text className="font-black" fill="#fff" fontSize="46" letterSpacing="1">
+                      <textPath href="#ceasefire-arc" startOffset="50%" textAnchor="middle">
+                        {t.ceasefire}
+                      </textPath>
+                    </text>
+                  </svg>
+                ) : (
+                  <div className="text-white text-4xl sm:text-5xl font-black tracking-wide drop-shadow-lg select-none">
+                    {t.ceasefire}
+                  </div>
+                )}
                 <div className="font-mono text-xs sm:text-sm font-bold uppercase tracking-[0.25em]"
                   style={{
                     backgroundImage: 'linear-gradient(90deg,#0057b7 0%,#4a86d6 45%,#ffd700 100%)',

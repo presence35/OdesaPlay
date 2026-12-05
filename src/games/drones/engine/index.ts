@@ -13,7 +13,7 @@ import { loadImage, TextureStore, type TextureEntry } from './assets';
 import { TextCache } from './text';
 import { PostFX, type ShockwaveState } from './post';
 import { Sky } from './sky';
-import { HUD_STRIP, HUD_KERB, HUD_CELL_H, hudGeo, hudCellX, hudCellAt } from './layout';
+import { HUD_STRIP, HUD_KERB, HUD_CELL_H, hudGeo, hudCellX } from './layout';
 import { Fx } from './fx';
 import { bakeGlow } from './bake/explosions';
 import { bakeRing } from './bake/smoke';
@@ -123,7 +123,10 @@ export class Engine {
   private moonIllum = 0;
   private moonWaxing = true;
   private moonTier: 0 | 1 | 2 = 2;
-  /** Blast light caught on the moon, 0-1: hit hard by a blast, then fades. */
+  /** Blast light caught on the moon, recorded by drawMoon and emitted after the
+   *  additive batch begins. */
+  private moonLight: { x: number; y: number; d: number; rim: number; hdr: boolean } | null = null;
+  /** How much blast light the moon is holding, 0-1: hit hard, then fades. */
   private moonFlare = 0;
   private moonFlareWall = 0;
   /** When the last truck puff landed in each health cell (20 blue + 20 yellow). */
@@ -148,7 +151,6 @@ export class Engine {
   // fixed budget of exhaust and then the pipe goes quiet, whatever the cells
   // are doing. Diffusion keeps them a hair under full, so a fill test alone
   // poured forever.
-  private pourWave = -1;
   private pourUntil = 0;
   private shocks: ShockwaveState[] = [];
   private seenShockIds = new Set<number>();
@@ -550,6 +552,7 @@ export class Engine {
     // before it was cleared emptied the exhaust every frame. This also puts the
     // stream in front of the truck, where it can be seen.
     if (!quiet) {
+      this.drawMoonLight();
       this.pushPuffSmoke(ox, oy);
       this.pushPuffHeat(ox, oy);
       this.pushExhaustStream(view, ox, oy);
@@ -591,6 +594,9 @@ export class Engine {
       shocks: quiet ? [] : this.shocks,
       flash: quiet ? 0 : this.flash,
       zoom: this.camZoom,
+      // The sky already bent? No: the map moved to the display pass, so this
+      // is the one bend, and it covers the moon and the threats too.
+      lens: this.sky.portalLens(),
     });
 
     // HUD draws post-composite so typography stays crisp and unbloomed.
@@ -802,36 +808,58 @@ export class Engine {
       this.alpha.push({ tex: this.glow, x, y, w: d * 6.5, h: d * 6.5, color: 0xcfdcff, alpha: 0.13 * night });
     }
     // Blast light lands on the moon, the way it does on the skyline, but the
-    // moon keeps it: a hit blooms on the lit limb and then fades over about a
-    // second instead of dying with the blast. At 0.2 alpha it was invisible.
-    let hit = 0;
+    // moon keeps it: a hit blooms on the lit face and fades over about a second
+    // instead of dying with the blast.
+    //
+    // The light is directional - a blast on the left lights the left limb - so
+    // the additive copy is offset toward the blasts' centroid rather than laid
+    // over the whole disc. It is only recorded here: the additive batch begins
+    // after this layer flushes, and pushing into it from here was wiped.
+    let hit = 0, lx = 0, ly = 0, lw = 0;
     for (const b of view.blasts) {
       const age = view.now - b.born;
       if (age < 0 || age > 900) continue;
       const dd = Math.hypot(b.x - x, b.y - y);
-      hit += (1 - age / 900) * Math.exp(-dd / (w * 0.34));
+      const wgt = (1 - age / 900) * Math.exp(-dd / (w * 0.34));
+      hit += wgt;
+      lx += b.x * wgt; ly += b.y * wgt; lw += wgt;
     }
     hit = Math.min(1, hit);
     const dt = Math.min(0.1, Math.max(0, (wall - this.moonFlareWall) / 1000));
     this.moonFlareWall = wall;
     this.moonFlare = Math.max(hit, this.moonFlare * Math.exp(-dt * 2.0));
     const rim = this.moonFlare;
+    this.moonLight = null;
     if (rim > 0.01) {
-      // The light lands on the lit face, not in a ring around it: the disc is
-      // drawn again additively in warm light, so the maria and the unlit limb
-      // add almost nothing and only the part the Sun already lights gets
-      // hotter. A centred soft glow lit the whole area evenly - the "halo" -
-      // and read as a lamp behind the Moon rather than light on it.
-      this.add.push({
-        tex: tex.tex, x, y, w: d * 1.02, h: d * 1.02,
-        color: 0xffd9a8, alpha: 0.80 * rim, hdr: hdr ? 1.5 : 1,
-      });
-      this.add.push({
-        tex: tex.tex, x, y, w: d * 1.16, h: d * 1.16,
-        color: 0xff9d5c, alpha: 0.35 * rim, hdr: hdr ? 1.2 : 1,
-      });
+      const dx = lw > 0 ? (lx / lw - x) : 0;
+      const dy = lw > 0 ? (ly / lw - y) : 0;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      this.moonLight = {
+        x: x + (dx / len) * d * 0.16,
+        y: y + (dy / len) * d * 0.16,
+        d, rim, hdr,
+      };
     }
     this.alpha.push({ tex: tex.tex, x, y, w: d, h: d, alpha: a });
+  }
+
+  /** The blast light on the moon. Called after `add.begin()`: the batch is
+   *  cleared when it starts, so anything pushed before that is discarded. */
+  private drawMoonLight() {
+    const m = this.moonLight;
+    const tex = this.moonTex;
+    if (!m || !tex) return;
+    // Multiplied, so the maria and the unlit limb add almost nothing and only
+    // the sunlit half takes the light.
+    this.add.push({
+      tex: tex.tex, x: m.x, y: m.y, w: m.d * 1.04, h: m.d * 1.04,
+      color: 0xffd9a8, alpha: 0.55 * m.rim, hdr: m.hdr ? 1.6 : 1,
+    });
+    // A tight bloom just past the limb, not a halo across the sky.
+    this.add.push({
+      tex: this.glow, x: m.x, y: m.y, w: m.d * 1.5, h: m.d * 1.5,
+      color: 0xffb066, alpha: 0.22 * m.rim, hdr: m.hdr ? 1.4 : 1,
+    });
   }
 
   private threatTex(kind: string, retro = false) {
@@ -892,7 +920,6 @@ export class Engine {
         // from the same geometry the bar draws with.
         const geo = hudGeo(this.w, this.h);
         if (p.y >= geo.row0 - HUD_CELL_H / 2) {
-          const block = hudCellAt(geo, p.x);
           const lit = Math.round(Math.max(0, Math.min(1, view.hud.health / 100)) * blocks);
           // The first square that can still take gas, walking from the left
           // edge like water finding its level. Nearest-to-the-puff filled the
@@ -1529,8 +1556,6 @@ export class Engine {
     const retroBar = view.wave <= 5;
     // No panel behind the run: the cells are their own frames, and the dark
     // gutter drew a second, softer bar under them that only added edges.
-    const cellTop = g.row0 - HUD_CELL_H / 2;
-    const cellBottom = g.row1 + HUD_CELL_H / 2;
     // The bar is a row of empty boxes. Nothing in them is coloured until the
     // truck's exhaust falls in: the gas is the only colour the bar has, and
     // health decides how many boxes are allowed to hold any.
