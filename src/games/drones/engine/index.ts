@@ -478,14 +478,18 @@ export class Engine {
     gl.enable(gl.BLEND);
     this.post.begin();
 
-    // While the game is paused the sky keeps its own clock on the wall: the
-    // drift, the shimmer and the sky turn carry on, which is why the pause
-    // screen is alive and the fight behind it is not.
-    const skyClock = view.paused ? Date.now() : view.now;
+    // The sky runs on a monotonic millisecond clock, paused or not: drift, the
+    // shimmer and the turn all come off it, which is why the pause screen is
+    // alive and the fight behind it is not.
+    //
+    // It must stay `performance.now()`-scale. Feeding it Date.now() put ~1.7e9
+    // seconds into the shader, where a float's step at that magnitude is ~128
+    // units — every time term quantised to a constant and the sky froze. That is
+    // how the paused sky lost its motion.
     this.sky.draw(
-      w, h, this.dpr, skyClock, view.blackout, this.post.isHdr,
+      w, h, this.dpr, view.now, view.blackout, this.post.isHdr,
       view.portalPos, view.spawnPulses, view.blasts,
-      view.groundHits ?? [], view.wave, view.paused ? Date.now() : (view.skyTurn ?? view.now),
+      view.groundHits ?? [], view.wave, view.skyTurn ?? view.now,
     );
 
     this.alpha.begin();

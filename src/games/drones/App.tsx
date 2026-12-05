@@ -3564,7 +3564,11 @@ export default function App() {
 
         eng.sync({
           now,
-          dt: isPaused ? 0 : frameDtRef.current,
+          // The sky's own fade (an outage easing in or out) keeps running while
+          // paused; everything that belongs to the fight is gated on `paused`
+          // inside the engine. A zero dt here froze a portal mid-fade if the
+          // player paused as it opened.
+          dt: frameDtRef.current,
           // On the menu the sky answers to the wave rail: picking wave 14
           // shows wave 14's sky behind the card, so the ramp is visible
           // before the first shot.
