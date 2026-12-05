@@ -368,40 +368,45 @@ function DifficultySettings({ t, stress, skill, onStress, onSkill, className = '
   className?: string;
 }) {
   const difficulty = difficultyFor(stress, skill);
+  // What today's two answers actually do. Symbols, not a sentence: the old
+  // dot-joined 8 px line was unreadable and said "slow/fast" without saying how
+  // much. These read straight off the same numbers the run uses.
+  const reads = [
+    { key: t.effSky, value: `×${speedScale(difficulty.pressure).toFixed(2)}` },
+    { key: t.ammoWord, value: `×${difficulty.ammo.toFixed(2)}` },
+    { key: t.effAim, value: difficulty.mode === 'hard' ? t.bulletStopShort : t.bulletFlyShort },
+  ];
   return (
-    <div className={`w-full rounded-xl border border-slate-700/70 bg-slate-900/45 px-3 pb-2 pt-2 ${className}`}>
-      <div className="mb-1.5 flex items-baseline justify-between gap-2">
-        <span className="font-mono text-[9px] font-black uppercase tracking-widest text-slate-200">{t.difficulty}</span>
-        <span className="font-mono text-[9px] font-black uppercase tracking-widest text-cyan-300">
+    <div className={`w-full rounded-xl border border-slate-700/70 bg-slate-900/45 px-3 pb-2.5 pt-2 ${className}`}>
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <span className="font-mono text-[10px] font-black uppercase tracking-widest text-slate-200">{t.difficulty}</span>
+        <span className="font-mono text-[10px] font-black uppercase tracking-widest text-cyan-300">
           {difficulty.mode === 'easy' ? t.diffShore : difficulty.mode === 'hard' ? t.diffStorm : t.diffSea}
         </span>
       </div>
-      <div className="flex items-center gap-2">
-        <span className="w-[78px] shrink-0 whitespace-nowrap text-left font-mono text-[9px] font-bold uppercase tracking-widest text-slate-400">{t.yourStress}</span>
+      <label className="flex items-center gap-2">
+        <span className="w-[86px] shrink-0 whitespace-nowrap text-left font-mono text-[11px] font-bold uppercase tracking-widest text-slate-300">{t.yourStress}</span>
         <input type="range" min={0} max={100} step={20} value={stress}
           onChange={e => onStress(Number(e.target.value))}
           aria-label={t.yourStress}
           className="dslider min-w-0 flex-1" />
-        <span className="w-6 shrink-0 text-right font-mono text-[9px] font-black tabular-nums text-slate-400">{stress}</span>
-      </div>
-      <div className="mt-1 flex items-center gap-2">
-        <span className="w-[78px] shrink-0 whitespace-nowrap text-left font-mono text-[9px] font-bold uppercase tracking-widest text-slate-400">{t.yourSkill}</span>
+        <span className="w-7 shrink-0 text-right font-mono text-[12px] font-black tabular-nums text-slate-200">{stress}</span>
+      </label>
+      <label className="mt-1.5 flex items-center gap-2">
+        <span className="w-[86px] shrink-0 whitespace-nowrap text-left font-mono text-[11px] font-bold uppercase tracking-widest text-slate-300">{t.yourSkill}</span>
         <input type="range" min={0} max={100} step={20} value={skill}
           onChange={e => onSkill(Number(e.target.value))}
           aria-label={t.yourSkill}
           className="dslider min-w-0 flex-1" />
-        <span className="w-6 shrink-0 text-right font-mono text-[9px] font-black tabular-nums text-slate-400">{skill}</span>
-      </div>
-      <div className="mt-1 text-right font-mono text-[8px] uppercase leading-relaxed tracking-widest">
-        <span className="text-slate-500">
-          {' '}
-          {[
-            difficulty.mode === 'hard' ? t.bulletStop : t.bulletFly,
-            `${t.ammoWord} ×${difficulty.ammo.toFixed(2)}`,
-            difficulty.grade <= 0.2 ? t.tempoSlow : difficulty.grade >= 0.8 ? t.tempoFast : t.tempoNormal,
-            ...(difficulty.mode === 'hard' ? [t.cheatOn] : []),
-          ].join(' · ')}
-        </span>
+        <span className="w-7 shrink-0 text-right font-mono text-[12px] font-black tabular-nums text-slate-200">{skill}</span>
+      </label>
+      <div className="mt-2 grid grid-cols-3 gap-1.5">
+        {reads.map(({ key, value }) => (
+          <div key={key} className="rounded-md border border-slate-700/60 bg-slate-950/55 px-1 py-1 text-center">
+            <div className="font-mono text-[8.5px] font-bold uppercase tracking-widest text-slate-500">{key}</div>
+            <div className="mt-0.5 whitespace-nowrap font-mono text-[11.5px] font-black text-cyan-200">{value}</div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -4342,9 +4347,18 @@ export default function App() {
                 {adminUnlocked && (
                   // The test events, in the pause card: reachable on a phone,
                   // and never sitting over the sky during a run.
-                  <div className="pointer-events-auto mt-4 flex gap-1.5" onPointerDown={e => e.stopPropagation()}>
+                  <div className="pointer-events-auto mt-4 flex gap-1.5"
+                    onPointerDown={e => e.stopPropagation()}
+                    onPointerUp={e => e.stopPropagation()}>
                     {([['e', '⚡', 'power off'], ['s', '✳', 'starlink'], ['m', '✈', 'mig']] as const).map(([k, icon, label]) => (
-                      <button key={k} onClick={(e) => { e.stopPropagation(); devAction(k); }} aria-label={label}
+                      // On the way down, not on click. The release used to bubble
+                      // to the card's "any tap resumes" handler, which unmounted
+                      // the button before its click ever fired: the test events
+                      // looked dead while paused.
+                      <button key={k}
+                        onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); devAction(k); }}
+                        onPointerUp={e => e.stopPropagation()}
+                        aria-label={label}
                         className="flex h-8 w-8 items-center justify-center rounded-md border border-cyan-500/50 bg-slate-950/80 font-mono text-[13px] text-cyan-200 active:scale-95">
                         {icon}
                       </button>

@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sky generator · samples</title>
+<style>
+  :root { --bg:#04060c; --panel:#0a0f1b; --line:#1b2434; --ink:#e6ecf7; --muted:#7e8da6; --cyan:#67e8f9; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: radial-gradient(900px 600px at 70% -10%, rgba(60,90,160,.16), transparent 60%), var(--bg);
+  }
+  header {
+    position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 11px 18px; background: rgba(4,6,12,.93); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+  }
+  h1 { margin: 0; font-size: 12px; font-weight: 900; letter-spacing: .22em; text-transform: uppercase; }
+  h1 span { color: var(--cyan); }
+  .note { font-size: 10px; color: var(--muted); }
+  .tools { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .tools label { font-size: 9px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  button {
+    font: inherit; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+    background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; cursor: pointer;
+  }
+  button:hover { color: var(--cyan); border-color: rgba(103,232,249,.5); }
+  button.on { color: #fde68a; border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.08); }
+  input[type=range] { width: 88px; accent-color: #22d3ee; }
+  .intro { max-width: 1120px; margin: 0 auto; padding: 14px 18px 0; font-size: 10.5px; line-height: 1.7; color: var(--muted); }
+  .intro b { color: #cbd5e1; }
+  section { padding: 12px 18px 26px; max-width: 1120px; margin: 0 auto; }
+  .sec-head { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 10px; flex-wrap: wrap; }
+  .sec-head .n {
+    width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(103,232,249,.55);
+    color: var(--cyan); font-size: 9px; font-weight: 900; display: flex; align-items: center; justify-content: center;
+  }
+  .sec-head b { font-size: 11px; font-weight: 900; letter-spacing: .18em; text-transform: uppercase; }
+  .sec-head i { font-style: normal; font-size: 10px; color: var(--muted); }
+  .row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  figure { margin: 0; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 8px; background: #02040a;
+    box-shadow: 0 0 0 1px #232d40, 0 10px 24px rgba(0,0,0,.45); }
+  figcaption { margin-top: 5px; font-size: 9.5px; line-height: 1.5; color: var(--muted); }
+  figcaption b { color: #cbd5e1; font-weight: 700; }
+  code { font: inherit; color: #93c5fd; }
+  .err { color: #fca5a5; font-size: 11px; padding: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SKY <span>·</span> SAMPLES</h1>
+  <span class="note" id="build">bake shader from engine/sky.ts</span>
+  <div class="tools">
+    <label>samples</label>
+    <input id="count" type="range" min="1" max="4" value="3" />
+    <span id="countVal" style="font-size:10px;color:#67e8f9">3</span>
+    <button id="blackout">blackout</button>
+    <button id="reroll">re-roll</button>
+  </div>
+</header>
+
+<div class="intro">
+  <b>The real generator, not a drawing.</b> This is <code>NEBULA_BAKE_FS</code> compiled straight from
+  <code>src/games/drones/engine/sky.ts</code>, fed the same uniforms the game feeds it: one seed, the run's band
+  (tilt, offset, half-thickness), the arrangement index and its palette. What you see is what the bake produces —
+  stars, moon and skyline are separate passes and are not in these samples.
+  <b>Blackout</b> is the same shader at the brighter exposure, not a second bake.
+</div>
+
+<div id="out"></div>
+
+<script>
+const BAKE_FS = "#version 300 es\nprecision highp float;\nin vec2 vUV;\nuniform float uAspect;\nuniform float uSeed;\nuniform float uWave;\nuniform float uBlackout;\nuniform float uTilt;\n// The band's palette, one set per sky: rim, body, core, and the two cosmic\n// cloud hues. Picking these in JS keeps the four references (indigo, rust,\n// violet, red) in one place instead of branching inside the shader.\nuniform vec3 uEdge;\nuniform vec3 uMid;\nuniform vec3 uCore;\nuniform vec3 uCloudA;\nuniform vec3 uCloudB;\n// x = band rotation, y = vertical offset, z = half-thickness. A new one per\n// wave, so the sky is not the same picture wearing a different seed.\nuniform vec3 uBand;\nuniform float uArrange;\nout vec4 outColor;\n\nfloat hash21(vec2 p, float seed) {\n  // The seed is folded in at small magnitude. Adding a six-digit seed straight\n  // inside the fract (p + seed * 0.17) burned four digits of float32 precision,\n  // so neighbouring lattice corners hashed to the same value and the noise went\n  // flat per cell: blocky sky, hard creases in the dust lanes.\n  p += vec2(seed * 0.317, seed * 0.719);\n  vec3 p3 = fract(vec3(p.xyx) * 0.1031);\n  p3 += dot(p3, p3.yzx + 33.33);\n  return fract((p3.x + p3.y) * p3.z);\n}\n// Gradient noise, not value noise. Each lattice corner gets a unit vector and\n// the value is the dot product with the offset to the sample, so the field has\n// no axis-aligned flat regions. Value noise is smooth per cell in every\n// direction, which is what the eye read as a grid of soft squares in the dust.\nvec2 grad2(vec2 i, float seed) {\n  float a = hash21(i, seed) * 6.28318530718;\n  return vec2(cos(a), sin(a));\n}\nfloat gnoise(vec2 p, float seed) {\n  vec2 i = floor(p);\n  vec2 f = fract(p);\n  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);\n  float a = dot(grad2(i, seed), f);\n  float b = dot(grad2(i + vec2(1.0, 0.0), seed), f - vec2(1.0, 0.0));\n  float c = dot(grad2(i + vec2(0.0, 1.0), seed), f - vec2(0.0, 1.0));\n  float d = dot(grad2(i + vec2(1.0, 1.0), seed), f - vec2(1.0, 1.0));\n  return 0.5 + 0.5 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y);\n}\nfloat fbm(vec2 p, float seed, int octaves) {\n  float sum = 0.0, amp = 0.5, freq = 1.0, norm = 0.0;\n  // Each octave samples a rotated, shifted lattice. Without it every octave\n  // lines up with the axes and the sum reads as a mosaic of soft squares -\n  // which is what the late waves were showing.\n  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);\n  for (int i = 0; i < 6; i++) {\n    if (i >= octaves) break;\n    sum += gnoise(p * freq, seed + float(i) * 23.7) * amp;\n    norm += amp;\n    amp *= 0.5;\n    freq *= 2.03;\n    p = rot * p + vec2(3.7, 1.9);\n  }\n  return sum / max(norm, 0.0001);\n}\n/*\n * A handful of saturated stars buried in the dust lane. One hash per cell, so\n * they cost almost nothing and they land in whatever band the caller is\n * drawing — the normal sky or the blackout one — without a second coordinate\n * system. rgb is the colour, a is the coverage.\n */\nvec4 bandGems(vec2 bp, float seed) {\n  vec2 q = bp * 72.0;\n  vec2 cell = floor(q);\n  vec2 f = fract(q) - 0.5;\n  float h = hash21(cell, seed);\n  if (h < 0.9952) return vec4(0.0);\n  float pick = hash21(cell + 19.0, seed + 7.0);\n  vec3 hue = pick < 0.2 ? vec3(0.52, 0.96, 1.0)\n           : pick < 0.4 ? vec3(1.0, 0.60, 0.92)\n           : pick < 0.6 ? vec3(1.0, 0.78, 0.40)\n           : pick < 0.8 ? vec3(0.58, 1.0, 0.72)\n           : vec3(1.0, 0.56, 0.46);\n  float d = length(f * vec2(1.0, 1.5));\n  float core = exp(-d * d * 9.0);\n  float hot = exp(-d * d * 90.0);\n  return vec4(mix(hue, vec3(1.0), 0.10) * core + vec3(1.0) * hot * 0.5, clamp(core * 1.2, 0.0, 1.0));\n}\n\nvoid main() {\n  vec2 uv = vec2(vUV.x, 1.0 - vUV.y);\n  vec2 p = vec2((uv.x - 0.5) * uAspect, uv.y - 0.5);\n\n  // Near-black sky slightly brighter near the upper dome.\n  vec3 col = mix(vec3(3.0, 6.0, 14.0), vec3(8.0, 14.0, 30.0), uv.y) / 255.0;\n\n  // One sky, two exposures. The blackout used to bake a different band from a\n  // different seed, so cutting the lights swapped the picture instead of\n  // brightening it: two random skies, not one sky seen with the city dark.\n  float night = step(0.5, uBlackout);\n  float boost = mix(1.0, 2.6, night);\n\n  {\n    float t = clamp((uWave - 1.0) / 20.0, 0.0, 1.0);\n    // Four arrangements, not four colours: the band's angle, thickness and\n    // where its bright core sits change with uArrange, so a run can wear a\n    // narrow rift, a high dust lane, a wide low nebula or a band rising off\n    // the horizon.\n    float tilt = uBand.x;\n    float offset = uBand.y;\n    float halfW = max(0.02, uBand.z);\n    vec2 corePos = vec2(-0.04, -0.04);\n    float coreR = 0.10;\n    if (uArrange < 0.5) {\n      halfW *= 0.55;\n      coreR = 0.07;\n    } else if (uArrange < 1.5) {\n      tilt = 0.04; offset = 0.16; halfW *= 0.85;\n      corePos = vec2(0.24, 0.14); coreR = 0.08;\n    } else if (uArrange < 2.5) {\n      tilt = -0.20; offset = -0.14; halfW *= 1.75;\n      corePos = vec2(-0.02, -0.10); coreR = 0.13;\n    } else {\n      tilt = 1.48; offset = 0.26; halfW *= 0.62;\n      corePos = vec2(0.04, 0.30); coreR = 0.09;\n    }\n    float c = cos(tilt), s = sin(tilt);\n    // Low-frequency warp: without it the band's edges are two straight lines,\n    // and at this brightness they read as a scratch across the sky.\n    float warp = (fbm(p * 1.7 + 4.7, uSeed + 5.0, 3) - 0.5) * 0.26;\n    vec2 bp = vec2(p.x * c - p.y * s, p.x * s + p.y * c + offset + warp);\n\n    // The band's spine and the wide halo around it.\n    float spine = exp(-(bp.y * bp.y) / (2.0 * halfW * halfW));\n    float haloW = halfW * 4.0;\n    float halo = exp(-(bp.y * bp.y) / (2.0 * haloW * haloW));\n    // A compact core, offset per arrangement: the bright knot in the refs is\n    // what gives a band a subject instead of a stripe.\n    float coreBlob = exp(-dot(p - corePos, p - corePos) / (coreR * coreR));\n\n    // Clouds at three scales. The body of the nebula comes from the big one;\n    // the small ones only break its edges.\n    float dust = fbm(bp * 3.0 + 2.1, uSeed + 11.0, 5);\n    float knot = fbm(bp * 4.2 + 6.3, uSeed + 151.0, 4);\n\n    // Rifts are their own field, not a mask on the band: a dark lane has to be\n    // able to cut the whole thing to black, or the sky stays a smudge.\n    float riftN = fbm(bp * 2.2 + vec2(7.0, 1.3), uSeed + 53.0, 4);\n    float rift = smoothstep(0.50, 0.66, riftN);\n\n    float dens = spine * smoothstep(0.32, 0.86, dust) * (1.0 - 0.96 * rift);\n    dens += halo * smoothstep(0.55, 0.92, dust) * 0.25 * (1.0 - rift);\n\n    // Filaments: thin bright threads along the rifts, where the gas is sheared.\n    float thread = 1.0 - abs(fbm(bp * 7.5 + 2.7, uSeed + 61.0, 3) * 2.0 - 1.0);\n    dens += pow(max(0.0, thread), 8.0) * spine * 0.55;\n\n    // Small hot knots, the bright cores a photo is built around.\n    float hot = pow(smoothstep(0.58, 0.95, knot), 4.0) * spine;\n\n    // Colour by density, not by position: thin gas is cold and dark, thick gas\n    // is warm. That ramp is what gives the references their depth; a single\n    // tint over the whole band cannot.\n    // Hue is chosen, not averaged: red and cyan mixed linearly give grey,\n    // which is why the first pass read mauve. A threshold keeps each region\n    // its own colour with a narrow seam where they meet, the way the\n    // reference photo does it.\n    float hueSel = smoothstep(0.42, 0.58, fbm(bp * 1.6 + 9.3, uSeed + 97.0, 3));\n    vec3 body = mix(uCloudA, uCloudB, hueSel);\n    vec3 sky = mix(uEdge * 0.35, uMid, smoothstep(0.0, 0.35, dens));\n    sky = mix(sky, body, smoothstep(0.20, 0.70, dens));\n    sky = mix(sky, uCore, smoothstep(0.60, 1.0, dens));\n    col += sky * dens * (0.16 + t * 0.62) * boost;\n    col += uCore * hot * (0.10 + t * 0.34) * boost;\n    // The knot is part of the band, not a body in front of it: masked to the\n    // gas and coloured by the clouds. As a free Gaussian of uCore it read as a\n    // sun parked in the middle of the frame, and the game already has a moon.\n    float coreIn = smoothstep(0.04, 0.40, max(dens, halo * 0.60));\n    col += body * coreBlob * coreIn * (0.55 + t * 0.60) * boost * 0.55;\n\n    vec4 gems = bandGems(bp, uSeed + 3.0);\n    col = mix(col, clamp(gems.rgb, 0.0, 1.0), gems.a * smoothstep(0.15, 0.85, spine) * (1.0 - rift * 0.9));\n  }\n  // With the city dark the eye adapts: the same sky lifts, it does not change.\n  col *= mix(1.0, 1.55, night);\n\n  // 8-bit dither. The dust band is a very dark, very smooth gradient, and once\n  // it is quantised into a texture it grows contour lines that read as a huge\n  // rectangle across the sky on a normal monitor. Half a code value of noise\n  // removes them without touching the picture.\n  col += (hash21(gl_FragCoord.xy, 17.0) - 0.5) * (1.4 / 255.0);\n  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);\n}";
+const BAND_SRC = "    // A real 32-bit mix, not a multiply-and-truncate: the cheap version is a\n    // Weyl sequence, which hands every run the same tilts in the same order.\n    const mix = (x) => {\n      let h = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0;\n      h = (h ^ (h >>> 16)) >>> 0;\n      return h / 4294967296;\n    };\n    // The run, not the wave: the galaxy is one picture for the whole run and a\n    // different one next run. Stepping it every five waves read as the sky\n    // being swapped out mid-flight.\n    const h = mix(seed * 374761393 | 0);\n    const h2 = mix(seed * 2246822519 | 0);\n    return {\n      tilt: (h - 0.5) * 1.8,\n      offset: (h2 - 0.5) * 0.34,\n      width: 0.052 + h2 * 0.034,\n    };\n  ";
+const PALETTE_SRC = "\n    // Which of the four skies this run wears, chosen once when the run starts.\n    // The old version stepped it every five waves, so a run wore three palettes\n    // and a screenshot of wave 1 could not be compared to wave 11.\n    const band = styleSeed;\n    if (band === 3) {\n      // Red field with a cyan body: the angriest sky, saved for the end.\n      return {\n        edge: [0.95, 0.34, 0.32], mid: [0.55, 0.20, 0.30], core: [1.0, 0.84, 0.58],\n        cloudA: [0.86, 0.26, 0.30], cloudB: [0.18, 0.66, 0.78],\n      };\n    }\n    if (band === 2) {\n      // Violet and magenta, bright pearls.\n      return {\n        edge: [0.58, 0.42, 0.96], mid: [0.74, 0.34, 0.82], core: [1.0, 0.80, 0.94],\n        cloudA: [0.52, 0.30, 0.78], cloudB: [0.88, 0.36, 0.70],\n      };\n    }\n    if (band === 1) {\n      // Rust and teal: the dust-lane photo, warm at the core.\n      return {\n        edge: [0.30, 0.52, 0.72], mid: [0.80, 0.46, 0.28], core: [1.0, 0.86, 0.62],\n        cloudA: [0.62, 0.40, 0.22], cloudB: [0.26, 0.50, 0.58],\n      };\n    }\n    // Indigo band, warm core: closest to the flag, and the last thing the eye\n    // should be doing in the tutorial is reading colours.\n    return {\n      edge: [0.38, 0.60, 0.98], mid: [0.72, 0.52, 0.78], core: [1.0, 0.82, 0.64],\n      cloudA: [0.18, 0.42, 0.82], cloudB: [0.58, 0.34, 0.74],\n    };\n  ";
+const MAX_SKY_WAVE = 21;
+
+const bandFor = new Function('seed', BAND_SRC);
+const paletteFor = new Function('styleSeed', PALETTE_SRC);
+
+const VS = `#version 300 es
+layout(location = 0) in vec2 aPos;
+out vec2 vUV;
+void main() { vUV = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+const ARRANGEMENTS = [
+  { name: 'Narrow rift', note: 'thin diagonal band, dark lane, warm knot' },
+  { name: 'High dust lane', note: 'horizontal, upper third, blue core right' },
+  { name: 'Wide low nebula', note: 'widest, low, warm rim over cyan' },
+  { name: 'Vertical band', note: 'rises off the horizon, core at its base' },
+];
+
+const W = 300, H = 650;
+
+const state = { perRow: 3, blackout: false, seeds: ARRANGEMENTS.map(() => []) };
+
+function compile(gl, type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
+  return s;
+}
+
+let prog = null;
+let gl = null;
+let vao = null;
+const uniforms = {};
+
+function setup() {
+  const probe = document.createElement('canvas');
+  gl = probe.getContext('webgl2', { antialias: false, preserveDrawingBuffer: false });
+  if (!gl) throw new Error('WebGL2 not available');
+  prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, BAKE_FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  for (const name of ['uAspect', 'uSeed', 'uWave', 'uBlackout', 'uTilt', 'uBand', 'uArrange',
+    'uEdge', 'uMid', 'uCore', 'uCloudA', 'uCloudB']) {
+    uniforms[name] = gl.getUniformLocation(prog, name);
+  }
+}
+
+function draw(canvas, seed, styleSeed) {
+  const band = bandFor(seed);
+  const pal = paletteFor(styleSeed);
+  canvas.width = W * 2;
+  canvas.height = H * 2;
+  const ctx = canvas.getContext('webgl2', { antialias: false });
+  // One program can only live in one context, so each tile compiles its own.
+  const local = ctx;
+  const p = local.createProgram();
+  local.attachShader(p, compile(local, local.VERTEX_SHADER, VS));
+  local.attachShader(p, compile(local, local.FRAGMENT_SHADER, BAKE_FS));
+  local.linkProgram(p);
+  if (!local.getProgramParameter(p, local.LINK_STATUS)) throw new Error(local.getProgramInfoLog(p));
+  const v = local.createVertexArray();
+  local.bindVertexArray(v);
+  const b = local.createBuffer();
+  local.bindBuffer(local.ARRAY_BUFFER, b);
+  local.bufferData(local.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), local.STATIC_DRAW);
+  local.enableVertexAttribArray(0);
+  local.vertexAttribPointer(0, 2, local.FLOAT, false, 0, 0);
+  local.viewport(0, 0, canvas.width, canvas.height);
+  local.useProgram(p);
+  local.uniform1f(local.getUniformLocation(p, 'uAspect'), canvas.width / canvas.height);
+  local.uniform1f(local.getUniformLocation(p, 'uSeed'), seed);
+  local.uniform1f(local.getUniformLocation(p, 'uWave'), MAX_SKY_WAVE);
+  local.uniform1f(local.getUniformLocation(p, 'uBlackout'), state.blackout ? 1 : 0);
+  local.uniform1f(local.getUniformLocation(p, 'uTilt'), band.tilt);
+  local.uniform3f(local.getUniformLocation(p, 'uBand'), band.tilt, band.offset, band.width);
+  local.uniform1f(local.getUniformLocation(p, 'uArrange'), styleSeed);
+  local.uniform3fv(local.getUniformLocation(p, 'uEdge'), pal.edge);
+  local.uniform3fv(local.getUniformLocation(p, 'uMid'), pal.mid);
+  local.uniform3fv(local.getUniformLocation(p, 'uCore'), pal.core);
+  local.uniform3fv(local.getUniformLocation(p, 'uCloudA'), pal.cloudA);
+  local.uniform3fv(local.getUniformLocation(p, 'uCloudB'), pal.cloudB);
+  local.drawArrays(local.TRIANGLE_STRIP, 0, 4);
+  return band;
+}
+
+function render() {
+  const out = document.getElementById('out');
+  out.innerHTML = '';
+  ARRANGEMENTS.forEach((arr, i) => {
+    while (state.seeds[i].length < state.perRow) {
+      state.seeds[i].push(Math.floor(Math.random() * 997));
+    }
+    const sec = document.createElement('section');
+    const head = document.createElement('div');
+    head.className = 'sec-head';
+    head.innerHTML = `<span class="n">${i + 1}</span><b>${arr.name}</b><i>?sky=${i} · ${arr.note}</i>`;
+    sec.appendChild(head);
+    const row = document.createElement('div');
+    row.className = 'row';
+    for (const seed of state.seeds[i].slice(0, state.perRow)) {
+      const fig = document.createElement('figure');
+      const canvas = document.createElement('canvas');
+      const cap = document.createElement('figcaption');
+      fig.appendChild(canvas);
+      fig.appendChild(cap);
+      row.appendChild(fig);
+      try {
+        const band = draw(canvas, seed, i);
+        cap.innerHTML = `<b>seed ${seed}</b><br>tilt ${band.tilt.toFixed(2)} · offset ${band.offset.toFixed(2)} · width ${band.width.toFixed(3)}`;
+      } catch (err) {
+        cap.innerHTML = '<span class="err">' + err.message + '</span>';
+      }
+    }
+    sec.appendChild(row);
+    out.appendChild(sec);
+  });
+}
+
+document.getElementById('count').addEventListener('input', (e) => {
+  state.perRow = Number(e.target.value);
+  document.getElementById('countVal').textContent = String(state.perRow);
+  render();
+});
+document.getElementById('blackout').addEventListener('click', (e) => {
+  state.blackout = !state.blackout;
+  e.currentTarget.classList.toggle('on', state.blackout);
+  render();
+});
+document.getElementById('reroll').addEventListener('click', () => {
+  state.seeds = ARRANGEMENTS.map(() => []);
+  render();
+});
+
+try {
+  setup();
+  render();
+} catch (err) {
+  document.getElementById('out').innerHTML = '<div class="err">' + err.message + '</div>';
+}
+</script>
+</body>
+</html>

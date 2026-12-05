@@ -1382,44 +1382,43 @@ export class Engine {
     const g = hudGeo(w, h);
     const { stripTop, midY, barL, barR } = g;
 
-    // Everything lives on the two cell rows: no separate text row. The flag is
-    // the background of the score rather than a separate icon beside it — one
-    // mark, 30% opacity, the number reads on top of it.
+    // Two numbers, one column, far left: the enemy flag over the score and the
+    // round over the ammo. The gauge gets everything to the right of them.
+    const markX = barL + 14;
+    const numX = barL + 30;
+    // A five-digit score at 22 px would run into the first cell, so the size
+    // steps down only when the width demands it.
+    const scoreSize = hud.score >= 100000 ? 14 : hud.score >= 10000 ? 18 : 22;
     if (!view.alert) {
-      const fy = midY, fw = 26, fh = 18, fx = barL + 17;
-      this.alpha.push({ tex: this.white, x: fx, y: fy - fh / 3, w: fw, h: fh / 3, color: 0xffffff, alpha: 0.3 });
-      this.alpha.push({ tex: this.white, x: fx, y: fy, w: fw, h: fh / 3, color: 0x0039a6, alpha: 0.3 });
-      this.alpha.push({ tex: this.white, x: fx, y: fy + fh / 3, w: fw, h: fh / 3, color: 0xd52b1e, alpha: 0.3 });
+      const fw = 22, fh = 12, fy = g.row0;
+      this.alpha.push({ tex: this.white, x: markX, y: fy - fh / 3, w: fw, h: fh / 3, color: 0xffffff, alpha: 0.3 });
+      this.alpha.push({ tex: this.white, x: markX, y: fy, w: fw, h: fh / 3, color: 0x0039a6, alpha: 0.3 });
+      this.alpha.push({ tex: this.white, x: markX, y: fy + fh / 3, w: fw, h: fh / 3, color: 0xd52b1e, alpha: 0.3 });
     }
-    this.label(String(hud.score), barL + 35, midY, 22, 0xffffff, 1, 'left');
+    this.label(String(hud.score), numX, g.row0, scoreSize, 0xffffff, 1, 'left');
 
-    // Wave: the campaign is the background, the current level is the figure.
-    // "21" sits behind in near-black, "12" in front in bright mono, both on the
-    // same centre, so the pair reads as a fraction without a slash.
-    this.label(String(this.config.maxWave), w / 2, midY + 2, 34, 0x1e293b, 1, 'center');
-    this.label(String(hud.wave), w / 2, midY, 20, 0xe2e8f0, 1, 'center');
+    // The wave alone at the right end: no ghost total behind it.
+    this.label(String(hud.wave), g.waveX, midY, 26, 0xe2e8f0, 1, 'right');
 
+    // Ammo, under the score, on the round: the slot says everything. Out of
+    // ammo turns the round and the zero red; there is no separate warning line
+    // floating over the sky.
     const ammo = Math.floor(hud.ammo);
     const ammoColor = ammo <= 5 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffdd00;
-    const padR = barR - 8;
-    // The round is the background of the count, same trick as the flag.
     const bullet = this.tex('bullet');
     if (bullet) {
-      const s = 34 / bullet.h;
+      const s = 24 / bullet.h;
       this.alpha.push({
         tex: bullet.tex,
-        x: padR - 22,
-        y: midY,
+        x: markX,
+        y: g.row1,
         w: bullet.w * s,
         h: bullet.h * s,
-        alpha: 0.3,
+        alpha: ammo === 0 ? 0.7 : 0.3,
+        color: ammo === 0 ? 0xef4444 : ammo <= 10 ? 0xfca5a5 : 0xffffff,
       });
     }
-    this.label(String(ammo), padR + 4, midY, 22, ammoColor, 1, 'right');
-    // The warning goes over the play area, right-aligned on the kerb: inside
-    // the strip it had nowhere to sit that was not the cells.
-    if (hud.outOfAmmo) this.label(this.config.outOfAmmoLabel, padR, stripTop - 7, 9, 0xef4444, 1, 'right');
-    else if (hud.lowAmmo) this.label(this.config.lowAmmoLabel, padR, stripTop - 7, 8, 0xfca5a5, 1, 'right');
+    this.label(String(ammo), numX, g.row1, 22, ammoColor, 1, 'left');
 
     // The progress line is the kerb now, drawn with the strip before the fight.
     this.drawWaveCard(view, w, h);
@@ -1446,15 +1445,15 @@ export class Engine {
     // stepped fill, no wisps, no breathing, no glow. The gas is the reward for
     // getting past wave 5, not the first thing the player sees.
     const retroBar = view.wave <= 5;
-    // The darker gutter each bank of cells sits in, sized to the cells so it
-    // cannot creep into the numbers at either end.
+    // One gutter behind the whole run: the gauge is a single bar now, so two
+    // banked panels would draw a seam through the middle of it.
     const cellTop = g.row0 - HUD_CELL_H / 2;
     const cellBottom = g.row1 + HUD_CELL_H / 2;
     const bankW = g.per * g.cw + (g.per - 1) * g.gap;
-    const bank0X = g.c0L + bankW / 2;
-    const bank1X = g.c1L + bankW / 2;
-    this.alpha.push({ tex: this.white, x: bank0X, y: (cellTop + cellBottom) / 2, w: bankW, h: cellBottom - cellTop, color: 0x0a1120, alpha: 0.5 });
-    this.alpha.push({ tex: this.white, x: bank1X, y: (cellTop + cellBottom) / 2, w: bankW, h: cellBottom - cellTop, color: 0x0a1120, alpha: 0.5 });
+    this.alpha.push({
+      tex: this.white, x: g.c0L + bankW / 2, y: (cellTop + cellBottom) / 2,
+      w: bankW, h: cellBottom - cellTop, color: 0x0a1120, alpha: 0.5,
+    });
     // The bar is a row of empty boxes. Nothing in them is coloured until the
     // truck's exhaust falls in: the gas is the only colour the bar has, and
     // health decides how many boxes are allowed to hold any.
