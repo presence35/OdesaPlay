@@ -746,7 +746,7 @@ export default function App() {
 
   const captureEndStats = (won = false) => {
     const g = game.current;
-    // Four paths end a run (host stop, Escape, death, the win card). The run is
+    // Three paths end a run (host stop, Escape, the win card). The run is
     // recorded once: a second call would save the same run twice.
     if (g.statsCaptured) return;
     g.statsCaptured = true;
@@ -803,6 +803,25 @@ export default function App() {
       damage: g.damageTaken, seconds, best, byKind: { ...g.byKind },
       counted: record.counted, runNumber: runsRef.current.length + 1,
     });
+  };
+
+  // A death no longer ends the run, so the per-wave death count has to leave on
+  // its own instead of riding the final record. Same payload shape, so the host
+  // needs no change: it increments dronesDeaths[wave] and updates the partial
+  // run, while only the real ending writes the best score.
+  const reportDeath = () => {
+    const g = game.current;
+    const timing = finishTiming(runClockRef.current, performance.now(), g.wave, false);
+    try {
+      window.parent.postMessage({
+        type: 'ODESAPLAY_RUN',
+        run: {
+          ...timing,
+          score: g.score, kills: g.kills, leaks: g.leaks,
+          device: FINE_POINTER ? 'mouse' : 'touch', mode: g.mode,
+        },
+      }, window.location.origin);
+    } catch {}
   };
 
   const signScore = () => {
@@ -1698,9 +1717,12 @@ export default function App() {
     migAssists: 0,
     // A tapping burst opens a minute of relief that fades out on its own.
     relief: 0, shotTimes: [] as number[],
-    // Set when health hits zero; the card waits until this passes so the
-    // blast that killed the run is still on screen when it lands.
+    // Set when health hits zero; the tail lets the killing blast burn before
+    // the respawn ceremony starts.
     dyingUntil: 0,
+    // When the ceremony ends and the same wave starts again. Death no longer
+    // ends the run: the level is retried until it is beaten or the player quits.
+    respawnAt: 0,
     statsCaptured: false,
     gameOverReported: false, winAt: 0
   });
@@ -1970,6 +1992,7 @@ export default function App() {
       migAssists: 0,
       relief: 0, shotTimes: [],
       dyingUntil: 0,
+      respawnAt: 0,
       statsCaptured: false,
       gameOverReported: false, winAt: 0,
     };
@@ -2510,25 +2533,58 @@ export default function App() {
           }
         }
         if (g.health <= 0 && g.dyingUntil === 0) {
-          // Death has a short tail: the frame that kills you is usually a MiG
-          // going down, and cutting straight to the card threw the finale away.
-          g.dyingUntil = timeMs + 750;
+          // Death is a retry, not the end of the run. The tail lets the blast
+          // that killed the rig finish burning before the ceremony starts.
+          g.dyingUntil = timeMs + 900;
           g.health = 0;
         }
         if (g.dyingUntil > 0) {
           if (timeMs < g.dyingUntil) {
             // Nothing new falls during the tail; what is already burning does.
             g.nextSpawn = timeMs + 300;
-          } else if (!g.gameOverReported) {
-            g.gameOverReported = true;
-            notifyMusicPaused(false);
-            setFinalScore(g.score);
-            captureEndStats();
-            setGameState('gameover');
+          } else if (g.respawnAt === 0) {
+            // The ceremony: the sky is cleared, the rig gets a hit of light,
+            // and the same wave is reseeded. The score is untouched - a death
+            // costs ammo, not points.
+            g.respawnAt = timeMs + 1800;
+            g.nextSpawn = timeMs + 300;
+            g.enemies = [];
+            g.missiles = [];
+            g.holdKind = null;
+            g.holdUntil = 0;
+            g.calmUntil = 0;
+            g.onslaughtUntil = 0;
+            g.stallSince = 0;
+            if (g.disruptKind) { g.disruptKind = null; setDisruptionKind(null); }
+            powerWarnRef.current = 0;
+            setPowerWarn(0);
+            g.flashRed = 0.85;
+            g.screenShake = 55;
+            spawnExplosion(w / 2, h * 0.72, '#fbbf24', 36);
             playSound('explosion', g.muted);
             triggerHaptic('leak');
-            if (window.Odesa) window.Odesa.gameOver(g.score, g.wave);
-            return;
+            reportDeath();
+          } else if (timeMs < g.respawnAt) {
+            g.nextSpawn = timeMs + 300;
+          } else {
+            // Same wave, same score, a little less ammo. The wave card lands
+            // again so the retry is announced rather than the sky just refilling.
+            g.dyingUntil = 0;
+            g.respawnAt = 0;
+            g.health = 100;
+            g.manifest = buildManifest(g.wave, g.pressure, tier);
+            g.manifestIndex = 0;
+            g.waveKills = 0;
+            g.waveTargets = g.manifest.length;
+            g.ammo = Math.max(1, Math.round(
+              ammoForWave(g.manifest, g.wave, g.ammoMul, anthemRef.current, g.pressure) * 0.75));
+            g.cardPending = 1600;
+            g.nextSpawn = timeMs + 1600;
+            g.lastBreathWave = -99;
+            g.damageAtWaveStart = g.damageTaken;
+            g.bombDropDone = false;
+            g.nextDisruptAt = Math.max(g.nextDisruptAt, timeMs + 15000);
+            markWave(runClockRef.current, performance.now(), g.wave);
           }
         }
 

@@ -182,7 +182,7 @@ export class Engine {
 
   private constructor(
     private container: HTMLElement,
-    private config: EngineConfig,
+    config: EngineConfig,
     gl: WebGL2RenderingContext,
   ) {
     this.gl = gl;
@@ -801,8 +801,19 @@ export class Engine {
     this.moonFlare = Math.max(hit, this.moonFlare * Math.exp(-dt * 2.0));
     const rim = this.moonFlare;
     if (rim > 0.01) {
-      this.alpha.push({ tex: this.glow, x, y, w: d * 2.4, h: d * 2.4, color: 0xffd79a, alpha: 0.42 * rim, hdr: hdr ? 1.6 : 1 });
-      this.alpha.push({ tex: this.glow, x, y, w: d * 5.4, h: d * 5.4, color: 0xff9d5c, alpha: 0.20 * rim, hdr: hdr ? 1.3 : 1 });
+      // The light lands on the lit face, not in a ring around it: the disc is
+      // drawn again additively in warm light, so the maria and the unlit limb
+      // add almost nothing and only the part the Sun already lights gets
+      // hotter. A centred soft glow lit the whole area evenly - the "halo" -
+      // and read as a lamp behind the Moon rather than light on it.
+      this.add.push({
+        tex: tex.tex, x, y, w: d * 1.02, h: d * 1.02,
+        color: 0xffd9a8, alpha: 0.80 * rim, hdr: hdr ? 1.5 : 1,
+      });
+      this.add.push({
+        tex: tex.tex, x, y, w: d * 1.16, h: d * 1.16,
+        color: 0xff9d5c, alpha: 0.35 * rim, hdr: hdr ? 1.2 : 1,
+      });
     }
     this.alpha.push({ tex: tex.tex, x, y, w: d, h: d, alpha: a });
   }
@@ -1380,7 +1391,7 @@ export class Engine {
     // below the kerb: the truck stands on that line and covered the score when
     // the row was drawn above it.
     const g = hudGeo(w, h);
-    const { stripTop, midY, barL, barR } = g;
+    const { midY, barL } = g;
 
     // Two numbers, one column, far left: the enemy flag over the score and the
     // round over the ammo. The gauge gets everything to the right of them.
