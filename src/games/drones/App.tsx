@@ -1670,7 +1670,7 @@ export default function App() {
     flashRed: 0, waveFlashTimer: 2000, waveFlashStart: 0, cardPending: 0, threatKind: null as DroneKind | null, lowAmmoTimer: 0,
     shotTokens: 0, shotTokenAt: 0,
     disruptKind: null as 'starlink' | 'blackout' | null, disruptUntil: 0, disruptSpawnAt: 0,
-    disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false, fakeActive: false, starlinkQueued: false,
+    disruptDur: 0, fakeBlackoutAt: 0, fakeActive: false, starlinkQueued: false,
     holdKind: null as 'starlink' | 'blackout' | null, holdUntil: 0,
     calmUntil: 0, onslaughtUntil: 0,
     nextDisruptAt: 0, disruptCount: 0, blackoutEase: 0,
@@ -1946,7 +1946,7 @@ export default function App() {
       assistMissileId: null, assistPoint: null, assistUntil: 0,
       byKind: emptyKindStats(),
       disruptKind: null, disruptUntil: 0, disruptSpawnAt: 0, calmUntil: 0, onslaughtUntil: 0, nextDisruptAt: now + 24000,
-      disruptDur: 0, fakeBlackoutAt: 0, swallowFakeOut: false, fakeActive: false, starlinkQueued: false,
+      disruptDur: 0, fakeBlackoutAt: 0, fakeActive: false, starlinkQueued: false,
       holdKind: null, holdUntil: 0,
       disruptCount: 0, blackoutEase: 0,
       disruptWave: 0, lastScheduledWave: 0,
@@ -2390,7 +2390,6 @@ export default function App() {
             // give it six seconds of actual calm and traffic before the grid
             // drops again. At 1.5 s the wave had barely sent one drone.
             g.fakeBlackoutAt = timeMs + 6000;
-            g.swallowFakeOut = true;
           } else {
             // The lights are back: the sky should get busy again straight away,
             // not after a five-second hush.
@@ -2429,15 +2428,10 @@ export default function App() {
           // The all-clear is a repair, not a reprieve from a corpse: coming out
           // of an event on 10 HP is what made the punchline feel like a trap.
           g.health = Math.max(g.health, 45);
-          // The second blackout already delivered its own "…or not"; a calm
-          // after a long outage is just a calm.
-          if (g.swallowFakeOut) {
-            g.swallowFakeOut = false;
-          } else {
-            setFakeOut(true);
-            if (fakeOutTimerRef.current) clearTimeout(fakeOutTimerRef.current);
-            fakeOutTimerRef.current = setTimeout(() => setFakeOut(false), 1500);
-          }
+          // No punchline here. The gag only works when it follows the promise of
+          // calm — the tease before the second blackout. Firing it on every
+          // outage's tail put "…or not" in the sky 350 ms after a portal closed,
+          // with nothing it was contradicting: a random card, not a joke.
         }
 
         const scheduled = (g.wave === 2 || g.wave === 3
