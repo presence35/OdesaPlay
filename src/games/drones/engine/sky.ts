@@ -237,15 +237,23 @@ void main() {
     float r = length(d);
     float R = uPortalRadius;
 
-    // Zero-copy Einstein-ring gravitational lensing of the cached sky background.
-    if (uPortalLensing > 0.5) {
-      float einstein = R * 1.42;
-      float lensMask = smoothstep(R * 6.5, R * 0.95, r);
-      float pull = (einstein * einstein) / max(r, R * 0.72) * lensMask * uPortalFade;
-      vec2 dir = d / max(r, 0.0001);
-      // Sample further out than the pixel, same direction as STARS_VS: the
-      // nebula and the stars behind the portal must bend the same way.
-      skyUV += vec2(dir.x / uAspect, -dir.y) * pull * 0.48;
+    // A point mass, not a smear: beta = theta - thetaE^2/theta. Outside the
+    // Einstein radius the sky is compressed toward the lens; inside it the
+    // image is the far side of the sky, inverted. The map is the identity at
+    // infinity, so no mask is needed, and the ring is where beta crosses zero.
+    // The radius is exaggerated to 2R - well outside the portal's own rim - so
+    // the arc is a thing you can see, not a wobble at the edge.
+    if (uPortalLensing > 0.5 && r > 0.0001) {
+      float einstein = R * 2.0;
+      float rr = max(r, R * 0.70);
+      float beta = rr - (einstein * einstein) / rr;
+      // Keep the ring a thin band instead of a single-pixel singularity.
+      beta = sign(beta) * max(abs(beta), R * 0.045);
+      float k = clamp(mix(1.0, beta / rr, uPortalFade), -2.2, 1.0);
+      // uPortalUV is screen space (y down); the sky texture is y up, so the
+      // centre has to be flipped or the lensed patch lands 2*py-1 off.
+      vec2 centre = vec2(uPortalUV.x, 1.0 - uPortalUV.y);
+      skyUV = centre + vec2(d.x / uAspect, -d.y) * k;
     }
 
     float tilt = uPortalVariant == 1 ? -0.04 : uPortalVariant == 2 ? 0.38 : -0.14;
@@ -381,11 +389,14 @@ void main() {
       alphaMul *= mix(1.0, smoothstep(R * 0.92, R * 1.06, r), uPortalFade);
     }
     if (uPortalLensing > 0.5 && r > 0.0001) {
-      float einstein = R * 1.42;
-      float lensMask = smoothstep(R * 6.5, R * 0.95, r);
-      float pull = (einstein * einstein) / max(r, R * 0.72) * lensMask * uPortalFade;
-      vec2 dir = d / r;
-      uv += vec2(dir.x / uAspect, dir.y) * pull * 0.42;
+      // Same point-mass map as the sky, on the star's own position: stars pile
+      // up at the Einstein radius and come back inverted inside it.
+      float einstein = R * 2.0;
+      float rr = max(r, R * 0.70);
+      float beta = rr - (einstein * einstein) / rr;
+      beta = sign(beta) * max(abs(beta), R * 0.045);
+      float k = clamp(mix(1.0, beta / rr, uPortalFade), -2.2, 1.0);
+      uv = uPortalUV + vec2(d.x / uAspect, d.y) * k;
     }
   }
 
@@ -450,11 +461,12 @@ void main() {
     float r = length(d);
     float R = uPortalRadius;
     if (r > 0.0001) {
-      float einstein = R * 1.42;
-      float lensMask = smoothstep(R * 6.5, R * 0.95, r);
-      float pull = (einstein * einstein) / max(r, R * 0.72) * lensMask * uPortalFade;
-      vec2 dir = d / r;
-      uv += vec2(dir.x / uAspect, dir.y) * pull * 0.42;
+      float einstein = R * 2.0;
+      float rr = max(r, R * 0.70);
+      float beta = rr - (einstein * einstein) / rr;
+      beta = sign(beta) * max(abs(beta), R * 0.045);
+      float k = clamp(mix(1.0, beta / rr, uPortalFade), -2.2, 1.0);
+      uv = uPortalUV + vec2(d.x / uAspect, d.y) * k;
     }
   }
   gl_Position = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
