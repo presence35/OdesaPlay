@@ -123,12 +123,6 @@ export class Engine {
   private moonIllum = 0;
   private moonWaxing = true;
   private moonTier: 0 | 1 | 2 = 2;
-  /** Blast light caught on the moon, recorded by drawMoon and emitted after the
-   *  additive batch begins. */
-  private moonLight: { x: number; y: number; d: number; rim: number; hdr: boolean } | null = null;
-  /** How much blast light the moon is holding, 0-1: hit hard, then fades. */
-  private moonFlare = 0;
-  private moonFlareWall = 0;
   /** When the last truck puff landed in each health cell (20 blue + 20 yellow). */
   private barLand = new Array(40).fill(0);
   /** How much gas each health cell holds, 0-1. The truck's exhaust feeds it. */
@@ -552,7 +546,6 @@ export class Engine {
     // before it was cleared emptied the exhaust every frame. This also puts the
     // stream in front of the truck, where it can be seen.
     if (!quiet) {
-      this.drawMoonLight();
       this.pushPuffSmoke(ox, oy);
       this.pushPuffHeat(ox, oy);
       this.pushExhaustStream(view, ox, oy);
@@ -807,59 +800,7 @@ export class Engine {
       this.alpha.push({ tex: this.glow, x, y, w: d * 2.1, h: d * 2.1, color: 0xfffdf2, alpha: 0.42 * night });
       this.alpha.push({ tex: this.glow, x, y, w: d * 6.5, h: d * 6.5, color: 0xcfdcff, alpha: 0.13 * night });
     }
-    // Blast light lands on the moon, the way it does on the skyline, but the
-    // moon keeps it: a hit blooms on the lit face and fades over about a second
-    // instead of dying with the blast.
-    //
-    // The light is directional - a blast on the left lights the left limb - so
-    // the additive copy is offset toward the blasts' centroid rather than laid
-    // over the whole disc. It is only recorded here: the additive batch begins
-    // after this layer flushes, and pushing into it from here was wiped.
-    let hit = 0, lx = 0, ly = 0, lw = 0;
-    for (const b of view.blasts) {
-      const age = view.now - b.born;
-      if (age < 0 || age > 900) continue;
-      const dd = Math.hypot(b.x - x, b.y - y);
-      const wgt = (1 - age / 900) * Math.exp(-dd / (w * 0.34));
-      hit += wgt;
-      lx += b.x * wgt; ly += b.y * wgt; lw += wgt;
-    }
-    hit = Math.min(1, hit);
-    const dt = Math.min(0.1, Math.max(0, (wall - this.moonFlareWall) / 1000));
-    this.moonFlareWall = wall;
-    this.moonFlare = Math.max(hit, this.moonFlare * Math.exp(-dt * 2.0));
-    const rim = this.moonFlare;
-    this.moonLight = null;
-    if (rim > 0.01) {
-      const dx = lw > 0 ? (lx / lw - x) : 0;
-      const dy = lw > 0 ? (ly / lw - y) : 0;
-      const len = Math.max(1, Math.hypot(dx, dy));
-      this.moonLight = {
-        x: x + (dx / len) * d * 0.16,
-        y: y + (dy / len) * d * 0.16,
-        d, rim, hdr,
-      };
-    }
     this.alpha.push({ tex: tex.tex, x, y, w: d, h: d, alpha: a });
-  }
-
-  /** The blast light on the moon. Called after `add.begin()`: the batch is
-   *  cleared when it starts, so anything pushed before that is discarded. */
-  private drawMoonLight() {
-    const m = this.moonLight;
-    const tex = this.moonTex;
-    if (!m || !tex) return;
-    // Multiplied, so the maria and the unlit limb add almost nothing and only
-    // the sunlit half takes the light.
-    this.add.push({
-      tex: tex.tex, x: m.x, y: m.y, w: m.d * 1.04, h: m.d * 1.04,
-      color: 0xffd9a8, alpha: 0.55 * m.rim, hdr: m.hdr ? 1.6 : 1,
-    });
-    // A tight bloom just past the limb, not a halo across the sky.
-    this.add.push({
-      tex: this.glow, x: m.x, y: m.y, w: m.d * 1.5, h: m.d * 1.5,
-      color: 0xffb066, alpha: 0.22 * m.rim, hdr: m.hdr ? 1.4 : 1,
-    });
   }
 
   private threatTex(kind: string, retro = false) {
