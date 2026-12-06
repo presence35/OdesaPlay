@@ -509,9 +509,10 @@ const tierDelay = (t: number) => 1 + t * 0.18;
 // Slow heavy drones used to drift down from the top for ~30s, giving the player
 // a free look. They now warp in close to the city with a short flash instead.
 const WARP_MS = 300;
-// Three seconds of warning before the sky goes dark — the footer has to read as
-// the grid complaining, not as a jump cut into a black screen.
-const POWER_WARN_MS = 3000;
+// No countdown and no warning bar: the lights go out on the beat, the same way
+// the grid does. A three-second "POWER OFF" banner announced the trick and made
+// the blackout read as a cutscene.
+const POWER_WARN_MS = 0;
 // One launcher, one cadence, in two parts: a small reserve of shots that fires
 // at once (three fingers really do get three rockets), then a refill rate the
 // fingers cannot beat. The reserve is what a busy hand feels; the rate is what
@@ -1022,8 +1023,6 @@ export default function App() {
   const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The outage announces itself before the lights go: the footer bolts flicker
   // and a countdown runs, so the blackout never feels like a bug.
-  const [powerWarn, setPowerWarn] = useState(0);
-  const powerWarnRef = useRef(0);
   // Timestamp of the last Starlink fall: each one replays the satellite animation.
   const [satFall, setSatFall] = useState(0);
   // The Starlink train and the failing craft are the same system: while the
@@ -1093,9 +1092,7 @@ export default function App() {
       }
       g.holdKind = 'blackout';
       g.holdUntil = gameNow() + POWER_WARN_MS;
-      powerWarnRef.current = POWER_WARN_MS / 1000;
-      setPowerWarn(POWER_WARN_MS / 1000);
-      flashDev('POWER OFF');
+      flashDev('BLACKOUT');
       return;
     }
     // m: a MiG pass, right now.
@@ -1941,8 +1938,6 @@ export default function App() {
     setReminderPending(null);
     setStrikeOver(null);
     setFakeOut(false);
-    setPowerWarn(0);
-    powerWarnRef.current = 0;
     setDevFlash(null);
     setStarlinkOut(false);
     setSatFall(0);
@@ -2433,11 +2428,11 @@ export default function App() {
         const hard = g.mode === 'hard';
         // Blind: no clock anywhere. Four seconds early, up to twenty-one deep
         // in the run, and storm runs to the full range.
-        // A blackout is a beat, not a level. Four seconds in the dark, six by
-        // the end of the run; the old ramp ran to fifteen, and with the second
-        // drop that was half a minute of a screen with nothing on it.
-        const maxDur = 3400 + (g.wave / MAX_WAVE) * 2800 * (hard ? 1 : 0.65);
-        const duration = 3200 + Math.random() * Math.max(0, maxDur - 3200);
+        // A blackout is a beat, not a level, but it is the one event with no
+        // warning now: it has to last long enough to be the event, not a blink.
+        // Six seconds at the start of the run, eleven by the end.
+        const maxDur = 6800 + (g.wave / MAX_WAVE) * 4200 * (hard ? 1 : 0.7);
+        const duration = 5600 + Math.random() * Math.max(0, maxDur - 5600);
 
         if (g.disruptKind && timeMs >= g.disruptUntil) {
           const finished = g.disruptKind;
@@ -2448,7 +2443,7 @@ export default function App() {
           // itself 4.5–6 s, and without this guard its end also counted as
           // "short", queueing another drop — the grid then flickered off and on
           // for the rest of the run.
-          const wasShort = g.disruptDur > 0 && g.disruptDur <= 4200 && !g.fakeActive;
+          const wasShort = g.disruptDur > 0 && g.disruptDur <= 6000 && !g.fakeActive;
           g.fakeActive = false;
           g.disruptKind = null;
           setDisruptionKind(null);
@@ -2528,8 +2523,6 @@ export default function App() {
             // The blackout counts down in the footer.
             g.holdKind = kind;
             g.holdUntil = timeMs + POWER_WARN_MS;
-            powerWarnRef.current = POWER_WARN_MS / 1000;
-            setPowerWarn(POWER_WARN_MS / 1000);
           }
         }
         if (g.starlinkQueued && g.enemies.length === 0 && !g.holdKind && !g.disruptKind && !breathOnRef.current) {
@@ -2568,15 +2561,7 @@ export default function App() {
             }
             setDisruptionKind(held);
             triggerHaptic('hit');
-            powerWarnRef.current = 0;
-            setPowerWarn(0);
-          } else if (g.holdKind === 'blackout') {
-            const secs = Math.max(1, Math.ceil((g.holdUntil - timeMs) / 1000));
-            if (secs !== powerWarnRef.current) {
-              powerWarnRef.current = secs;
-              setPowerWarn(secs);
-            }
-          }
+                      }
         }
         if (g.health <= 0 && g.dyingUntil === 0) {
           // Death is a retry, not the end of the run. The tail lets the blast
@@ -2602,8 +2587,6 @@ export default function App() {
             g.onslaughtUntil = 0;
             g.stallSince = 0;
             if (g.disruptKind) { g.disruptKind = null; setDisruptionKind(null); }
-            powerWarnRef.current = 0;
-            setPowerWarn(0);
             g.flashRed = 0.85;
             g.screenShake = 55;
             spawnExplosion(w / 2, h * 0.72, '#fbbf24', 36);
@@ -3070,10 +3053,12 @@ export default function App() {
                 breathDelayRef.current = setTimeout(() => {
                   breathDelayRef.current = null;
                   setBreathOn(true);
+                  // Backstop only if the component never calls onDone: four in +
+                  // six out is 10 s, so 4.2 ended the exhale on its first frame.
                   breathTimerRef.current = setTimeout(() => {
                     breathTimerRef.current = null;
                     setBreathOn(false);
-                  }, 4200);
+                  }, 11500);
                 }, cardMs);
               } else {
                 g.truckX = spot.x;
@@ -3750,7 +3735,7 @@ export default function App() {
           blackout: g.blackoutEase,
           migFlash: g.migFlash,
           event: (g.disruptKind as 'starlink' | 'blackout' | null) ?? null,
-          banner: powerWarnRef.current > 0,
+          banner: false,
           // The portal sways on the same clock as the spawn override above, so
           // the hole and the threats leaving it never drift apart.
           // The portal sways on the wall clock so it keeps turning on the pause
@@ -4400,10 +4385,7 @@ export default function App() {
                     <div className="mt-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">{t.planetNaked}</div>
                   </>
                 ) : skyCard.kind === 'place' ? (
-                  <>
-                    <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.placeReal}</div>
-                    <div className="mt-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">{t.placeHint}</div>
-                  </>
+                  <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.placeReal}</div>
                 ) : (
                   <div className="mt-1.5 font-mono text-[11px] text-slate-200">{t.constReal}</div>
                 )}
@@ -4682,19 +4664,6 @@ export default function App() {
                 {satPass}
               </span>
             </motion.div>
-          )}
-          {powerWarn > 0 && gameState === 'playing' && !paused && !disruption && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[45] flex justify-center">
-              <div className="flex h-[52px] w-full items-center justify-between gap-3 border-t-2 border-red-500/70 bg-slate-950/90 px-2 text-red-200">
-                <BoltLine className="h-3.5 w-10 shrink-0" />
-                <span className="min-w-0 flex-1 truncate text-center font-mono text-sm font-black uppercase tracking-wide">
-                  {t.powerWarn}
-                </span>
-                <span className="shrink-0 font-mono text-2xl font-black leading-none tabular-nums text-red-300">
-                  {powerWarn}
-                </span>
-              </div>
-            </div>
           )}
           {devFlash && gameState === 'playing' && !paused && (
             <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[46] flex justify-center">

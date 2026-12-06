@@ -1083,16 +1083,23 @@ export class Sky {
     };
 
     const stairs = (x0: number, bw: number): number => {
-      const steps = 7, stepH = 8;
+      const steps = 10;
+      const topY = cityBase - 56;
+      const stepW = bw / steps;
+      const stepH = (cityBase - topY) / steps;
+      // Side-on descent: a thin tread and a short riser per step. The old
+      // version stacked widening slabs, which read as a ziggurat or a
+      // building with setbacks - anything but stairs going down to the sea.
       for (let i = 0; i < steps; i++) {
-        const right = x0 + bw * (0.34 + 0.66 * (i / (steps - 1)));
-        body(x0, cityBase - (i + 1) * stepH, right, cityBase - i * stepH);
-        body(x0, cityBase - (i + 1) * stepH - 2, right, cityBase - (i + 1) * stepH);
+        const x = x0 + i * stepW;
+        const y = topY + i * stepH;
+        body(x, y, x + stepW + 1, y + 2.2);
+        body(x + stepW - 2.2, y, x + stepW, y + stepH + 2);
       }
-      // The flanking walls that make the descent a place, not a slope.
-      body(x0, cityBase - steps * stepH - 12, x0 + 3.5, cityBase);
-      body(x0 + bw - 3.5, cityBase - steps * stepH - 4, x0 + bw, cityBase);
-      return cityBase - steps * stepH - 14;
+      // A lamp post on the upper landing and the low wall at the bottom.
+      body(x0 - 1.5, topY - 11, x0 + 1.5, topY + 2);
+      body(x0 + bw - 1, cityBase - 7, x0 + bw + 3, cityBase);
+      return topY - 13;
     };
 
     const bridge = (x0: number, bw: number): number => {
